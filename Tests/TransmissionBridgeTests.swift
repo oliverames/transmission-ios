@@ -385,10 +385,10 @@ final class TransmissionBridgeTests: XCTestCase {
         pulse.start(1, at: start)
         XCTAssertTrue(pulse.isMoving(1, at: start + 5), "A new download gets time to find a peer")
         pulse.update([downloading(1, left: 80)], at: start + 20)
-        pulse.update([downloading(1, left: 80)], at: start + 45)
-        XCTAssertTrue(pulse.isMoving(1, at: start + 45))
-        pulse.update([downloading(1, left: 80)], at: start + 51)
-        XCTAssertFalse(pulse.isMoving(1, at: start + 51))
+        pulse.update([downloading(1, left: 80)], at: start + 40)
+        XCTAssertTrue(pulse.isMoving(1, at: start + 40))
+        pulse.update([downloading(1, left: 80)], at: start + 46)
+        XCTAssertFalse(pulse.isMoving(1, at: start + 46))
     }
 
     private final class FakeTask: ContinuedTask {

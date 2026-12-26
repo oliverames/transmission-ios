@@ -226,10 +226,11 @@ private struct TransfersContainerView: View {
     @State private var isImportingFiles = false
 
     /// iOS resizes the window for its app switcher pictures and hides the list to fit. Only changes made
-    /// while the app is in use count, so the list is still there on return.
+    /// while the app is in use count, so the list is still there on return. It also shows whenever no
+    /// transfer is open, because there is nothing else to see.
     private var userColumnVisibility: Binding<NavigationSplitViewVisibility> {
         Binding(
-            get: { columnVisibility },
+            get: { store.selectedTorrentID == nil ? .all : columnVisibility },
             set: { if scenePhase == .active { columnVisibility = $0 } }
         )
     }
@@ -267,6 +268,10 @@ private struct TransfersContainerView: View {
                 guard let request else { return }
                 store.requestedAdd = nil
                 if request == .file { isImportingFiles = true } else { addSheet = request }
+            }
+            // Set before the first transfer arrives, when there is no split view yet.
+            .onChange(of: horizontalSizeClass, initial: true) { _, sizeClass in
+                store.selectsAddedTorrents = sizeClass == .regular
             }
     }
 
@@ -306,9 +311,6 @@ private struct TransfersContainerView: View {
         .navigationSplitViewStyle(.balanced)
         .onChange(of: horizontalSizeClass) { _, sizeClass in
             if sizeClass != .regular { foldCount += 1 }
-        }
-        .onChange(of: horizontalSizeClass, initial: true) { _, sizeClass in
-            store.selectsAddedTorrents = sizeClass == .regular
         }
         #if DEBUG
         .task {

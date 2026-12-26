@@ -28,8 +28,10 @@ enum BackgroundPause: String {
 
 /// Notes when each download last moved. iOS ends a background task whose progress stands still.
 struct DownloadPulse {
-    /// How long a download can stand still, or take to start, before it counts as stalled.
-    static let patience: TimeInterval = 30
+    /// How long a download can stand still, or take to start, before it counts as stalled. On an iPhone
+    /// Duo, iOS 27 ended stalled tasks after 33 seconds and showed "Task failed" whatever the app reported.
+    /// A task the app ends first shows the app's own words.
+    static let patience: TimeInterval = 25
 
     private struct Beat {
         var done: UInt64
