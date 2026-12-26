@@ -26,6 +26,7 @@ final class BackgroundTransferCoordinator {
     private var declinedDownloadIDs: Set<Int> = []
     private var retriesWhenActive = false
     private var uiBackgroundTaskID: UIBackgroundTaskIdentifier = .invalid
+    private var backgroundTimeWatch: Task<Void, Never>?
     private weak var store: TransmissionStore?
 
     private init() {}
@@ -149,9 +150,25 @@ final class BackgroundTransferCoordinator {
 
         if uiBackgroundTaskID == .invalid {
             uiBackgroundTaskID = UIApplication.shared.beginBackgroundTask(withName: "TransmissionTransfers") { [weak self] in
-                Task { @MainActor in
+                // End it before returning: iOS may stop an app that still holds the time after this.
+                self?.store?.saveSessionState()
+                self?.endUIBackgroundAssertion()
+            }
+            endBackgroundTimeEarly()
+        }
+    }
+
+    /// iOS warns only about three seconds before the time runs out and ends the app if the answer is late,
+    /// which happens on a busy device. Giving the time back first leaves the app suspended instead.
+    private func endBackgroundTimeEarly() {
+        backgroundTimeWatch = Task { [weak self] in
+            while !Task.isCancelled {
+                if UIApplication.shared.backgroundTimeRemaining < 8 {
+                    self?.store?.saveSessionState()
                     self?.endUIBackgroundAssertion()
+                    return
                 }
+                try? await Task.sleep(for: .seconds(1))
             }
         }
     }
@@ -165,6 +182,8 @@ final class BackgroundTransferCoordinator {
     }
 
     private func endUIBackgroundAssertion() {
+        backgroundTimeWatch?.cancel()
+        backgroundTimeWatch = nil
         if uiBackgroundTaskID != .invalid {
             UIApplication.shared.endBackgroundTask(uiBackgroundTaskID)
             uiBackgroundTaskID = .invalid

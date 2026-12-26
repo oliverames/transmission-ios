@@ -20,7 +20,10 @@ struct TransmissionLiveActivityWidget: Widget {
                             Text("\(context.state.activeCount) Active")
                                 .font(.caption.weight(.bold))
                         }
+                        .lineLimit(1)
+                        .fixedSize()
                     }
+                    .padding(.leading, 8)
                 }
 
                 DynamicIslandExpandedRegion(.trailing) {
@@ -32,19 +35,21 @@ struct TransmissionLiveActivityWidget: Widget {
                             .font(.caption2.monospacedDigit())
                             .foregroundStyle(TransmissionTheme.seedingGreen)
                     }
-                }
-
-                DynamicIslandExpandedRegion(.center) {
-                    Text(context.state.leadTorrentName)
-                        .font(.subheadline.weight(.semibold))
-                        .lineLimit(1)
+                    .lineLimit(1)
+                    .fixedSize()
+                    .padding(.trailing, 8)
                 }
 
                 DynamicIslandExpandedRegion(.bottom) {
-                    VStack(spacing: 6) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        // On its own row: beside the camera, a long name squeezes both sides into slivers.
+                        Text(context.state.leadTorrentName)
+                            .font(.subheadline.weight(.semibold))
+                            .lineLimit(1)
+                            .truncationMode(.middle)
                         LiveActivityProgressBar(state: context.state)
                         HStack {
-                            Text("\(Int((context.state.overallProgress * 100).rounded()))%")
+                            Text("\(Int((context.state.overallProgress * 100).rounded(.down)))%")
                                 .font(.caption2.monospacedDigit().weight(.semibold))
                             Spacer()
                             if context.isStale {
@@ -63,6 +68,9 @@ struct TransmissionLiveActivityWidget: Widget {
                         }
                     }
                     .padding(.top, 2)
+                    // Keeps the text clear of the island's rounded corners.
+                    .padding(.horizontal, 8)
+                    .padding(.bottom, 4)
                 }
             } compactLeading: {
                 Image(systemName: context.state.isTurtleMode ? "tortoise.fill" : "arrow.down.circle.fill")
@@ -185,7 +193,7 @@ private struct LockScreenLiveActivityView: View {
                         .widgetAccentable()
                 }
 
-                Text("\(Int((state.overallProgress * 100).rounded()))%")
+                Text("\(Int((state.overallProgress * 100).rounded(.down)))%")
                     .font(.headline.monospacedDigit().weight(.bold))
                     .widgetAccentable()
             }

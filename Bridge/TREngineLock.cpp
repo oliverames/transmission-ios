@@ -8,6 +8,7 @@
 // The header comes from the same build as the library, so both sides agree on the layout of tr_session.
 #define __TRANSMISSION__
 #include <libtransmission/session.h>
+#include <libtransmission/torrent.h>
 
 std::unique_lock<std::recursive_mutex> TRLockEngine(tr_session const* session)
 {
@@ -25,4 +26,18 @@ void TRWaitForEngine(tr_session* session)
     auto finished = done->get_future();
     session->run_in_session_thread([done]() { done->set_value(); });
     finished.wait_for(std::chrono::seconds{ 2 });
+}
+
+void TRSaveTransfers(tr_session* session)
+{
+    auto const lock = TRLockEngine(session);
+    if (session == nullptr)
+    {
+        return;
+    }
+
+    for (auto* const torrent : session->torrents())
+    {
+        torrent->save_resume_file();
+    }
 }

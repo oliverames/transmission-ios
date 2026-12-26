@@ -417,6 +417,7 @@ final class TransmissionStore {
 
     func saveSessionState() {
         bridge?.saveSettings()
+        bridge?.saveTransfers()
     }
 
     func shutdownEngine() {

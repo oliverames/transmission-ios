@@ -621,6 +621,12 @@ NSError* TRError(NSInteger code, NSString* message)
     tr_sessionSaveSettings(_session, _configDir.UTF8String, settings);
 }
 
+- (void)saveTransfers
+{
+    auto const lock = std::lock_guard{ _sessionMutex };
+    TRSaveTransfers(_session);
+}
+
 // MARK: - Metainfo Inspection
 
 + (nullable TRMetainfoPreview*)inspectTorrentData:(NSData*)data error:(NSError* _Nullable* _Nullable)error

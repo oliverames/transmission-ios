@@ -255,6 +255,21 @@ final class TransmissionBridgeTests: XCTestCase {
         XCTAssertEqual(bridge.allTorrents().map(\.isSequentialDownload), [true])
     }
 
+    /// iOS ends a suspended app without warning, so what is on disk after saving is all that survives.
+    func testSavedTransfersSurviveTheAppBeingEnded() throws {
+        let id = addPausedMagnet(downloadDir: nil)
+        bridge.setSequentialDownload(true, forTorrent: id)
+        bridge.saveTransfers()
+
+        let onDisk = tempRoot.appendingPathComponent("ended", isDirectory: true)
+        try FileManager.default.copyItem(at: URL(fileURLWithPath: bridge.configDir), to: onDisk)
+        let downloadDir = bridge.defaultDownloadDir
+        bridge.stop(withTimeout: 1.0)
+        bridge = TRSessionBridge(configDir: onDisk.path, downloadDir: downloadDir)
+        XCTAssertTrue(bridge.start())
+        XCTAssertEqual(bridge.allTorrents().map(\.isSequentialDownload), [true])
+    }
+
     func testPreparingSeedDataNeverReplacesAnExistingDownload() async throws {
         let downloads = tempRoot.appendingPathComponent("downloads", isDirectory: true)
         let existing = downloads.appendingPathComponent("movie.bin")
@@ -320,6 +335,13 @@ final class TransmissionBridgeTests: XCTestCase {
         bridge.stop(withTimeout: 1.0)
         bridge = TRSessionBridge(configDir: configDir, downloadDir: downloadDir)
         XCTAssertTrue(bridge.start())
+    }
+
+    @MainActor
+    func testUnfinishedProgressNeverReadsAsComplete() {
+        XCTAssertEqual(TRFormat.percent(0.99996), "99.9%")
+        XCTAssertEqual(TRFormat.percent(1), "100%")
+        XCTAssertEqual(TRFormat.percent(0.5), "50.0%")
     }
 
     func testTransferGroupAutoAssignRules() {
