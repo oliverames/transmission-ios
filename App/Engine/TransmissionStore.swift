@@ -695,7 +695,11 @@ final class TransmissionStore {
             }
             do {
                 let data = try Data(contentsOf: url)
-                prepareAddTorrentData(data, sourceURL: url)
+                // iOS copies some opened files into Documents/Inbox and leaves it to the app to delete them.
+                let isInboxCopy = url.deletingLastPathComponent().lastPathComponent == "Inbox"
+                    && url.standardizedFileURL.path.hasPrefix(URL.documentsDirectory.standardizedFileURL.path + "/")
+                if isInboxCopy { try? FileManager.default.removeItem(at: url) }
+                prepareAddTorrentData(data, sourceURL: isInboxCopy ? nil : url)
             } catch {
                 activeAlertMessage = "Could not open torrent file: \(error.localizedDescription)"
             }

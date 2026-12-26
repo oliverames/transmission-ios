@@ -1,5 +1,6 @@
 import Foundation
 import CryptoKit
+import Network
 import XCTest
 @testable import Transmission
 
@@ -293,6 +294,58 @@ final class TransmissionBridgeTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: archive.appendingPathComponent("renamed.txt")), contents)
     }
 
+    /// Downloads from a web server go through the app's own networking code, which has to keep to the limit by itself.
+    func testSpeedLimitAppliesToDownloadsFromAWebServer() async throws {
+        let contents = Data((0..<1_048_576).map { UInt8(truncatingIfNeeded: $0 &* 31 &+ $0 >> 8) })
+        let server = try RangeServer(contents: contents)
+        let port = try await server.start()
+        defer { server.stop() }
+
+        let settings = bridge.sessionSettings()
+        settings.altSpeedEnabled = true
+        settings.altSpeedDownKBps = 100
+        bridge.applySessionSettings(settings)
+
+        var torrent = Data("d4:infod6:lengthi1048576e4:name8:file.bin12:piece lengthi1048576e6:pieces20:".utf8)
+        torrent.append(contentsOf: Insecure.SHA1.hash(data: contents))
+        let url = "http://127.0.0.1:\(port)/file.bin"
+        torrent.append(Data("e8:url-list\(url.utf8.count):\(url)e".utf8))
+        let downloads = tempRoot.appendingPathComponent("downloads", isDirectory: true)
+        let id = bridge.addTorrentData(
+            torrent, downloadDir: downloads.path, paused: false, priority: .normal,
+            unwantedFileIndexes: nil, duplicateName: nil, error: nil
+        )
+        XCTAssertGreaterThan(id, 0)
+
+        // At 100 KB a second the file takes ten seconds. Without the limit it is here at once.
+        await fulfillment(of: [server.gotRequest], timeout: 30)
+        try await Task.sleep(for: .seconds(3))
+        XCTAssertGreaterThan(try XCTUnwrap(bridge.allTorrents().first).leftUntilDone, 0)
+
+        settings.altSpeedEnabled = false
+        bridge.applySessionSettings(settings)
+        for _ in 0..<60 where bridge.allTorrents().first?.leftUntilDone != 0 {
+            try await Task.sleep(for: .milliseconds(500))
+        }
+        XCTAssertEqual(bridge.allTorrents().first?.leftUntilDone, 0)
+        XCTAssertEqual(try Data(contentsOf: downloads.appendingPathComponent("file.bin")), contents)
+    }
+
+    @MainActor
+    func testOpenedFileCopiesAreNotLeftInTheInbox() throws {
+        let inbox = URL.documentsDirectory.appending(path: "Inbox", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: inbox, withIntermediateDirectories: true)
+        let copy = inbox.appending(path: "\(UUID().uuidString).torrent")
+        let torrent = "d4:infod6:lengthi5e4:name8:note.txt12:piece lengthi16384e6:pieces20:aaaaaaaaaaaaaaaaaaaaee"
+        try Data(torrent.utf8).write(to: copy)
+
+        let store = TransmissionStore(demoMode: true)
+        store.showAddOptionsSheet = true
+        store.handleIncomingURL(copy)
+        XCTAssertEqual(store.pendingAdd?.name, "note.txt")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: copy.path))
+    }
+
     private func reopenFromWhatIsOnDisk() throws {
         let onDisk = tempRoot.appendingPathComponent("ended", isDirectory: true)
         try FileManager.default.copyItem(at: URL(fileURLWithPath: bridge.configDir), to: onDisk)
@@ -423,5 +476,59 @@ final class TransmissionBridgeTests: XCTestCase {
         XCTAssertTrue(group.matchesAutoAssign(name: "Ubuntu 26.04 LTS", trackers: []))
         XCTAssertTrue(group.matchesAutoAssign(name: "Release ISO", trackers: ["torrent.ubuntu.com:443"]))
         XCTAssertFalse(group.matchesAutoAssign(name: "Fedora 44", trackers: ["fedoraproject.org"]))
+    }
+}
+
+/// Serves one file over HTTP, including the partial requests that web seeds make.
+private final class RangeServer: Sendable {
+    let gotRequest = XCTestExpectation(description: "The engine asked the web server for data")
+    private let listener: NWListener
+    private let contents: Data
+
+    init(contents: Data) throws {
+        self.contents = contents
+        listener = try NWListener(using: .tcp, on: .any)
+    }
+
+    func start() async throws -> UInt16 {
+        let ready = XCTestExpectation(description: "The web server is listening")
+        listener.stateUpdateHandler = { if case .ready = $0 { ready.fulfill() } }
+        listener.newConnectionHandler = { [self] connection in
+            connection.start(queue: .global())
+            answer(connection, received: "")
+        }
+        listener.start(queue: .global())
+        await XCTWaiter().fulfillment(of: [ready], timeout: 10)
+        return try XCTUnwrap(listener.port).rawValue
+    }
+
+    func stop() {
+        listener.cancel()
+    }
+
+    private func answer(_ connection: NWConnection, received: String) {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { [self] data, _, isDone, error in
+            let request = received + String(decoding: data ?? Data(), as: UTF8.self)
+            guard request.hasSuffix("\r\n\r\n") else {
+                if isDone || error != nil { connection.cancel() } else { answer(connection, received: request) }
+                return
+            }
+            guard let match = request.firstMatch(of: /bytes=(\d+)-(\d+)/),
+                  let first = Int(match.1), let last = Int(match.2), first <= last, last < contents.count
+            else {
+                connection.cancel()
+                return
+            }
+            gotRequest.fulfill()
+            let head = """
+                HTTP/1.1 206 Partial Content\r
+                Content-Range: bytes \(first)-\(last)/\(contents.count)\r
+                Content-Length: \(last - first + 1)\r
+                \r
+
+                """
+            connection.send(content: Data(head.utf8) + contents[first...last], completion: .idempotent)
+            answer(connection, received: "")
+        }
     }
 }
