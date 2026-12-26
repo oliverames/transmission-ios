@@ -326,6 +326,7 @@ final class TransmissionBridgeTests: XCTestCase {
 
     /// The engine applies these on its own thread, so reading them back at once used to return the old values.
     func testNetworkSettingsAreCurrentRightAfterApplying() {
+        XCTAssertEqual(bridge.randomizePeerPort(), UInt16(bridge.sessionSettings().peerPort))
         for enabled in [false, true, false] {
             let settings = bridge.sessionSettings()
             settings.dhtEnabled = enabled

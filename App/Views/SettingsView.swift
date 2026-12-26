@@ -261,12 +261,19 @@ struct SettingsView: View {
             }
 
             Section("About Transmission") {
-                LabeledContent("Version", value: store.transmissionVersion)
+                LabeledContent("Version", value: appVersion)
                 LabeledContent("Engine", value: "libtransmission \(store.transmissionLongVersion)")
                 LabeledContent("License", value: "GPLv2 / GPLv3 / MIT")
             }
         }
         .navigationTitle("Settings")
+    }
+
+    private var appVersion: String {
+        let info = Bundle.main.infoDictionary
+        let version = info?["CFBundleShortVersionString"] as? String ?? store.transmissionVersion
+        guard let build = info?["CFBundleVersion"] as? String else { return version }
+        return "\(version) (\(build))"
     }
 }
 

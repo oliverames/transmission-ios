@@ -1917,7 +1917,15 @@ NSError* TRError(NSInteger code, NSString* message)
 - (uint16_t)randomizePeerPort
 {
     auto const lock = std::lock_guard{ _sessionMutex };
-    return _session != nullptr ? tr_sessionSetPeerPortRandom(_session) : 51413;
+    if (_session == nullptr)
+    {
+        return 51413;
+    }
+
+    auto const port = tr_sessionSetPeerPortRandom(_session);
+    // The engine changes ports on its own thread, and saving before then would keep the old one.
+    TRWaitForEngine(_session);
+    return port;
 }
 
 - (TRPortForwardingState)portForwardingState
