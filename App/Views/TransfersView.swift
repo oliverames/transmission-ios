@@ -653,6 +653,7 @@ struct TransfersView: View {
                             .fontWeight(.semibold)
                     }
                     .buttonStyle(.glassProminent)
+                    .tint(TransmissionTheme.accentRed)
 
                     Button {
                         isShowingFileImporter = true

@@ -176,6 +176,7 @@ struct AddMagnetSheet: View {
                         magnetText = strings.first?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
                     }
                     .buttonBorderShape(.capsule)
+                    .tint(TransmissionTheme.accentRed)
                 }
             }
             .navigationTitle("Open Magnet Link")

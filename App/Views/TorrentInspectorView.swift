@@ -811,6 +811,7 @@ struct TorrentInspectorView: View {
                                 .frame(maxWidth: .infinity)
                         }
                         .buttonStyle(.glassProminent)
+                        .tint(TransmissionTheme.accentRed)
                     }
                 }
             }
