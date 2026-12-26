@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		0735364D8B4113A1CDF712BA /* TransmissionActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5312D9030DBDCFAA64AF75F0 /* TransmissionActivityAttributes.swift */; };
 		07D8642C453B2E3C44964A55 /* TransfersView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0ADC4816E72F63C6F77624B4 /* TransfersView.swift */; };
+		191F0E0A472E4A7BAE9A0B6B /* TREngineLock.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 35221124BD81B283D50FF7AB /* TREngineLock.cpp */; };
 		3140CD0C48EAD8A545229053 /* AddTorrentSheets.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1722C6E7BEAB41378EDB1F3 /* AddTorrentSheets.swift */; };
 		3AA5D10B8A462B78BAF9E53C /* Network.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = B0AF511BD117BE9ED1972C81 /* Network.framework */; };
 		3D01EDDEED9D74A2EAE1DE15 /* TransferRowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD4752E6AFFFA69050F19A5D /* TransferRowView.swift */; };
@@ -94,12 +95,14 @@
 		0ADC4816E72F63C6F77624B4 /* TransfersView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransfersView.swift; sourceTree = "<group>"; };
 		0F1DC6D4128EC9A991656C99 /* TransmissionTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = TransmissionTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		1015AFEE1673C34BDD349DCD /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
+		19D09AC737AE255E9604625E /* TREngineLock.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = TREngineLock.h; sourceTree = "<group>"; };
 		29DB0B53DE26C6EF8DAF63CB /* BackgroundTasks.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = BackgroundTasks.framework; path = System/Library/Frameworks/BackgroundTasks.framework; sourceTree = SDKROOT; };
 		2A4100084B42E4ACD860E989 /* QuickLook.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = QuickLook.framework; path = System/Library/Frameworks/QuickLook.framework; sourceTree = SDKROOT; };
 		2A88AE4276791A4A0846B426 /* Transmission.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Transmission.xcconfig; sourceTree = "<group>"; };
 		2C1181DDF46DA2CC5A46FBAF /* BackgroundTransferCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundTransferCoordinator.swift; sourceTree = "<group>"; };
 		2CBA53A6F107981A31FBD8B9 /* TorrentInspectorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TorrentInspectorView.swift; sourceTree = "<group>"; };
 		31CA525D9573D7793BA1C6C3 /* Transmission.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Transmission.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		35221124BD81B283D50FF7AB /* TREngineLock.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = TREngineLock.cpp; sourceTree = "<group>"; };
 		370059DCCD70EC9396920142 /* TRSessionBridge.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = TRSessionBridge.h; sourceTree = "<group>"; };
 		386A43E7D3481EC5C48C1743 /* AppIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = wrapper.icon; path = AppIcon.icon; sourceTree = "<group>"; };
 		3F02A5C441CBC3E93E0A44C6 /* TransmissionUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = TransmissionUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -309,6 +312,8 @@
 			isa = PBXGroup;
 			children = (
 				B371D3BAC2D29BC22FF47E83 /* Transmission-Bridging-Header.h */,
+				35221124BD81B283D50FF7AB /* TREngineLock.cpp */,
+				19D09AC737AE255E9604625E /* TREngineLock.h */,
 				370059DCCD70EC9396920142 /* TRSessionBridge.h */,
 				D5AD12CB63593004425E604F /* TRSessionBridge.mm */,
 			);
@@ -490,6 +495,7 @@
 				9F139D1A4C235665F8F2900E /* PiecesMapView.swift in Sources */,
 				8BC0568371D0F27E1CA1048A /* RootView.swift in Sources */,
 				9D986AEB72646D5BCC9EBD61 /* SettingsView.swift in Sources */,
+				191F0E0A472E4A7BAE9A0B6B /* TREngineLock.cpp in Sources */,
 				95BFC7AECC861998D99CB07C /* TRSessionBridge.mm in Sources */,
 				B8874D31FF5771D4EF15D08E /* TorrentInspectorView.swift in Sources */,
 				97593067EF45478898EEEAF9 /* TorrentModels.swift in Sources */,

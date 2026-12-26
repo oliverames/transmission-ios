@@ -3,6 +3,7 @@
 // License text can be found in the licenses/ folder.
 
 #import "TRSessionBridge.h"
+#import "TREngineLock.h"
 
 #include <atomic>
 #include <chrono>
@@ -736,6 +737,7 @@ NSError* TRError(NSInteger code, NSString* message)
                       error:(NSError* _Nullable* _Nullable)error
 {
     auto const lock = std::lock_guard{ _sessionMutex };
+    auto const engineLock = TRLockEngine(_session);
     if (_session == nullptr)
     {
         if (error != nullptr)
@@ -819,6 +821,7 @@ NSError* TRError(NSInteger code, NSString* message)
                      error:(NSError* _Nullable* _Nullable)error
 {
     auto const lock = std::lock_guard{ _sessionMutex };
+    auto const engineLock = TRLockEngine(_session);
     if (_session == nullptr)
     {
         if (error != nullptr)
@@ -1112,6 +1115,7 @@ NSError* TRError(NSInteger code, NSString* message)
 - (NSArray<TRTorrentSnapshot*>*)allTorrents
 {
     auto const lock = std::lock_guard{ _sessionMutex };
+    auto const engineLock = TRLockEngine(_session);
     if (_session == nullptr)
     {
         return @[];
@@ -1146,6 +1150,7 @@ NSError* TRError(NSInteger code, NSString* message)
 - (nullable TRTorrentSnapshot*)torrentWithId:(NSInteger)torrentId
 {
     auto const lock = std::lock_guard{ _sessionMutex };
+    auto const engineLock = TRLockEngine(_session);
     if (_session == nullptr)
     {
         return nil;
@@ -1165,6 +1170,7 @@ NSError* TRError(NSInteger code, NSString* message)
 - (NSArray<TRFileSnapshot*>*)filesForTorrentId:(NSInteger)torrentId
 {
     auto const lock = std::lock_guard{ _sessionMutex };
+    auto const engineLock = TRLockEngine(_session);
     if (_session == nullptr)
     {
         return @[];
@@ -1197,6 +1203,7 @@ NSError* TRError(NSInteger code, NSString* message)
 - (NSArray<TRTrackerSnapshot*>*)trackersForTorrentId:(NSInteger)torrentId
 {
     auto const lock = std::lock_guard{ _sessionMutex };
+    auto const engineLock = TRLockEngine(_session);
     if (_session == nullptr)
     {
         return @[];
@@ -1245,6 +1252,7 @@ NSError* TRError(NSInteger code, NSString* message)
 - (NSArray<TRPeerSnapshot*>*)peersForTorrentId:(NSInteger)torrentId
 {
     auto const lock = std::lock_guard{ _sessionMutex };
+    auto const engineLock = TRLockEngine(_session);
     if (_session == nullptr)
     {
         return @[];
@@ -1282,6 +1290,7 @@ NSError* TRError(NSInteger code, NSString* message)
 - (NSArray<TRWebSeedSnapshot*>*)webSeedsForTorrentId:(NSInteger)torrentId
 {
     auto const lock = std::lock_guard{ _sessionMutex };
+    auto const engineLock = TRLockEngine(_session);
     if (_session == nullptr)
     {
         return @[];
@@ -1310,6 +1319,7 @@ NSError* TRError(NSInteger code, NSString* message)
 - (NSArray<NSNumber*>*)pieceCompletenessForTorrentId:(NSInteger)torrentId cellCount:(NSInteger)cellCount
 {
     auto const lock = std::lock_guard{ _sessionMutex };
+    auto const engineLock = TRLockEngine(_session);
     if (_session == nullptr || cellCount <= 0)
     {
         return @[];
@@ -1342,6 +1352,7 @@ NSError* TRError(NSInteger code, NSString* message)
 - (NSArray<NSNumber*>*)pieceAvailabilityForTorrentId:(NSInteger)torrentId cellCount:(NSInteger)cellCount
 {
     auto const lock = std::lock_guard{ _sessionMutex };
+    auto const engineLock = TRLockEngine(_session);
     if (_session == nullptr || cellCount <= 0)
     {
         return @[];
@@ -1374,6 +1385,7 @@ NSError* TRError(NSInteger code, NSString* message)
 - (nullable NSString*)filePathForTorrentId:(NSInteger)torrentId fileIndex:(NSUInteger)fileIndex
 {
     auto const lock = std::lock_guard{ _sessionMutex };
+    auto const engineLock = TRLockEngine(_session);
     if (_session == nullptr)
     {
         return nil;
@@ -1392,6 +1404,7 @@ NSError* TRError(NSInteger code, NSString* message)
 - (nullable NSString*)torrentFilePathForTorrentId:(NSInteger)torrentId
 {
     auto const lock = std::lock_guard{ _sessionMutex };
+    auto const engineLock = TRLockEngine(_session);
     if (_session == nullptr)
     {
         return nil;
@@ -1410,6 +1423,7 @@ NSError* TRError(NSInteger code, NSString* message)
 - (nullable NSString*)magnetLinkForTorrentId:(NSInteger)torrentId
 {
     auto const lock = std::lock_guard{ _sessionMutex };
+    auto const engineLock = TRLockEngine(_session);
     if (_session == nullptr)
     {
         return nil;
@@ -1427,6 +1441,7 @@ NSError* TRError(NSInteger code, NSString* message)
 - (NSString*)trackerListStringForTorrentId:(NSInteger)torrentId
 {
     auto const lock = std::lock_guard{ _sessionMutex };
+    auto const engineLock = TRLockEngine(_session);
     if (_session == nullptr)
     {
         return @"";
@@ -1446,6 +1461,7 @@ NSError* TRError(NSInteger code, NSString* message)
 - (void)startTorrent:(NSInteger)torrentId
 {
     auto const lock = std::lock_guard{ _sessionMutex };
+    auto const engineLock = TRLockEngine(_session);
     if (auto* tor = _session ? tr_torrentFindFromId(_session, static_cast<tr_torrent_id_t>(torrentId)) : nullptr)
     {
         tr_torrentStart(tor);
@@ -1455,6 +1471,7 @@ NSError* TRError(NSInteger code, NSString* message)
 - (void)startTorrentNow:(NSInteger)torrentId
 {
     auto const lock = std::lock_guard{ _sessionMutex };
+    auto const engineLock = TRLockEngine(_session);
     if (auto* tor = _session ? tr_torrentFindFromId(_session, static_cast<tr_torrent_id_t>(torrentId)) : nullptr)
     {
         tr_torrentStartNow(tor);
@@ -1464,6 +1481,7 @@ NSError* TRError(NSInteger code, NSString* message)
 - (void)stopTorrent:(NSInteger)torrentId
 {
     auto const lock = std::lock_guard{ _sessionMutex };
+    auto const engineLock = TRLockEngine(_session);
     if (auto* tor = _session ? tr_torrentFindFromId(_session, static_cast<tr_torrent_id_t>(torrentId)) : nullptr)
     {
         tr_torrentStop(tor);
@@ -1473,6 +1491,7 @@ NSError* TRError(NSInteger code, NSString* message)
 - (void)verifyTorrent:(NSInteger)torrentId
 {
     auto const lock = std::lock_guard{ _sessionMutex };
+    auto const engineLock = TRLockEngine(_session);
     if (auto* tor = _session ? tr_torrentFindFromId(_session, static_cast<tr_torrent_id_t>(torrentId)) : nullptr)
     {
         tr_torrentVerify(tor);
@@ -1482,6 +1501,7 @@ NSError* TRError(NSInteger code, NSString* message)
 - (void)reannounceTorrent:(NSInteger)torrentId
 {
     auto const lock = std::lock_guard{ _sessionMutex };
+    auto const engineLock = TRLockEngine(_session);
     if (auto* tor = _session ? tr_torrentFindFromId(_session, static_cast<tr_torrent_id_t>(torrentId)) : nullptr)
     {
         tr_torrentManualUpdate(tor);
@@ -1491,6 +1511,7 @@ NSError* TRError(NSInteger code, NSString* message)
 - (void)removeTorrent:(NSInteger)torrentId deleteLocalData:(BOOL)deleteLocalData
 {
     auto const lock = std::lock_guard{ _sessionMutex };
+    auto const engineLock = TRLockEngine(_session);
     if (auto* tor = _session ? tr_torrentFindFromId(_session, static_cast<tr_torrent_id_t>(torrentId)) : nullptr)
     {
         tr_torrentRemove(tor, deleteLocalData ? true : false);
@@ -1503,6 +1524,7 @@ NSError* TRError(NSInteger code, NSString* message)
            completion:(void (^)(BOOL success, NSString* _Nullable errorMessage))completion
 {
     auto const lock = std::lock_guard{ _sessionMutex };
+    auto const engineLock = TRLockEngine(_session);
     auto* tor = _session ? tr_torrentFindFromId(_session, static_cast<tr_torrent_id_t>(torrentId)) : nullptr;
     if (tor == nullptr)
     {
@@ -1529,6 +1551,7 @@ NSError* TRError(NSInteger code, NSString* message)
 - (void)moveTorrent:(NSInteger)torrentId toDirectory:(NSString*)directory moveData:(BOOL)moveData
 {
     auto const lock = std::lock_guard{ _sessionMutex };
+    auto const engineLock = TRLockEngine(_session);
     if (auto* tor = _session ? tr_torrentFindFromId(_session, static_cast<tr_torrent_id_t>(torrentId)) : nullptr)
     {
         [[NSFileManager defaultManager] createDirectoryAtPath:directory withIntermediateDirectories:YES attributes:nil error:nil];
@@ -1539,6 +1562,7 @@ NSError* TRError(NSInteger code, NSString* message)
 - (void)setQueuePosition:(NSUInteger)position forTorrent:(NSInteger)torrentId
 {
     auto const lock = std::lock_guard{ _sessionMutex };
+    auto const engineLock = TRLockEngine(_session);
     if (auto* tor = _session ? tr_torrentFindFromId(_session, static_cast<tr_torrent_id_t>(torrentId)) : nullptr)
     {
         tr_torrentSetQueuePosition(tor, static_cast<size_t>(position));
@@ -1548,6 +1572,7 @@ NSError* TRError(NSInteger code, NSString* message)
 - (void)setPriority:(TRPriority)priority forTorrent:(NSInteger)torrentId
 {
     auto const lock = std::lock_guard{ _sessionMutex };
+    auto const engineLock = TRLockEngine(_session);
     if (auto* tor = _session ? tr_torrentFindFromId(_session, static_cast<tr_torrent_id_t>(torrentId)) : nullptr)
     {
         tr_torrentSetPriority(tor, static_cast<tr_priority_t>(priority));
@@ -1571,6 +1596,7 @@ NSError* TRError(NSInteger code, NSString* message)
 - (void)setFileIndexes:(NSIndexSet*)indexes wanted:(BOOL)wanted forTorrent:(NSInteger)torrentId
 {
     auto const lock = std::lock_guard{ _sessionMutex };
+    auto const engineLock = TRLockEngine(_session);
     auto* tor = _session ? tr_torrentFindFromId(_session, static_cast<tr_torrent_id_t>(torrentId)) : nullptr;
     if (tor == nullptr || indexes.count == 0)
     {
@@ -1589,6 +1615,7 @@ NSError* TRError(NSInteger code, NSString* message)
 - (void)setFileIndexes:(NSIndexSet*)indexes priority:(TRPriority)priority forTorrent:(NSInteger)torrentId
 {
     auto const lock = std::lock_guard{ _sessionMutex };
+    auto const engineLock = TRLockEngine(_session);
     auto* tor = _session ? tr_torrentFindFromId(_session, static_cast<tr_torrent_id_t>(torrentId)) : nullptr;
     if (tor == nullptr || indexes.count == 0)
     {
@@ -1607,6 +1634,7 @@ NSError* TRError(NSInteger code, NSString* message)
 - (BOOL)setTrackerList:(NSString*)trackerList forTorrent:(NSInteger)torrentId
 {
     auto const lock = std::lock_guard{ _sessionMutex };
+    auto const engineLock = TRLockEngine(_session);
     auto* tor = _session ? tr_torrentFindFromId(_session, static_cast<tr_torrent_id_t>(torrentId)) : nullptr;
     if (tor == nullptr)
     {
@@ -1621,6 +1649,7 @@ NSError* TRError(NSInteger code, NSString* message)
 - (void)setDownloadLimitKBps:(NSUInteger)kbps enabled:(BOOL)enabled forTorrent:(NSInteger)torrentId
 {
     auto const lock = std::lock_guard{ _sessionMutex };
+    auto const engineLock = TRLockEngine(_session);
     if (auto* tor = _session ? tr_torrentFindFromId(_session, static_cast<tr_torrent_id_t>(torrentId)) : nullptr)
     {
         tr_torrentSetSpeedLimit_KBps(tor, tr_direction::Down, static_cast<size_t>(kbps));
@@ -1631,6 +1660,7 @@ NSError* TRError(NSInteger code, NSString* message)
 - (void)setUploadLimitKBps:(NSUInteger)kbps enabled:(BOOL)enabled forTorrent:(NSInteger)torrentId
 {
     auto const lock = std::lock_guard{ _sessionMutex };
+    auto const engineLock = TRLockEngine(_session);
     if (auto* tor = _session ? tr_torrentFindFromId(_session, static_cast<tr_torrent_id_t>(torrentId)) : nullptr)
     {
         tr_torrentSetSpeedLimit_KBps(tor, tr_direction::Up, static_cast<size_t>(kbps));
@@ -1641,6 +1671,7 @@ NSError* TRError(NSInteger code, NSString* message)
 - (void)setUsesSessionLimits:(BOOL)uses forTorrent:(NSInteger)torrentId
 {
     auto const lock = std::lock_guard{ _sessionMutex };
+    auto const engineLock = TRLockEngine(_session);
     if (auto* tor = _session ? tr_torrentFindFromId(_session, static_cast<tr_torrent_id_t>(torrentId)) : nullptr)
     {
         tr_torrentUseSessionLimits(tor, uses ? true : false);
@@ -1650,6 +1681,7 @@ NSError* TRError(NSInteger code, NSString* message)
 - (void)setRatioMode:(TRRatioMode)mode limit:(double)limit forTorrent:(NSInteger)torrentId
 {
     auto const lock = std::lock_guard{ _sessionMutex };
+    auto const engineLock = TRLockEngine(_session);
     if (auto* tor = _session ? tr_torrentFindFromId(_session, static_cast<tr_torrent_id_t>(torrentId)) : nullptr)
     {
         tr_torrentSetRatioMode(tor, static_cast<tr_ratiolimit>(mode));
@@ -1660,6 +1692,7 @@ NSError* TRError(NSInteger code, NSString* message)
 - (void)setIdleMode:(TRIdleMode)mode minutes:(NSUInteger)minutes forTorrent:(NSInteger)torrentId
 {
     auto const lock = std::lock_guard{ _sessionMutex };
+    auto const engineLock = TRLockEngine(_session);
     if (auto* tor = _session ? tr_torrentFindFromId(_session, static_cast<tr_torrent_id_t>(torrentId)) : nullptr)
     {
         tr_torrentSetIdleMode(tor, static_cast<tr_idlelimit>(mode));
@@ -1670,6 +1703,7 @@ NSError* TRError(NSInteger code, NSString* message)
 - (void)setPeerLimit:(NSUInteger)limit forTorrent:(NSInteger)torrentId
 {
     auto const lock = std::lock_guard{ _sessionMutex };
+    auto const engineLock = TRLockEngine(_session);
     if (auto* tor = _session ? tr_torrentFindFromId(_session, static_cast<tr_torrent_id_t>(torrentId)) : nullptr)
     {
         tr_torrentSetPeerLimit(tor, static_cast<uint16_t>(std::min<NSUInteger>(limit, UINT16_MAX)));

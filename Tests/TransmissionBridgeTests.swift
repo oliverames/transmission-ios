@@ -135,6 +135,30 @@ final class TransmissionBridgeTests: XCTestCase {
         XCTAssertNil(bridge.torrent(withId: torrentID))
     }
 
+    /// The app reads every transfer about once a second while the engine frees removed ones on its own thread.
+    func testReadingTransfersWhileTheyAreRemoved() {
+        for round in 0..<300 {
+            let hash = String(format: "%040x", round + 1)
+            let id = bridge.addMagnetLink(
+                "magnet:?xt=urn:btih:\(hash)&dn=Removed%20\(round)&tr=https%3A%2F%2Ftracker.example%2Fannounce",
+                downloadDir: nil,
+                paused: true,
+                priority: .normal,
+                duplicateName: nil,
+                error: nil
+            )
+            XCTAssertGreaterThan(id, 0)
+            bridge.removeTorrent(id, deleteLocalData: false)
+
+            let deadline = Date().addingTimeInterval(5)
+            while bridge.torrent(withId: id) != nil, Date() < deadline {
+                _ = bridge.allTorrents()
+                _ = bridge.trackers(forTorrentId: id)
+            }
+            XCTAssertNil(bridge.torrent(withId: id))
+        }
+    }
+
     func testCreateInspectAndAddRealTorrentFile() throws {
         // Create a sample folder with nested files
         let sourceFolder = tempRoot.appendingPathComponent("SampleRelease", isDirectory: true)
