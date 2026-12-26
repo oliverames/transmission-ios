@@ -356,7 +356,8 @@ struct TorrentItem: Identifiable, Hashable, Sendable {
         source = s.source
         downloadDir = s.downloadDir
         currentDir = s.currentDir
-        errorString = s.errorString
+        // The engine names its own command, which this app calls something else.
+        errorString = s.errorString.replacingOccurrences(of: "Set Location", with: "Move Data File…")
         status = TorrentStatusKind(rawValue: s.activity.rawValue) ?? .stopped
         errorType = s.errorType.rawValue
         priority = TorrentPriorityLevel(rawValue: s.priority.rawValue) ?? .normal

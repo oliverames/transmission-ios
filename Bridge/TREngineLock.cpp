@@ -41,3 +41,11 @@ void TRSaveTransfers(tr_session* session)
         torrent->save_resume_file();
     }
 }
+
+void TRSaveTransfersAfterQueuedWork(tr_session* session)
+{
+    if (session != nullptr)
+    {
+        session->run_in_session_thread([session]() { TRSaveTransfers(session); });
+    }
+}

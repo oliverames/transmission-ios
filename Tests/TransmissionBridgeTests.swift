@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 import XCTest
 @testable import Transmission
 
@@ -261,13 +262,44 @@ final class TransmissionBridgeTests: XCTestCase {
         bridge.setSequentialDownload(true, forTorrent: id)
         bridge.saveTransfers()
 
+        try reopenFromWhatIsOnDisk()
+        XCTAssertEqual(bridge.allTorrents().map(\.isSequentialDownload), [true])
+    }
+
+    /// Losing either change would leave the transfer looking for its files in the wrong place.
+    func testRenamingAndMovingSurviveTheAppBeingEnded() async throws {
+        let contents = Data("hello".utf8)
+        let downloads = tempRoot.appendingPathComponent("downloads", isDirectory: true)
+        try contents.write(to: downloads.appendingPathComponent("note.txt"))
+        var torrent = Data("d4:infod6:lengthi5e4:name8:note.txt12:piece lengthi16384e6:pieces20:".utf8)
+        torrent.append(contentsOf: Insecure.SHA1.hash(data: contents))
+        torrent.append(Data("ee".utf8))
+        let id = bridge.addTorrentData(
+            torrent, downloadDir: downloads.path, paused: true, priority: .normal,
+            unwantedFileIndexes: nil, duplicateName: nil, error: nil
+        )
+        XCTAssertGreaterThan(id, 0)
+
+        let renamed = await bridge.renameTorrent(id, oldPath: "note.txt", newName: "renamed.txt")
+        XCTAssertTrue(renamed.0, renamed.1 ?? "")
+        let archive = downloads.appendingPathComponent("Archive", isDirectory: true)
+        bridge.moveTorrent(id, toDirectory: archive.path, moveData: true)
+        // Applying settings returns once the engine has finished the work queued before it.
+        bridge.applySessionSettings(bridge.sessionSettings())
+
+        try reopenFromWhatIsOnDisk()
+        XCTAssertEqual(bridge.allTorrents().map(\.name), ["renamed.txt"])
+        XCTAssertEqual(bridge.allTorrents().map(\.downloadDir), [archive.path])
+        XCTAssertEqual(try Data(contentsOf: archive.appendingPathComponent("renamed.txt")), contents)
+    }
+
+    private func reopenFromWhatIsOnDisk() throws {
         let onDisk = tempRoot.appendingPathComponent("ended", isDirectory: true)
         try FileManager.default.copyItem(at: URL(fileURLWithPath: bridge.configDir), to: onDisk)
         let downloadDir = bridge.defaultDownloadDir
         bridge.stop(withTimeout: 1.0)
         bridge = TRSessionBridge(configDir: onDisk.path, downloadDir: downloadDir)
         XCTAssertTrue(bridge.start())
-        XCTAssertEqual(bridge.allTorrents().map(\.isSequentialDownload), [true])
     }
 
     func testPreparingSeedDataNeverReplacesAnExistingDownload() async throws {

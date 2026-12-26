@@ -15,3 +15,6 @@ void TRWaitForEngine(tr_session* session);
 /// Writes the progress of every transfer to its resume file. The engine itself does this only every six minutes
 /// and when it closes, and iOS can end a suspended app without closing anything.
 void TRSaveTransfers(tr_session* session);
+
+/// Saves as above, once the engine has carried out the work already queued on its session thread.
+void TRSaveTransfersAfterQueuedWork(tr_session* session);

@@ -1552,6 +1552,8 @@ NSError* TRError(NSInteger code, NSString* message)
                 completion(ok, msg);
             });
         });
+    // An app that ends before the engine's next save would look for the files under their old name.
+    TRSaveTransfersAfterQueuedWork(_session);
 }
 
 - (void)moveTorrent:(NSInteger)torrentId toDirectory:(NSString*)directory moveData:(BOOL)moveData
@@ -1562,6 +1564,7 @@ NSError* TRError(NSInteger code, NSString* message)
     {
         [[NSFileManager defaultManager] createDirectoryAtPath:directory withIntermediateDirectories:YES attributes:nil error:nil];
         tr_torrentSetLocation(tor, directory.UTF8String, moveData ? true : false, nullptr);
+        TRSaveTransfersAfterQueuedWork(_session);
     }
 }
 
