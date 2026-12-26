@@ -21,7 +21,7 @@ struct TransmissionApp: App {
         WindowGroup {
             RootView()
                 .environment(store)
-                .tint(TransmissionTheme.accentRed)
+                .tint(TransmissionTheme.accentTint)
                 .onOpenURL { url in
                     store.handleIncomingURL(url)
                 }

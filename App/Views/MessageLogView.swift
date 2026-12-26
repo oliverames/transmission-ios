@@ -35,6 +35,7 @@ struct MessageLogView: View {
                             Text(entry.level.label.uppercased())
                                 .font(.caption2.weight(.bold))
                                 .foregroundStyle(entry.level.color)
+                                .fixedSize()
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 2)
                                 .background(entry.level.color.opacity(0.14), in: Capsule())
@@ -49,7 +50,9 @@ struct MessageLogView: View {
 
                             Text(entry.timestamp.formatted(date: .omitted, time: .standard))
                                 .font(.caption2.monospacedDigit())
-                                .foregroundStyle(.tertiary)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .fixedSize()
                         }
 
                         Text(entry.message)
@@ -100,12 +103,14 @@ struct MessageLogView: View {
                         }
                     }
                 } label: {
-                    Image(systemName: "line.3.horizontal.decrease.circle")
+                    Image(systemName: "line.3.horizontal.decrease")
                 }
+                .accessibilityLabel("Log Level and Filter")
 
                 ShareLink(item: exportedLogText) {
                     Image(systemName: "square.and.arrow.up")
                 }
+                .accessibilityLabel("Share Log")
                 .disabled(store.logEntries.isEmpty)
 
                 Button(role: .destructive) {
@@ -113,6 +118,7 @@ struct MessageLogView: View {
                 } label: {
                     Image(systemName: "trash")
                 }
+                .accessibilityLabel("Clear Log")
                 .disabled(store.logEntries.isEmpty)
             }
         }

@@ -5,16 +5,14 @@ import WidgetKit
 struct TransmissionLiveActivityWidget: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: TransmissionActivityAttributes.self) { context in
-            LockScreenLiveActivityView(state: context.state)
-                .activityBackgroundTint(.black.opacity(0.28))
-                .activitySystemActionForegroundColor(.white)
+            LockScreenLiveActivityView(state: context.state, isStale: context.isStale)
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
                     HStack(spacing: 6) {
                         Image(systemName: context.state.isTurtleMode ? "tortoise.fill" : "arrow.down.circle.fill")
                             .font(.headline)
-                            .foregroundStyle(context.state.isTurtleMode ? .cyan : .red)
+                            .foregroundStyle(context.state.isTurtleMode ? TransmissionTheme.turtleTeal : TransmissionTheme.accentRedBright)
                         VStack(alignment: .leading, spacing: 1) {
                             Text("Transmission")
                                 .font(.caption2.weight(.semibold))
@@ -27,12 +25,12 @@ struct TransmissionLiveActivityWidget: Widget {
 
                 DynamicIslandExpandedRegion(.trailing) {
                     VStack(alignment: .trailing, spacing: 2) {
-                        Label(widgetSpeed(context.state.downloadSpeedBytesPerSec), systemImage: "arrow.down")
+                        Label(TRFormat.compactSpeed(context.state.downloadSpeedBytesPerSec), systemImage: "arrow.down")
                             .font(.caption.monospacedDigit().weight(.semibold))
-                            .foregroundStyle(.blue)
-                        Label(widgetSpeed(context.state.uploadSpeedBytesPerSec), systemImage: "arrow.up")
+                            .foregroundStyle(TransmissionTheme.downloadingBlue)
+                        Label(TRFormat.compactSpeed(context.state.uploadSpeedBytesPerSec), systemImage: "arrow.up")
                             .font(.caption2.monospacedDigit())
-                            .foregroundStyle(.green)
+                            .foregroundStyle(TransmissionTheme.seedingGreen)
                     }
                 }
 
@@ -44,20 +42,23 @@ struct TransmissionLiveActivityWidget: Widget {
 
                 DynamicIslandExpandedRegion(.bottom) {
                     VStack(spacing: 6) {
-                        ProgressView(value: context.state.overallProgress)
-                            .tint(context.state.downloadingCount > 0 ? .blue : .green)
+                        LiveActivityProgressBar(state: context.state)
                         HStack {
                             Text("\(Int((context.state.overallProgress * 100).rounded()))%")
                                 .font(.caption2.monospacedDigit().weight(.semibold))
                             Spacer()
-                            if context.state.leadTorrentETA >= 0 {
-                                Text("\(widgetDuration(context.state.leadTorrentETA)) remaining")
+                            if context.isStale {
+                                Text("Waiting for update")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            } else if context.state.leadTorrentETA >= 0 {
+                                Text("\(TRFormat.duration(context.state.leadTorrentETA)) remaining")
                                     .font(.caption2.monospacedDigit())
                                     .foregroundStyle(.secondary)
                             } else if context.state.seedingCount > 0 {
                                 Text("Seeding \(context.state.seedingCount)")
                                     .font(.caption2)
-                                    .foregroundStyle(.green)
+                                    .foregroundStyle(TransmissionTheme.seedingGreen)
                             }
                         }
                     }
@@ -65,24 +66,84 @@ struct TransmissionLiveActivityWidget: Widget {
                 }
             } compactLeading: {
                 Image(systemName: context.state.isTurtleMode ? "tortoise.fill" : "arrow.down.circle.fill")
-                    .foregroundStyle(context.state.isTurtleMode ? .cyan : .red)
+                    .foregroundStyle(context.state.isTurtleMode ? TransmissionTheme.turtleTeal : TransmissionTheme.accentRedBright)
             } compactTrailing: {
-                Text(widgetCompactSpeed(context.state.downloadSpeedBytesPerSec))
-                    .font(.caption2.monospacedDigit().weight(.semibold))
-                    .foregroundStyle(context.state.downloadingCount > 0 ? .blue : .green)
+                CompactTrailingView(state: context.state)
             } minimal: {
-                Gauge(value: context.state.overallProgress) {
-                    Image(systemName: "arrow.down")
-                }
-                .gaugeStyle(.accessoryCircularCapacity)
-                .tint(context.state.downloadingCount > 0 ? .blue : .green)
+                ProgressRing(state: context.state)
             }
         }
     }
 }
 
+/// Shows the speed where it fits on one line and a progress ring in iPhone Duo's narrow island.
+private struct CompactTrailingView: View {
+    let state: TransmissionActivityAttributes.ContentState
+    @Environment(\.isDynamicIslandLimitedInWidth) private var isLimitedInWidth
+
+    var body: some View {
+        if isLimitedInWidth {
+            ProgressRing(state: state)
+        } else {
+            ViewThatFits(in: .horizontal) {
+                Text(widgetCompactSpeed(state.downloadSpeedBytesPerSec))
+                    .font(.caption2.monospacedDigit().weight(.semibold))
+                    .foregroundStyle(state.downloadingCount > 0 ? TransmissionTheme.downloadingBlue : TransmissionTheme.seedingGreen)
+                    .lineLimit(1)
+                ProgressRing(state: state)
+            }
+        }
+    }
+}
+
+private struct ProgressRing: View {
+    let state: TransmissionActivityAttributes.ContentState
+
+    var body: some View {
+        let color = state.downloadingCount > 0 ? TransmissionTheme.downloadingBlue : TransmissionTheme.seedingGreen
+        ZStack {
+            Circle().stroke(color.opacity(0.3), lineWidth: 3)
+            Circle()
+                .trim(from: 0, to: max(0, min(1, state.overallProgress)))
+                .stroke(color, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+            Image(systemName: state.downloadingCount > 0 ? "arrow.down" : "arrow.up")
+                .font(.system(size: 9, weight: .bold))
+                .foregroundStyle(color)
+        }
+        .frame(width: 20, height: 20)
+        .padding(2)
+        .accessibilityElement()
+        .accessibilityLabel("Progress")
+        .accessibilityValue(TRFormat.percent(state.overallProgress))
+    }
+}
+
+/// Drawn by hand because a Live Activity ignores `tint` on a linear `ProgressView`.
+private struct LiveActivityProgressBar: View {
+    let state: TransmissionActivityAttributes.ContentState
+
+    var body: some View {
+        GeometryReader { proxy in
+            let fraction = max(0, min(1, state.overallProgress))
+            ZStack(alignment: .leading) {
+                Capsule().fill(.primary.opacity(0.18))
+                Capsule()
+                    .fill(state.downloadingCount > 0 ? TransmissionTheme.downloadingBlue : TransmissionTheme.seedingGreen)
+                    .frame(width: max(fraction > 0 ? 6 : 0, proxy.size.width * fraction))
+                    .widgetAccentable()
+            }
+        }
+        .frame(height: 6)
+        .accessibilityElement()
+        .accessibilityLabel("Progress")
+        .accessibilityValue(TRFormat.percent(state.overallProgress))
+    }
+}
+
 private struct LockScreenLiveActivityView: View {
     let state: TransmissionActivityAttributes.ContentState
+    let isStale: Bool
     @Environment(\.widgetRenderingMode) private var widgetRenderingMode
 
     var body: some View {
@@ -93,7 +154,7 @@ private struct LockScreenLiveActivityView: View {
                         .fill(
                             widgetRenderingMode == .accented
                                 ? AnyShapeStyle(.primary.opacity(0.18))
-                                : AnyShapeStyle(Color(red: 0.78, green: 0.16, blue: 0.17).gradient)
+                                : AnyShapeStyle(TransmissionTheme.accentRed.gradient)
                         )
                         .frame(width: 28, height: 28)
                     Image(systemName: "arrow.up.arrow.down")
@@ -117,10 +178,10 @@ private struct LockScreenLiveActivityView: View {
                 if state.isTurtleMode {
                     Image(systemName: "tortoise.fill")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(.cyan)
+                        .foregroundStyle(TransmissionTheme.turtleTeal)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 3)
-                        .background(.cyan.opacity(0.18), in: Capsule())
+                        .background(TransmissionTheme.turtleTeal.opacity(0.18), in: Capsule())
                         .widgetAccentable()
                 }
 
@@ -129,23 +190,21 @@ private struct LockScreenLiveActivityView: View {
                     .widgetAccentable()
             }
 
-            ProgressView(value: state.overallProgress)
-                .tint(state.downloadingCount > 0 ? .blue : .green)
-                .widgetAccentable()
+            LiveActivityProgressBar(state: state)
 
             HStack {
-                Label(widgetSpeed(state.downloadSpeedBytesPerSec), systemImage: "arrow.down")
+                Label(TRFormat.compactSpeed(state.downloadSpeedBytesPerSec), systemImage: "arrow.down")
                     .font(.caption.monospacedDigit().weight(.semibold))
-                    .foregroundStyle(.blue)
+                    .foregroundStyle(TransmissionTheme.downloadingBlue)
                     .widgetAccentable()
                 Spacer()
-                Label(widgetSpeed(state.uploadSpeedBytesPerSec), systemImage: "arrow.up")
+                Label(TRFormat.compactSpeed(state.uploadSpeedBytesPerSec), systemImage: "arrow.up")
                     .font(.caption.monospacedDigit().weight(.semibold))
-                    .foregroundStyle(.green)
+                    .foregroundStyle(TransmissionTheme.seedingGreen)
                     .widgetAccentable()
-                if state.leadTorrentETA >= 0 {
+                if state.leadTorrentETA >= 0, !isStale {
                     Spacer()
-                    Label(widgetDuration(state.leadTorrentETA), systemImage: "clock")
+                    Label(TRFormat.duration(state.leadTorrentETA), systemImage: "clock")
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
@@ -155,19 +214,14 @@ private struct LockScreenLiveActivityView: View {
     }
 
     private var subtitle: String {
+        if isStale {
+            return "Waiting for update"
+        }
         if state.activeCount == 1 {
             return state.downloadingCount > 0 ? "Downloading" : "Seeding"
         }
         return "\(state.downloadingCount) downloading • \(state.seedingCount) seeding"
     }
-}
-
-private func widgetSpeed(_ bytesPerSec: UInt64) -> String {
-    let d = Double(bytesPerSec)
-    if d >= 1_000_000_000 { return String(format: "%.1f GB/s", d / 1_000_000_000) }
-    if d >= 1_000_000 { return String(format: "%.1f MB/s", d / 1_000_000) }
-    if d >= 1_000 { return String(format: "%.0f KB/s", d / 1_000) }
-    return "\(bytesPerSec) B/s"
 }
 
 private func widgetCompactSpeed(_ bytesPerSec: UInt64) -> String {
@@ -177,11 +231,31 @@ private func widgetCompactSpeed(_ bytesPerSec: UInt64) -> String {
     return "\(bytesPerSec)B"
 }
 
-private func widgetDuration(_ seconds: Int) -> String {
-    let h = seconds / 3600
-    let m = (seconds % 3600) / 60
-    let s = seconds % 60
-    if h > 0 { return "\(h)h \(m)m" }
-    if m > 0 { return "\(m)m \(s)s" }
-    return "\(s)s"
+#if DEBUG
+private extension TransmissionActivityAttributes.ContentState {
+    static let sample = Self(
+        activeCount: 3, downloadingCount: 1, seedingCount: 2,
+        downloadSpeedBytesPerSec: 14_800_000, uploadSpeedBytesPerSec: 4_700_000,
+        overallProgress: 0.69, leadTorrentName: "Ubuntu 26.04.1 LTS Desktop (ARM64)",
+        leadTorrentProgress: 0.69, leadTorrentETA: 109, isTurtleMode: false, isPaused: false
+    )
 }
+
+#Preview("Lock Screen", as: .content, using: TransmissionActivityAttributes()) {
+    TransmissionLiveActivityWidget()
+} contentStates: {
+    TransmissionActivityAttributes.ContentState.sample
+}
+
+#Preview("Expanded", as: .dynamicIsland(.expanded), using: TransmissionActivityAttributes()) {
+    TransmissionLiveActivityWidget()
+} contentStates: {
+    TransmissionActivityAttributes.ContentState.sample
+}
+
+#Preview("Compact", as: .dynamicIsland(.compact), using: TransmissionActivityAttributes()) {
+    TransmissionLiveActivityWidget()
+} contentStates: {
+    TransmissionActivityAttributes.ContentState.sample
+}
+#endif

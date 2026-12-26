@@ -15,7 +15,7 @@ DEPLOYMENT_TARGET="${IOS_DEPLOYMENT_TARGET:-27.0}"
 BUILD_TYPE="${CMAKE_BUILD_TYPE:-Release}"
 JOBS="$(sysctl -n hw.ncpu)"
 
-if [[ ! -f "$TRANSMISSION_SRC/CMakeLists.txt" ]]; then
+if [[ ! -f "$TRANSMISSION_SRC/CMakeLists.txt" || ! -f "$TRANSMISSION_SRC/third-party/dht/dht.h" ]]; then
     echo "==> Initializing Vendor/transmission submodule and its third-party submodules..."
     git -C "$REPO_ROOT" submodule update --init --recursive
 fi
@@ -82,7 +82,8 @@ build_slice() {
     cp "$TRANSMISSION_SRC"/libtransmission/*.h "$headers_dir/libtransmission/"
     cp "$slice_build_dir/libtransmission/version.h" "$headers_dir/libtransmission/version.h"
 
-    mkdir -p "$headers_dir/fmt" "$headers_dir/sigslot" "$headers_dir/small" "$headers_dir/event2" "$headers_dir/wide-integer"
+    mkdir -p "$headers_dir/fmt" "$headers_dir/sigslot" "$headers_dir/small" "$headers_dir/event2" "$headers_dir/wide-integer" "$headers_dir/dht"
+    cp "$TRANSMISSION_SRC/third-party/dht/dht.h" "$headers_dir/dht/"
     cp -R "$TRANSMISSION_SRC/third-party/fmt/include/fmt/." "$headers_dir/fmt/"
     cp -R "$TRANSMISSION_SRC/third-party/sigslot/include/sigslot/." "$headers_dir/sigslot/"
     cp -R "$TRANSMISSION_SRC/third-party/small/include/small/." "$headers_dir/small/"

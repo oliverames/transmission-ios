@@ -1,0 +1,9 @@
+// Identity used to sign the app. The widget, test and background task identifiers all derive from it.
+// To build with your own Apple Developer account, set these in Config/Local.xcconfig, which git ignores:
+//
+//   APP_BUNDLE_IDENTIFIER = com.example.transmission
+//   DEVELOPMENT_TEAM = ABCDE12345
+
+APP_BUNDLE_IDENTIFIER = org.transmissionbt.transmission.ios
+
+#include? "Local.xcconfig"

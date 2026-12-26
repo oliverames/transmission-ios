@@ -99,12 +99,12 @@ final class LiveActivityCoordinator {
     }
 
     func endActivity() {
-        let targetID = currentActivityID ?? Activity<TransmissionActivityAttributes>.activities.first?.id
+        let targetIDs = Activity<TransmissionActivityAttributes>.activities.map(\.id)
         currentActivityID = nil
         isActivityActive = false
         lastStatusNote = "Ended"
 
-        guard let targetID else { return }
+        guard !targetIDs.isEmpty else { return }
         let finalState = TransmissionActivityAttributes.ContentState(
             activeCount: 0,
             downloadingCount: 0,
@@ -119,7 +119,9 @@ final class LiveActivityCoordinator {
             isPaused: true
         )
         Task {
-            await Self.endActivity(id: targetID, finalState: finalState)
+            for id in targetIDs {
+                await Self.endActivity(id: id, finalState: finalState)
+            }
         }
     }
 

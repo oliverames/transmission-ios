@@ -67,7 +67,7 @@ struct RootView: View {
         .tabViewBottomAccessory {
             GlobalSpeedAccessoryBar()
         }
-        .sheet(item: $store.pendingAdd) { pending in
+        .sheet(item: $store.pendingAdd, onDismiss: store.presentNextQueuedAdd) { pending in
             AddTorrentOptionsSheet(pending: pending)
         }
         #if DEBUG
@@ -75,7 +75,7 @@ struct RootView: View {
             switch screen {
             case .quickLimits:
                 GlobalQuickOptionsSheet()
-                    .presentationDetents([.medium])
+                    .presentationDetents([.medium, .large])
             case .addMagnet:
                 AddMagnetSheet()
             case .createTorrent:
@@ -165,62 +165,50 @@ private enum DebugReviewSheet: String, Identifiable {
 }
 #endif
 
-/// Adapts seamlessly between single-column NavigationStack (folded iPhone / compact)
-/// and side-by-side NavigationSplitView (unfolded iPhone Duo / iPad / regular width).
+/// One split view for every width. The system collapses it to a single column on a folded iPhone Duo or
+/// other compact width, so folding and unfolding keeps the open transfer and its Back button.
 private struct TransfersContainerView: View {
     @Environment(TransmissionStore.self) private var store
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
-    @State private var compactPath: [Int] = []
+
+    /// Follows the selection: going back in a single column clears it.
+    private var compactColumn: Binding<NavigationSplitViewColumn> {
+        Binding(
+            get: { store.selectedTorrentID == nil ? .sidebar : .detail },
+            set: { if $0 == .sidebar { store.selectedTorrentID = nil } }
+        )
+    }
 
     var body: some View {
-        @Bindable var store = store
-
-        if horizontalSizeClass == .regular {
-            NavigationSplitView(columnVisibility: $columnVisibility) {
-                TransfersView(usesSplitSelection: true)
-                    .navigationSplitViewColumnWidth(min: 340, ideal: 410, max: 520)
-            } detail: {
-                if let id = store.selectedTorrentID,
-                   let item = store.torrents.first(where: { $0.id == id }) {
-                    NavigationStack {
-                        TorrentInspectorView(torrentID: item.id)
-                    }
-                } else {
-                    ContentUnavailableView {
-                        Label("Select a Transfer", systemImage: "arrow.up.arrow.down.circle")
-                    } description: {
-                        Text("Choose a torrent from the list to inspect its pieces, files, peers, trackers, and options.")
-                    }
+        NavigationSplitView(columnVisibility: $columnVisibility, preferredCompactColumn: compactColumn) {
+            TransfersView(highlightsSelection: horizontalSizeClass == .regular)
+                .navigationSplitViewColumnWidth(min: 340, ideal: 410, max: 520)
+        } detail: {
+            if let id = store.selectedTorrentID,
+               let item = store.torrents.first(where: { $0.id == id }) {
+                TorrentInspectorView(torrentID: item.id)
+            } else {
+                ContentUnavailableView {
+                    Label("Select a Transfer", systemImage: "arrow.up.arrow.down.circle")
+                } description: {
+                    Text("Choose a torrent from the list to inspect its pieces, files, peers, trackers, and options.")
                 }
             }
-            .navigationSplitViewStyle(.balanced)
-            #if DEBUG
-            .task {
-                if let arg = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix("--review-screen=inspector-") }),
-                   store.selectedTorrentID == nil {
-                    store.selectedTorrentID = arg.contains("files") ? 2 : 1
-                }
-            }
-            #endif
-        } else {
-            NavigationStack(path: $compactPath) {
-                TransfersView(usesSplitSelection: false)
-                    .navigationDestination(for: Int.self) { torrentID in
-                        TorrentInspectorView(torrentID: torrentID)
-                    }
-            }
-            #if DEBUG
-            .task {
-                if let arg = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix("--review-screen=inspector-") }),
-                   !arg.isEmpty,
-                   compactPath.isEmpty {
-                    let targetID = arg.contains("files") ? 2 : 1
-                    compactPath = [targetID]
-                }
-            }
-            #endif
         }
+        .navigationSplitViewStyle(.balanced)
+        .onChange(of: horizontalSizeClass, initial: true) { _, sizeClass in
+            store.selectsAddedTorrents = sizeClass == .regular
+        }
+        #if DEBUG
+        .task {
+            if let arg = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix("--review-screen=inspector-") }),
+               store.selectedTorrentID == nil {
+                store.inspectorTab = InspectorTab.allCases.first { arg.hasSuffix($0.rawValue.lowercased()) } ?? .activity
+                store.selectedTorrentID = store.inspectorTab == .files ? 2 : 1
+            }
+        }
+        #endif
     }
 }
 
@@ -240,7 +228,8 @@ private struct GlobalSpeedAccessoryBar: View {
                 Image(systemName: store.settings.altSpeedEnabled ? "tortoise.fill" : "tortoise")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(store.settings.altSpeedEnabled ? TransmissionTheme.turtleTeal : .secondary)
-                    .frame(width: 26, height: 26)
+                    .frame(minWidth: 32, maxHeight: .infinity)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel(store.settings.altSpeedEnabled ? "Disable Speed Limit Mode" : "Enable Speed Limit Mode")
@@ -256,12 +245,17 @@ private struct GlobalSpeedAccessoryBar: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Global Speed and Seeding Limits")
+            .accessibilityValue("Download \(TRFormat.compactSpeed(store.totalDownloadSpeed)), upload \(TRFormat.compactSpeed(store.totalUploadSpeed))")
+            .accessibilityShowsLargeContentViewer {
+                Text("↓ \(TRFormat.compactSpeed(store.totalDownloadSpeed))  ↑ \(TRFormat.compactSpeed(store.totalUploadSpeed))")
+            }
         }
         .padding(.horizontal, 12)
-        .padding(.vertical, 6)
+        // The system fixes the accessory's height, so larger text is offered through the large content viewer.
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         .sheet(isPresented: $isShowingQuickLimits) {
             GlobalQuickOptionsSheet()
-                .presentationDetents([.medium])
+                .presentationDetents([.medium, .large])
         }
     }
 
@@ -315,48 +309,48 @@ private struct GlobalSpeedAccessoryBar: View {
 private struct GlobalQuickOptionsSheet: View {
     @Environment(TransmissionStore.self) private var store
     @Environment(\.dismiss) private var dismiss
-    @State private var draft = SessionSettingsModel()
-    @State private var didLoad = false
 
     var body: some View {
+        @Bindable var store = store
+
         NavigationStack {
             Form {
                 Section("Bandwidth Limits") {
-                    Toggle(isOn: $draft.altSpeedEnabled) {
+                    Toggle(isOn: $store.editableSettings.altSpeedEnabled) {
                         HStack(spacing: 10) {
                             Image(systemName: "tortoise.fill")
                                 .font(.body.weight(.semibold))
                                 .foregroundStyle(TransmissionTheme.turtleTeal)
-                                .frame(width: 24)
+                                .frame(minWidth: 24)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("Turtle Mode")
-                                Text("\(draft.altSpeedDownKBps)↓ / \(draft.altSpeedUpKBps)↑ KB/s")
+                                Text("\(store.settings.altSpeedDownKBps)↓ / \(store.settings.altSpeedUpKBps)↑ KB/s")
                                     .font(.caption.monospacedDigit())
                                     .foregroundStyle(.secondary)
                             }
                         }
                     }
 
-                    Toggle("Limit Download", isOn: $draft.downloadSpeedLimited)
-                    if draft.downloadSpeedLimited {
-                        Stepper("\(draft.downloadSpeedLimitKBps) KB/s", value: $draft.downloadSpeedLimitKBps, in: 10...500_000, step: 100)
+                    Toggle("Limit Download", isOn: $store.editableSettings.downloadSpeedLimited)
+                    if store.settings.downloadSpeedLimited {
+                        Stepper("\(store.settings.downloadSpeedLimitKBps) KB/s", value: $store.editableSettings.downloadSpeedLimitKBps, in: 10...500_000, step: 100)
                     }
 
-                    Toggle("Limit Upload", isOn: $draft.uploadSpeedLimited)
-                    if draft.uploadSpeedLimited {
-                        Stepper("\(draft.uploadSpeedLimitKBps) KB/s", value: $draft.uploadSpeedLimitKBps, in: 10...500_000, step: 50)
+                    Toggle("Limit Upload", isOn: $store.editableSettings.uploadSpeedLimited)
+                    if store.settings.uploadSpeedLimited {
+                        Stepper("\(store.settings.uploadSpeedLimitKBps) KB/s", value: $store.editableSettings.uploadSpeedLimitKBps, in: 10...500_000, step: 50)
                     }
                 }
 
                 Section("Default Seeding Limits") {
-                    Toggle("Stop Seeding at Ratio", isOn: $draft.ratioLimited)
-                    if draft.ratioLimited {
-                        Stepper(String(format: "Ratio: %.2f", draft.ratioLimit), value: $draft.ratioLimit, in: 0.1...50.0, step: 0.25)
+                    Toggle("Stop Seeding at Ratio", isOn: $store.editableSettings.ratioLimited)
+                    if store.settings.ratioLimited {
+                        Stepper(String(format: "Ratio: %.2f", store.settings.ratioLimit), value: $store.editableSettings.ratioLimit, in: 0.1...50.0, step: 0.25)
                     }
 
-                    Toggle("Stop Seeding if Idle", isOn: $draft.idleLimited)
-                    if draft.idleLimited {
-                        Stepper("\(draft.idleLimitMinutes) min", value: $draft.idleLimitMinutes, in: 1...10_080, step: 5)
+                    Toggle("Stop Seeding if Idle", isOn: $store.editableSettings.idleLimited)
+                    if store.settings.idleLimited {
+                        Stepper("\(store.settings.idleLimitMinutes) min", value: $store.editableSettings.idleLimitMinutes, in: 1...10_080, step: 5)
                     }
                 }
             }
@@ -367,16 +361,6 @@ private struct GlobalQuickOptionsSheet: View {
                     Button("Done") { dismiss() }
                         .fontWeight(.semibold)
                 }
-            }
-            .onAppear {
-                if !didLoad {
-                    draft = store.settings
-                    didLoad = true
-                }
-            }
-            .onChange(of: draft) { _, newValue in
-                guard didLoad else { return }
-                store.applySettings(newValue)
             }
         }
     }

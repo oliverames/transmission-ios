@@ -35,6 +35,10 @@ final class TransmissionUITests: XCTestCase {
             }
         }
 
+        // Back returns to the list and clears the open transfer
+        app.buttons["BackButton"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Transmission"].waitForExistence(timeout: 3))
+
         // Verify Quick Limits popover from global speed accessory bar
         let quickLimits = app.buttons["Global Speed and Seeding Limits"]
         if quickLimits.waitForExistence(timeout: 3) {
@@ -43,14 +47,14 @@ final class TransmissionUITests: XCTestCase {
             app.buttons["Done"].tap()
         }
 
-        // Verify Activity, Log, and Settings tabs
-        app.tabBars.buttons["Activity"].tap()
+        // Verify Activity, Log, and Settings tabs. A folded iPhone Duo shows them in a side column, not a tab bar.
+        app.buttons["Activity"].firstMatch.tap()
         XCTAssertTrue(app.navigationBars["Activity"].waitForExistence(timeout: 3))
 
-        app.tabBars.buttons["Log"].tap()
+        app.buttons["Log"].firstMatch.tap()
         XCTAssertTrue(app.navigationBars["Message Log"].waitForExistence(timeout: 3))
 
-        app.tabBars.buttons["Settings"].tap()
+        app.buttons["Settings"].firstMatch.tap()
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 3))
     }
 }

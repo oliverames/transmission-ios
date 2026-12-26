@@ -36,7 +36,7 @@ Transmission for iOS brings the real `libtransmission` engine to iPhone, iPhone 
 
 Most BitTorrent apps on iOS are either remote controls for a desktop daemon or wrappers around old, forked C code that drifts away from upstream fixes. Transmission already has one of the cleanest, best-maintained C++ BitTorrent engines in existence, and its Mac app set the bar for what a quiet, native Apple client should feel like.
 
-This project wraps upstream `libtransmission` with a thin Objective-C++ bridge and a native iOS 27 SwiftUI shell. All the heavy lifting stays in Transmission's own C++ core (DHT, PEX, LPD, uTP, encryption, blocklists, piece verification, torrent creation, and RPC), while Apple's platform frameworks handle the iOS layer: `NSURLSession` for tracker and web requests, CommonCrypto for SHA-1/SHA-256 and RC4, `BGContinuedProcessingTask` for background transfers, ActivityKit for Dynamic Island and Lock Screen Live Activities, and Liquid Glass chrome that adapts cleanly from a folded iPhone Duo cover screen to an unfolded split view.
+This project wraps upstream `libtransmission` with a thin Objective-C++ bridge and a native iOS 27 SwiftUI shell. All the heavy lifting stays in Transmission's own C++ core (DHT, PEX, LPD, uTP, encryption, blocklists, piece verification, torrent creation, and RPC), while Apple's platform frameworks handle the iOS layer: `NSURLSession` for tracker and web requests, CommonCrypto for SHA-1 and SHA-256, `BGContinuedProcessingTask` for background transfers, ActivityKit for Dynamic Island and Lock Screen Live Activities, and Liquid Glass chrome that adapts cleanly from a folded iPhone Duo cover screen to an unfolded split view.
 
 ## Screenshots
 
@@ -110,8 +110,14 @@ open TransmissioniOS.xcodeproj
 ```
 
 4. **Sign and run on your device**:
-   - In Xcode, select the **Transmission** and **TransmissionWidgets** targets under **Signing & Capabilities**.
-   - Pick your Apple Developer Team and change the bundle identifiers from `org.transmissionbt.transmission.ios` (and `.widgets`) to your own reverse-DNS prefix if installing on a physical device.
+   - For a physical device, create `Config/Local.xcconfig` with your own values. Git ignores it, and the widget and background task identifiers follow the bundle identifier.
+
+     ```text
+     APP_BUNDLE_IDENTIFIER = com.example.transmission
+     DEVELOPMENT_TEAM = YOURTEAMID
+     CODE_SIGN_STYLE = Automatic
+     ```
+
    - Connect your iPhone, iPhone Duo, or iPad (or pick an iOS 27 Simulator) and press **Run**.
 
 ### Command-Line Simulator Build and Tests
@@ -131,7 +137,7 @@ xcodebuild test \
 | **Core Engine** | Upstream `libtransmission` 4.2 with DHT, PEX, LPD, uTP, UPnP / NAT-PMP port mapping, peer encryption, IP blocklist (`.gz` and `.txt`), persistent `settings.json`, and `magnet:` / `.torrent` system handlers |
 | **Transfers & Groups** | Liquid Glass filter pills (All, Active, Downloading, Seeding, Paused, Completed, Errors), 8 sort orders, drag-to-reorder queue, swipe actions, multi-select batch bar, Detailed and Compact row modes, optional Pieces Bar, custom Transfer Groups with per-group subfolders and auto-assign rules |
 | **6-Tab Inspector** | **Activity** (18x18 Pieces Map with Progress/Availability modes and completion blink, live Swift Charts throughput, integrity and date stats), **General** (hash copy, metadata, comment, magnet export), **Files** (hierarchical folder tree, selective download, priorities, Quick Look preview, rename), **Peers** (discovery breakdown, encryption/uTP flags, web seeds), **Trackers** (tiered list, add/edit/reannounce), **Options** (per-torrent bandwidth, ratio/idle limits, sequential download, peer limit, queue position, group) |
-| **Add & Create** | Add Options sheet with file selection and group auto-assignment, `magnet:` link handler and clipboard detection, HTTP/HTTPS torrent URL fetcher, drag-and-drop, and full `.torrent` file creator with piece size selector, private flag, anonymize mode, and share sheet |
+| **Add & Create** | Add Options sheet with file selection and group auto-assignment, `magnet:` link handler and paste from clipboard, HTTP/HTTPS torrent URL fetcher, drag-and-drop, and full `.torrent` file creator with piece size selector, private flag, anonymize mode, and share sheet |
 | **iOS Platform Integration** | iOS 27 `BGContinuedProcessingTask` with `NSProgress` plus `BGProcessingTask` / `BGAppRefreshTask`, ActivityKit Live Activities (Dynamic Island + Liquid Glass Lock Screen), Files app sharing (`Transmission / Downloads`), completion notifications, active download app badge, and optional screen wake lock |
 | **Adaptive Layout** | Sidebar-adaptable `TabView`, scroll-minimizing tab bar, floating Liquid Glass speed bar and Quick Limits sheet, single-column compact navigation, and side-by-side `NavigationSplitView` for unfolded iPhone Duo and iPad |
 | **Remote & Diagnostics** | Optional built-in Transmission Web Interface and RPC server (bundling upstream `web/public_html`), port-open checker, session and cumulative statistics, and searchable Message Log with severity filtering and export |
@@ -168,6 +174,7 @@ transmission-ios/
 │   │   └── LiveActivityCoordinator.swift       # ActivityKit lifecycle & throttling
 │   ├── Theme/TransmissionTheme.swift           # Colors, UTType, byte/speed formatters
 │   └── Views/                                  # SwiftUI screens (Transfers, Inspector, Activity, Log, Settings)
+├── Config/                                     # Build identifiers, with an ignored Local.xcconfig override
 ├── Bridge/                                     # Thin Objective-C++ wrapper around libtransmission
 ├── Shared/                                     # ActivityKit attributes shared with Widget Extension
 ├── Widgets/                                    # Dynamic Island & Lock Screen Live Activity (WidgetKit Liquid Glass)
@@ -179,6 +186,10 @@ transmission-ios/
 ├── Vendor/transmission/                        # Git submodule pulling upstream libtransmission & web UI
 └── project.yml                                 # XcodeGen project specification
 ```
+
+## Export Compliance
+
+The engine encrypts peer connections itself (Diffie-Hellman key exchange and RC4) in addition to the HTTPS that iOS provides. The project therefore leaves `ITSAppUsesNonExemptEncryption` unset, so anyone distributing a build answers App Store Connect's encryption questions for their own release.
 
 ## License
 

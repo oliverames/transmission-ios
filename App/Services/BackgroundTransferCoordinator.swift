@@ -9,9 +9,11 @@ import UIKit
 final class BackgroundTransferCoordinator {
     static let shared = BackgroundTransferCoordinator()
 
-    static let refreshTaskIdentifier = "org.transmissionbt.transmission.ios.refresh"
-    static let processingTaskIdentifier = "org.transmissionbt.transmission.ios.processing"
-    static let continuedTaskPrefix = "org.transmissionbt.transmission.ios.transfer"
+    // Info.plist builds BGTaskSchedulerPermittedIdentifiers from the same bundle identifier.
+    private static let bundleIdentifier = Bundle.main.bundleIdentifier ?? "org.transmissionbt.transmission.ios"
+    static let refreshTaskIdentifier = "\(bundleIdentifier).refresh"
+    static let processingTaskIdentifier = "\(bundleIdentifier).processing"
+    static let continuedTaskPrefix = "\(bundleIdentifier).transfer"
 
     private(set) var isContinuedTaskRunning = false
     private(set) var backgroundStatusSummary: String = "Standby"
@@ -19,6 +21,10 @@ final class BackgroundTransferCoordinator {
 
     private var activeContinuedTask: BGContinuedProcessingTask?
     private var activeContinuedTaskIdentifier: String?
+    /// Downloads whose continued task was refused, expired or cancelled by the user. A new request waits
+    /// for a download outside this set, so the app never resubmits work that someone just cancelled.
+    private var declinedDownloadIDs: Set<Int> = []
+    private var retriesWhenActive = false
     private var uiBackgroundTaskID: UIBackgroundTaskIdentifier = .invalid
     private weak var store: TransmissionStore?
 
@@ -70,7 +76,10 @@ final class BackgroundTransferCoordinator {
             return
         }
 
-        guard activeContinuedTaskIdentifier == nil else { return }
+        guard activeContinuedTaskIdentifier == nil,
+              UIApplication.shared.applicationState != .background,
+              activeDownloads.contains(where: { !declinedDownloadIDs.contains($0.id) }) else { return }
+        let requestedIDs = Set(activeDownloads.map(\.id))
 
         let taskID = "\(Self.continuedTaskPrefix).\(UUID().uuidString.prefix(8))"
         let registered = BGTaskScheduler.shared.register(forTaskWithIdentifier: taskID, using: nil) { task in
@@ -83,7 +92,8 @@ final class BackgroundTransferCoordinator {
             }
         }
         guard registered else {
-            backgroundStatusSummary = "Standard mode"
+            declinedDownloadIDs.formUnion(requestedIDs)
+            backgroundStatusSummary = "Ready (Standard)"
             return
         }
 
@@ -102,20 +112,29 @@ final class BackgroundTransferCoordinator {
 
         activeContinuedTaskIdentifier = taskID
         lastScheduledAt = .now
-        backgroundStatusSummary = "Active (iOS 27)"
+        backgroundStatusSummary = "Requesting…"
 
         Task {
             do {
                 try await BGTaskScheduler.shared.submitTaskRequest(request)
-            } catch {
-                await MainActor.run {
-                    if self.activeContinuedTaskIdentifier == taskID {
-                        self.activeContinuedTaskIdentifier = nil
-                    }
-                    self.backgroundStatusSummary = "Ready (Standard)"
+                if self.activeContinuedTaskIdentifier != taskID {
+                    BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: taskID)
+                } else if self.activeContinuedTask == nil {
+                    self.backgroundStatusSummary = "Queued"
                 }
+            } catch {
+                guard self.activeContinuedTaskIdentifier == taskID else { return }
+                self.activeContinuedTaskIdentifier = nil
+                self.declinedDownloadIDs.formUnion(requestedIDs)
+                self.retriesWhenActive = true
+                self.backgroundStatusSummary = "Ready (Standard)"
             }
         }
+    }
+
+    /// Resuming a transfer is a new user action, so it may ask for background time again.
+    func userDidStartTransfer(_ id: Int) {
+        declinedDownloadIDs.remove(id)
     }
 
     func handleSceneDidEnterBackground(enabled: Bool, hasActiveTransfers: Bool) {
@@ -135,6 +154,10 @@ final class BackgroundTransferCoordinator {
 
     func handleSceneDidBecomeActive() {
         endUIBackgroundAssertion()
+        if retriesWhenActive {
+            retriesWhenActive = false
+            declinedDownloadIDs.removeAll()
+        }
     }
 
     private func endUIBackgroundAssertion() {
@@ -145,15 +168,22 @@ final class BackgroundTransferCoordinator {
     }
 
     private func handleContinuedProcessing(_ task: BGContinuedProcessingTask) {
+        guard task.identifier == activeContinuedTaskIdentifier else {
+            task.setTaskCompleted(success: true)
+            return
+        }
         activeContinuedTask = task
         isContinuedTaskRunning = true
         backgroundStatusSummary = "Running in background"
 
         task.expirationHandler = { [weak self] in
             Task { @MainActor in
-                self?.store?.saveSessionState()
-                self?.finishContinuedTask(success: true)
-                self?.scheduleBackgroundProcessing()
+                guard let self else { return }
+                self.store?.saveSessionState()
+                self.declinedDownloadIDs.formUnion(self.store?.torrents.map(\.id) ?? [])
+                self.finishContinuedTask(success: false)
+                self.backgroundStatusSummary = "Ready (Standard)"
+                self.scheduleBackgroundProcessing()
             }
         }
 
@@ -188,6 +218,8 @@ final class BackgroundTransferCoordinator {
         if let task = activeContinuedTask {
             task.setTaskCompleted(success: success)
             activeContinuedTask = nil
+        } else if let identifier = activeContinuedTaskIdentifier {
+            BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: identifier)
         }
         activeContinuedTaskIdentifier = nil
         isContinuedTaskRunning = false
@@ -214,34 +246,36 @@ final class BackgroundTransferCoordinator {
 
     private func handleAppRefresh(_ task: BGAppRefreshTask) async {
         scheduleAppRefresh()
-        store?.refreshSnapshot()
-        try? await Task.sleep(for: .seconds(5))
-        store?.refreshSnapshot()
-        store?.saveSessionState()
-        task.setTaskCompleted(success: true)
+        let work = Task { [weak self] in
+            self?.store?.refreshSnapshot()
+            try? await Task.sleep(for: .seconds(20))
+            self?.store?.refreshSnapshot()
+            self?.store?.saveSessionState()
+        }
+        task.expirationHandler = { work.cancel() }
+        await work.value
+        task.setTaskCompleted(success: !work.isCancelled)
     }
 
     private func handleBackgroundProcessing(_ task: BGProcessingTask) async {
-        var expired = false
-        task.expirationHandler = {
-            expired = true
-        }
-
-        // Allow libtransmission's background thread to transfer while iOS grants processing time.
-        let deadline = Date().addingTimeInterval(25)
-        while !expired, Date() < deadline {
-            store?.refreshSnapshot()
-            let stillActive = store?.torrents.contains(where: { $0.status == .downloading }) ?? false
-            if !stillActive {
-                break
+        // libtransmission transfers on its own thread, so stay alive until iOS ends the grant
+        // or nothing is left to download.
+        let work = Task { [weak self] in
+            while !Task.isCancelled {
+                self?.store?.refreshSnapshot()
+                guard let store = self?.store,
+                      store.torrents.contains(where: { [.downloading, .downloadWait, .checking, .checkWait].contains($0.status) })
+                else { break }
+                try? await Task.sleep(for: .seconds(2))
             }
-            try? await Task.sleep(for: .seconds(2))
         }
+        task.expirationHandler = { work.cancel() }
+        await work.value
 
         store?.saveSessionState()
         if let store, store.torrents.contains(where: { $0.status == .downloading }) {
             scheduleBackgroundProcessing()
         }
-        task.setTaskCompleted(success: !expired)
+        task.setTaskCompleted(success: !work.isCancelled)
     }
 }
