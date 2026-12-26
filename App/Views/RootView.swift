@@ -225,14 +225,12 @@ private struct TransfersContainerView: View {
     @State private var addSheet: AddRequest?
     @State private var isImportingFiles = false
 
-    /// iOS resizes the window for its app switcher pictures and hides the list to fit. Only changes made
-    /// while the app is in use count, so the list is still there on return. It also shows whenever no
-    /// transfer is open, because there is nothing else to see.
-    private var userColumnVisibility: Binding<NavigationSplitViewVisibility> {
-        Binding(
-            get: { store.selectedTorrentID == nil ? .all : columnVisibility },
-            set: { if scenePhase == .active { columnVisibility = $0 } }
-        )
+    /// The columns as they were when the app was last in use.
+    @State private var columnsInUse: NavigationSplitViewVisibility = .all
+
+    /// Brings the list back when nothing is open beside it.
+    private func showListIfNothingIsOpen() {
+        if store.selectedTorrentID == nil { columnVisibility = .all }
     }
 
     /// Follows the selection: going back in a single column clears it.
@@ -288,7 +286,7 @@ private struct TransfersContainerView: View {
     }
 
     private var splitView: some View {
-        NavigationSplitView(columnVisibility: userColumnVisibility, preferredCompactColumn: compactColumn) {
+        NavigationSplitView(columnVisibility: $columnVisibility, preferredCompactColumn: compactColumn) {
             TransfersView(highlightsSelection: horizontalSizeClass == .regular)
                 .navigationSplitViewColumnWidth(min: 340, ideal: 410, max: 520)
         } detail: {
@@ -312,6 +310,19 @@ private struct TransfersContainerView: View {
         .onChange(of: horizontalSizeClass) { _, sizeClass in
             if sizeClass != .regular { foldCount += 1 }
         }
+        // iOS resizes the window for its app switcher pictures and hides the list to fit, so put it back on return.
+        .onChange(of: scenePhase) { old, phase in
+            if old == .active { columnsInUse = columnVisibility }
+            if phase == .active {
+                columnVisibility = columnsInUse
+                showListIfNothingIsOpen()
+            }
+        }
+        // Rotating and unfolding can hide it too.
+        .onGeometryChange(for: CGFloat.self, of: \.size.width) { _ in
+            if scenePhase == .active { showListIfNothingIsOpen() }
+        }
+        .onChange(of: store.selectedTorrentID) { showListIfNothingIsOpen() }
         #if DEBUG
         .task {
             if let arg = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix("--review-screen=inspector-") }),
