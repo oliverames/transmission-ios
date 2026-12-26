@@ -49,6 +49,14 @@ struct TransfersView: View {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("Done") { setSelecting(false) }
                 }
+            } else if highlightsSelection {
+                // As large as the name of the transfer beside it. The system's title is smaller here.
+                ToolbarItem(placement: .title) {
+                    Text("Transfers")
+                        .font(.title3.weight(.bold))
+                        .fixedSize()
+                        .accessibilityAddTraits(.isHeader)
+                }
             }
 
             // With nothing to sort, the room goes to the title.

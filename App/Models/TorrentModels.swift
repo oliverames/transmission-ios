@@ -327,13 +327,18 @@ struct TorrentItem: Identifiable, Hashable, Sendable {
         case .downloading:
             let etaText = eta >= 0 ? " · \(TRFormat.eta(eta))" : ""
             let webSeedText = webSeedsSendingToUs > 0 ? " · \(webSeedsSendingToUs) web seed\(webSeedsSendingToUs == 1 ? "" : "s")" : ""
-            return "\(peersSendingToUs) of \(peersConnected) peers\(webSeedText)\(etaText)"
+            return "\(peersSummary) peers\(webSeedText)\(etaText)"
         case .seedWait:
             return "Queued to seed (#\(queuePosition + 1))"
         case .seeding:
             let ratioText = "Ratio \(TRFormat.ratio(uploadRatio))"
-            return "Seeding · \(peersGettingFromUs)/\(peersConnected) peers · \(ratioText)"
+            return "Seeding · \(peersSummary) peers · \(ratioText)"
         }
+    }
+
+    /// Peers exchanging data with us, out of all connected ones.
+    var peersSummary: String {
+        "\(isComplete ? peersGettingFromUs : peersSendingToUs) of \(peersConnected)"
     }
 
     var progressSummary: String {

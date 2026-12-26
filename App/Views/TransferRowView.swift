@@ -17,83 +17,20 @@ struct TransferRowView: View {
         let isCompact = store.rowStyle == .compact
 
         VStack(alignment: .leading, spacing: isCompact ? 6 : 9) {
-            HStack(alignment: .top, spacing: 10) {
-                statusBadge(groupColor: group?.colorPreset.color)
-
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
-                        Text(item.name)
-                            .font(isCompact ? .subheadline.weight(.semibold) : .headline)
-                            .foregroundStyle(.primary)
-                            .lineLimit(stacksDetails ? nil : (isCompact ? 1 : 2))
-                            .multilineTextAlignment(.leading)
-
-                        if item.priority != .normal {
-                            Image(systemName: item.priority.symbolName)
-                                .font(.caption2.weight(.bold))
-                                .foregroundStyle(item.priority == .high ? TransmissionTheme.accentRed : .secondary)
-                                .accessibilityLabel("\(item.priority.label) priority")
-                        }
-
-                        if item.isPrivate {
-                            Image(systemName: "lock.fill")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                                .accessibilityLabel("Private")
-                        }
-                    }
-
-                    if !isCompact {
-                        detailLayout {
-                            if let group {
-                                HStack(spacing: 4) {
-                                    Circle()
-                                        .fill(group.colorPreset.color)
-                                        .frame(width: 6, height: 6)
-                                    Text(group.name)
-                                        .font(.caption2.weight(.semibold))
-                                        .foregroundStyle(.secondary)
-                                }
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(group.colorPreset.color.opacity(0.12), in: Capsule())
-                                .fixedSize(horizontal: true, vertical: false)
-                            }
-                            Group {
-                                if stacksDetails {
-                                    Text(item.progressSummary)
-                                        .lineLimit(3)
-                                } else {
-                                    ViewThatFits(in: .horizontal) {
-                                        Text(item.progressSummary)
-                                        Text(item.shortProgressSummary)
-                                    }
-                                    .lineLimit(1)
-                                }
-                            }
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        }
-                    }
+            if stacksDetails {
+                HStack {
+                    statusBadge(groupColor: group?.colorPreset.color)
+                    Spacer(minLength: 4)
+                    playPauseButton
                 }
-
-                Spacer(minLength: 4)
-
-                Button {
-                    withAnimation(.snappy) {
-                        store.togglePlayPause(item)
-                    }
-                } label: {
-                    Image(systemName: item.status.isActive ? "pause.fill" : "play.fill")
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(item.status.isActive ? .primary : item.barColor)
-                        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-                        .frame(width: 32, height: 32)
-                        .glassEffect(.regular.interactive(), in: .circle)
-                        .contentShape(Rectangle().inset(by: -8))
+                nameAndSize(group: group, isCompact: isCompact)
+            } else {
+                HStack(alignment: .top, spacing: 10) {
+                    statusBadge(groupColor: group?.colorPreset.color)
+                    nameAndSize(group: group, isCompact: isCompact)
+                    Spacer(minLength: 4)
+                    playPauseButton
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(item.status.isActive ? "Pause \(item.name)" : "Resume \(item.name)")
             }
 
             if store.showPiecesBarInList && item.hasMetadata {
@@ -159,6 +96,88 @@ struct TransferRowView: View {
                         )
                 }
         }
+    }
+
+    private func nameAndSize(group: TransferGroup?, isCompact: Bool) -> some View {
+        let stacksDetails = dynamicTypeSize.isAccessibilitySize
+        let detailLayout = stacksDetails
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(spacing: 6))
+
+        return VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 6) {
+                Text(item.name)
+                    .font(isCompact ? .subheadline.weight(.semibold) : .headline)
+                    .foregroundStyle(.primary)
+                    .lineLimit(stacksDetails ? nil : (isCompact ? 1 : 2))
+                    .multilineTextAlignment(.leading)
+
+                if item.priority != .normal {
+                    Image(systemName: item.priority == .high ? "chevron.up.2" : "chevron.down.2")
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(.secondary)
+                        .accessibilityLabel("\(item.priority.label) priority")
+                }
+
+                if item.isPrivate {
+                    Image(systemName: "lock.fill")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .accessibilityLabel("Private")
+                }
+            }
+
+            if !isCompact {
+                detailLayout {
+                    if let group {
+                        HStack(spacing: 4) {
+                            Circle()
+                                .fill(group.colorPreset.color)
+                                .frame(width: 6, height: 6)
+                            Text(group.name)
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(group.colorPreset.color.opacity(0.12), in: Capsule())
+                        .fixedSize(horizontal: true, vertical: false)
+                    }
+                    Group {
+                        if stacksDetails {
+                            Text(item.progressSummary)
+                                .lineLimit(3)
+                        } else {
+                            ViewThatFits(in: .horizontal) {
+                                Text(item.progressSummary)
+                                Text(item.shortProgressSummary)
+                            }
+                            .lineLimit(1)
+                        }
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    private var playPauseButton: some View {
+        Button {
+            withAnimation(.snappy) {
+                store.togglePlayPause(item)
+            }
+        } label: {
+            Image(systemName: item.status.isActive ? "pause.fill" : "play.fill")
+                .font(.caption.weight(.bold))
+                .foregroundStyle(item.status.isActive ? .primary : item.barColor)
+                .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+                .frame(width: 32, height: 32)
+                .glassEffect(.regular.interactive(), in: .circle)
+                .contentShape(Rectangle().inset(by: -8))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(item.status.isActive ? "Pause \(item.name)" : "Resume \(item.name)")
     }
 
     private func statusBadge(groupColor: Color?) -> some View {

@@ -1773,7 +1773,8 @@ final class TransmissionStore {
     }
 
     private func demoPieceCompleteness(for id: Int, count: Int) -> [Float] {
-        let pct: Float = id == 2 ? 1.0 : (id == 1 ? 0.69 : 0.35)
+        guard id != 2 else { return Array(repeating: 1, count: count) }
+        let pct: Float = id == 1 ? 0.69 : 0.35
         return (0..<count).map { idx in
             let norm = Float(idx) / Float(max(1, count))
             if norm < pct - 0.1 { return 1.0 }

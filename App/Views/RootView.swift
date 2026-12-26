@@ -200,6 +200,7 @@ private struct TransfersContainerView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.scenePhase) private var scenePhase
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
+    @State private var foldCount = 0
 
     /// iOS resizes the window for its app switcher pictures and hides the list to fit. Only changes made
     /// while the app is in use count, so the list is still there on return.
@@ -236,9 +237,10 @@ private struct TransfersContainerView: View {
         } detail: {
             if let id = store.selectedTorrentID,
                let item = store.torrents.first(where: { $0.id == id }) {
-                // A new identity per transfer, so the options never show or save another transfer's values.
+                // A new identity per transfer, so the options never show or save another transfer's values,
+                // and per fold: a details column opened beside the list can collapse without Back and Pause.
                 TorrentInspectorView(torrentID: item.id)
-                    .id(item.id)
+                    .id([item.id, foldCount])
             } else {
                 ContentUnavailableView {
                     Label("Select a Transfer", systemImage: "arrow.up.arrow.down.circle")
@@ -250,6 +252,9 @@ private struct TransfersContainerView: View {
             }
         }
         .navigationSplitViewStyle(.balanced)
+        .onChange(of: horizontalSizeClass) { _, sizeClass in
+            if sizeClass != .regular { foldCount += 1 }
+        }
         .onChange(of: horizontalSizeClass, initial: true) { _, sizeClass in
             store.selectsAddedTorrents = sizeClass == .regular
         }
@@ -269,7 +274,6 @@ private struct TransfersContainerView: View {
 /// Tapping the speed summary opens the Quick Bandwidth & Limits sheet (Mac GlobalOptionsPopover parity).
 struct GlobalSpeedAccessoryBar: View {
     @Environment(TransmissionStore.self) private var store
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var isShowingQuickLimits = false
 
     var body: some View {
@@ -307,12 +311,8 @@ struct GlobalSpeedAccessoryBar: View {
         .padding(.horizontal, 12)
         // The system fixes the accessory's height, so larger text is offered through the large content viewer.
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-        // Large text scrolling behind clear glass would make the speeds hard to read.
-        .background {
-            if dynamicTypeSize.isAccessibilitySize {
-                Capsule().fill(Color(.secondarySystemGroupedBackground).opacity(0.9))
-            }
-        }
+        // Cards scrolling behind clear glass would make the speeds hard to read.
+        .background(Color(.secondarySystemGroupedBackground).opacity(0.94), in: .capsule)
         .sheet(isPresented: $isShowingQuickLimits) {
             GlobalQuickOptionsSheet()
                 .presentationDetents([.medium, .large])

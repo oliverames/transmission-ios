@@ -45,7 +45,7 @@ struct TorrentInspectorView: View {
                 VStack(spacing: 14) {
                     // The full name wraps here, where the title bar would cut it off.
                     Text(item.name)
-                        .font(.title2.weight(.bold))
+                        .font((horizontalSizeClass == .regular ? Font.title3 : .title2).weight(.bold))
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .accessibilityAddTraits(.isHeader)
@@ -285,7 +285,7 @@ struct TorrentInspectorView: View {
                     metric("Downloaded", "\(TRFormat.bytes(item.sizeWhenDone - min(item.leftUntilDone, item.sizeWhenDone))) of \(TRFormat.bytes(item.sizeWhenDone))")
                     metric("Upload", TRFormat.compactSpeed(item.uploadSpeed))
                 }
-                metric("Peers", "\(item.peersConnected)")
+                metric("Peers", item.peersSummary)
                 metric("Ratio", TRFormat.ratio(item.uploadRatio))
             }
 
