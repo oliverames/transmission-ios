@@ -53,6 +53,65 @@ NSString* TRNSStringFromCStr(char const* cstr)
     return str ?: @"";
 }
 
+/// iOS can move an app's data container to a new UUID when the app is updated or restored, but
+/// libtransmission stores absolute paths. Returns `path` moved into the current container, or nil
+/// when it is not a container path or already points at the current one.
+NSString* _Nullable TRPathInCurrentContainer(NSString* path)
+{
+    static NSRegularExpression* const pattern = [NSRegularExpression
+        regularExpressionWithPattern:@"^/.*?/Containers/Data/Application/[0-9A-Fa-f-]{36}(?=/|$)"
+                             options:0
+                               error:nil];
+    NSTextCheckingResult* match = [pattern firstMatchInString:path options:0 range:NSMakeRange(0, path.length)];
+    if (match == nil || [[path substringWithRange:match.range] isEqualToString:NSHomeDirectory()])
+    {
+        return nil;
+    }
+    return [NSHomeDirectory() stringByAppendingString:[path substringFromIndex:NSMaxRange(match.range)]];
+}
+
+/// Rewrites stale container paths in `map`. Returns true if anything changed.
+bool TRRebaseContainerPaths(tr_variant::Map& map)
+{
+    auto changed = false;
+    for (auto& [key, value] : map)
+    {
+        auto const path = value.value_if<std::string_view>();
+        if (!path)
+        {
+            continue;
+        }
+        if (NSString* rebased = TRPathInCurrentContainer(TRNSStringFromStd(*path)); rebased != nil)
+        {
+            value = std::string{ rebased.UTF8String };
+            changed = true;
+        }
+    }
+    return changed;
+}
+
+/// Fixes each torrent's saved data location before the engine loads it, so that downloads made
+/// before a container move are found instead of being reported as missing.
+void TRRebaseResumeFiles(NSString* configDir)
+{
+    NSString* resumeDir = [configDir stringByAppendingPathComponent:@"resume"];
+    for (NSString* name in [[NSFileManager defaultManager] contentsOfDirectoryAtPath:resumeDir error:nil])
+    {
+        if (![name.pathExtension isEqualToString:@"resume"])
+        {
+            continue;
+        }
+        auto const path = std::string{ [resumeDir stringByAppendingPathComponent:name].UTF8String };
+        auto serde = tr_variant_serde::benc();
+        auto resume = serde.parse_file(path);
+        auto* const map = resume ? resume->get_if<tr_variant::Map>() : nullptr;
+        if (map != nullptr && TRRebaseContainerPaths(*map))
+        {
+            serde.to_file(*resume, path);
+        }
+    }
+}
+
 NSDate* _Nullable TRNSDateFromTimeT(time_t t)
 {
     if (t <= 0)
@@ -401,9 +460,12 @@ NSError* TRError(NSInteger code, NSString* message)
 
     auto settings = tr_sessionLoadSettings(config_dir_std, &app_defaults);
 
+    TRRebaseResumeFiles(_configDir);
+
     // Ensure download_dir points inside this sandbox (iOS container UUID can change across launches)
     if (auto* map = settings.get_if<tr_variant::Map>())
     {
+        TRRebaseContainerPaths(*map);
         auto current_dl = map->value_if<std::string_view>(TR_KEY_download_dir);
         BOOL needsReset = YES;
         if (current_dl && !current_dl->empty())
@@ -1013,6 +1075,39 @@ NSError* TRError(NSInteger code, NSString* message)
     return snap;
 }
 
+/// The public C API has no getter for sequential download, so ask through RPC. The engine persists the
+/// flag, and the web client can change it too. Call with `_sessionMutex` held.
+- (void)refreshSequentialTorrentIds
+{
+    using namespace std::literals;
+    std::unordered_set<tr_torrent_id_t> ids;
+    tr_rpc_request_exec(
+        _session,
+        R"({"jsonrpc":"2.0","id":1,"method":"torrent_get","params":{"fields":["id","sequential_download"]}})"sv,
+        [&ids](tr_variant&& response)
+        {
+            auto const* const map = response.get_if<tr_variant::Map>();
+            auto const* const result = map != nullptr ? map->find_if<tr_variant::Map>(TR_KEY_result) : nullptr;
+            auto const* const list = result != nullptr ? result->find_if<tr_variant::Vector>(TR_KEY_torrents) : nullptr;
+            if (list == nullptr)
+            {
+                return;
+            }
+            for (auto const& entry : *list)
+            {
+                auto const* const torrent = entry.get_if<tr_variant::Map>();
+                if (torrent != nullptr && torrent->value_if<bool>(TR_KEY_sequential_download).value_or(false))
+                {
+                    if (auto const tid = torrent->value_if<int64_t>(TR_KEY_id); tid)
+                    {
+                        ids.insert(static_cast<tr_torrent_id_t>(*tid));
+                    }
+                }
+            }
+        });
+    _sequentialTorrentIds = std::move(ids);
+}
+
 - (NSArray<TRTorrentSnapshot*>*)allTorrents
 {
     auto const lock = std::lock_guard{ _sessionMutex };
@@ -1036,6 +1131,7 @@ NSError* TRError(NSInteger code, NSString* message)
         return @[];
     }
 
+    [self refreshSequentialTorrentIds];
     auto const stats = tr_torrentStat(torrents.data(), torrents.size());
     NSMutableArray<TRTorrentSnapshot*>* result = [NSMutableArray arrayWithCapacity:torrents.size()];
     for (size_t i = 0; i < torrents.size() && i < stats.size(); ++i)
@@ -1060,6 +1156,7 @@ NSError* TRError(NSInteger code, NSString* message)
         return nil;
     }
 
+    [self refreshSequentialTorrentIds];
     auto const st = tr_torrentStat(tor);
     return [self snapshotForTorrent:tor stat:st];
 }
@@ -1465,15 +1562,6 @@ NSError* TRError(NSInteger code, NSString* message)
     }
 
     auto const tid = static_cast<tr_torrent_id_t>(torrentId);
-    if (enabled)
-    {
-        _sequentialTorrentIds.insert(tid);
-    }
-    else
-    {
-        _sequentialTorrentIds.erase(tid);
-    }
-
     std::string const rpc = std::string{ R"({"jsonrpc":"2.0","method":"torrent_set","params":{"ids":[)" } +
         std::to_string(tid) + R"(],"sequential_download":)" + (enabled ? "true" : "false") + "}}";
     tr_rpc_request_exec(_session, rpc);

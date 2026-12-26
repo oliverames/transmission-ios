@@ -2,8 +2,6 @@ import SwiftUI
 
 struct SettingsView: View {
     @Environment(TransmissionStore.self) private var store
-    @State private var draft = SessionSettingsModel()
-    @State private var didLoad = false
 
     var body: some View {
         @Bindable var store = store
@@ -11,11 +9,11 @@ struct SettingsView: View {
         Form {
             Section {
                 Toggle("Show Add Options Sheet", isOn: $store.showAddOptionsSheet)
-                Toggle("Start Added Transfers Automatically", isOn: $draft.startAddedTorrents)
-                Toggle("Move .torrent to Trash After Adding", isOn: $store.trashSourceTorrentAfterAdd)
-                Toggle("Verify Data on Completion", isOn: $draft.verifyOnCompletion)
-                Toggle("Append .part to Incomplete Files", isOn: $draft.renamePartialFiles)
-                Toggle("Use Incomplete Folder", isOn: $draft.incompleteDirEnabled)
+                Toggle("Start Added Transfers Automatically", isOn: $store.editableSettings.startAddedTorrents)
+                Toggle("Delete .torrent File After Adding", isOn: $store.trashSourceTorrentAfterAdd)
+                Toggle("Verify Data on Completion", isOn: $store.editableSettings.verifyOnCompletion)
+                Toggle("Append .part to Incomplete Files", isOn: $store.editableSettings.renamePartialFiles)
+                Toggle("Use Incomplete Folder", isOn: $store.editableSettings.incompleteDirEnabled)
 
                 LabeledContent("Files Location") {
                     Text("Transmission / Downloads")
@@ -36,36 +34,36 @@ struct SettingsView: View {
             }
 
             Section("Queues & Seeding") {
-                Toggle("Download Queue Limit", isOn: $draft.downloadQueueEnabled)
-                if draft.downloadQueueEnabled {
-                    Stepper("Max Active Downloads: \(draft.downloadQueueSize)", value: $draft.downloadQueueSize, in: 1...50)
+                Toggle("Download Queue Limit", isOn: $store.editableSettings.downloadQueueEnabled)
+                if store.settings.downloadQueueEnabled {
+                    Stepper("Max Active Downloads: \(store.settings.downloadQueueSize)", value: $store.editableSettings.downloadQueueSize, in: 1...50)
                 }
 
-                Toggle("Seed Queue Limit", isOn: $draft.seedQueueEnabled)
-                if draft.seedQueueEnabled {
-                    Stepper("Max Active Seeds: \(draft.seedQueueSize)", value: $draft.seedQueueSize, in: 1...50)
+                Toggle("Seed Queue Limit", isOn: $store.editableSettings.seedQueueEnabled)
+                if store.settings.seedQueueEnabled {
+                    Stepper("Max Active Seeds: \(store.settings.seedQueueSize)", value: $store.editableSettings.seedQueueSize, in: 1...50)
                 }
 
-                Toggle("Ignore Stalled Transfers in Queue", isOn: $draft.queueStalledEnabled)
-                if draft.queueStalledEnabled {
-                    Stepper("Stalled After: \(draft.queueStalledMinutes) min", value: $draft.queueStalledMinutes, in: 1...240, step: 5)
+                Toggle("Ignore Stalled Transfers in Queue", isOn: $store.editableSettings.queueStalledEnabled)
+                if store.settings.queueStalledEnabled {
+                    Stepper("Stalled After: \(store.settings.queueStalledMinutes) min", value: $store.editableSettings.queueStalledMinutes, in: 1...240, step: 5)
                 }
 
-                Toggle("Stop Seeding at Ratio", isOn: $draft.ratioLimited)
-                if draft.ratioLimited {
-                    Stepper(String(format: "Default Ratio: %.2f", draft.ratioLimit), value: $draft.ratioLimit, in: 0.1...50.0, step: 0.25)
+                Toggle("Stop Seeding at Ratio", isOn: $store.editableSettings.ratioLimited)
+                if store.settings.ratioLimited {
+                    Stepper(String(format: "Default Ratio: %.2f", store.settings.ratioLimit), value: $store.editableSettings.ratioLimit, in: 0.1...50.0, step: 0.25)
                 }
 
-                Toggle("Stop Seeding if Idle", isOn: $draft.idleLimited)
-                if draft.idleLimited {
-                    Stepper("Idle Limit: \(draft.idleLimitMinutes) min", value: $draft.idleLimitMinutes, in: 1...10_080, step: 5)
+                Toggle("Stop Seeding if Idle", isOn: $store.editableSettings.idleLimited)
+                if store.settings.idleLimited {
+                    Stepper("Idle Limit: \(store.settings.idleLimitMinutes) min", value: $store.editableSettings.idleLimitMinutes, in: 1...10_080, step: 5)
                 }
 
                 Toggle("Remove Transfer When Finished Seeding", isOn: $store.removeWhenFinishedSeedingDefault)
             }
 
             Section {
-                TextField("One tracker URL per line", text: $draft.defaultTrackers, axis: .vertical)
+                CommittedTextField("One tracker URL per line", text: $store.editableSettings.defaultTrackers, axis: .vertical)
                     .lineLimit(2...5)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
@@ -77,29 +75,29 @@ struct SettingsView: View {
             }
 
             Section("Bandwidth & Turtle Mode") {
-                Toggle("Global Download Limit", isOn: $draft.downloadSpeedLimited)
-                if draft.downloadSpeedLimited {
-                    Stepper("\(draft.downloadSpeedLimitKBps) KB/s", value: $draft.downloadSpeedLimitKBps, in: 10...500_000, step: 100)
+                Toggle("Global Download Limit", isOn: $store.editableSettings.downloadSpeedLimited)
+                if store.settings.downloadSpeedLimited {
+                    Stepper("\(store.settings.downloadSpeedLimitKBps) KB/s", value: $store.editableSettings.downloadSpeedLimitKBps, in: 10...500_000, step: 100)
                 }
 
-                Toggle("Global Upload Limit", isOn: $draft.uploadSpeedLimited)
-                if draft.uploadSpeedLimited {
-                    Stepper("\(draft.uploadSpeedLimitKBps) KB/s", value: $draft.uploadSpeedLimitKBps, in: 10...500_000, step: 50)
+                Toggle("Global Upload Limit", isOn: $store.editableSettings.uploadSpeedLimited)
+                if store.settings.uploadSpeedLimited {
+                    Stepper("\(store.settings.uploadSpeedLimitKBps) KB/s", value: $store.editableSettings.uploadSpeedLimitKBps, in: 10...500_000, step: 50)
                 }
 
-                Toggle(isOn: $draft.altSpeedEnabled) {
+                Toggle(isOn: $store.editableSettings.altSpeedEnabled) {
                     Label("Turtle Mode (Speed Limit)", systemImage: "tortoise.fill")
                 }
-                Stepper("Turtle Download: \(draft.altSpeedDownKBps) KB/s", value: $draft.altSpeedDownKBps, in: 5...100_000, step: 25)
-                Stepper("Turtle Upload: \(draft.altSpeedUpKBps) KB/s", value: $draft.altSpeedUpKBps, in: 5...100_000, step: 25)
+                Stepper("Turtle Download: \(store.settings.altSpeedDownKBps) KB/s", value: $store.editableSettings.altSpeedDownKBps, in: 5...100_000, step: 25)
+                Stepper("Turtle Upload: \(store.settings.altSpeedUpKBps) KB/s", value: $store.editableSettings.altSpeedUpKBps, in: 5...100_000, step: 25)
 
-                Toggle("Scheduled Turtle Mode", isOn: $draft.altSpeedTimeEnabled)
-                if draft.altSpeedTimeEnabled {
+                Toggle("Scheduled Turtle Mode", isOn: $store.editableSettings.altSpeedTimeEnabled)
+                if store.settings.altSpeedTimeEnabled {
                     NavigationLink {
-                        AltSpeedScheduleView(draft: $draft)
+                        AltSpeedScheduleView(draft: $store.editableSettings)
                     } label: {
                         LabeledContent("Schedule") {
-                            Text("\(TRFormat.minutesOfDay(draft.altSpeedTimeBeginMinutes)) – \(TRFormat.minutesOfDay(draft.altSpeedTimeEndMinutes))")
+                            Text("\(TRFormat.minutesOfDay(store.settings.altSpeedTimeBeginMinutes)) – \(TRFormat.minutesOfDay(store.settings.altSpeedTimeEndMinutes))")
                                 .foregroundStyle(.secondary)
                         }
                     }
@@ -110,20 +108,15 @@ struct SettingsView: View {
                 HStack {
                     Text("Listening Port")
                     Spacer()
-                    TextField("51413", value: $draft.peerPort, format: .number.grouping(.never))
-                        .keyboardType(.numberPad)
-                        .multilineTextAlignment(.trailing)
-                        .frame(width: 80)
+                    CommittedPortField("51413", port: $store.editableSettings.peerPort)
                 }
 
                 HStack {
                     Button("Randomize Port") {
                         store.randomizePeerPort()
-                        draft.peerPort = store.settings.peerPort
                     }
                     Spacer()
                     Button {
-                        store.applySettings(draft)
                         Task { await store.checkPeerPortOpen() }
                     } label: {
                         switch store.portCheckStatus {
@@ -147,34 +140,33 @@ struct SettingsView: View {
                     }
                 }
 
-                Toggle("Randomize Port on Launch", isOn: $draft.peerPortRandomOnStart)
-                Toggle("Automatic Port Mapping (UPnP / NAT-PMP)", isOn: $draft.portForwardingEnabled)
+                Toggle("Randomize Port on Launch", isOn: $store.editableSettings.peerPortRandomOnStart)
+                Toggle("Automatic Port Mapping (UPnP / NAT-PMP)", isOn: $store.editableSettings.portForwardingEnabled)
 
-                Picker("Encryption", selection: $draft.encryptionMode) {
+                Picker("Encryption", selection: $store.editableSettings.encryptionMode) {
                     Text("Allow Unencrypted").tag(0)
                     Text("Prefer Encrypted").tag(1)
                     Text("Require Encrypted").tag(2)
                 }
 
-                Stepper("Global Peer Limit: \(draft.peerLimitGlobal)", value: $draft.peerLimitGlobal, in: 10...2000, step: 10)
-                Stepper("Per-Torrent Peer Limit: \(draft.peerLimitPerTorrent)", value: $draft.peerLimitPerTorrent, in: 5...500, step: 5)
+                Stepper("Global Peer Limit: \(store.settings.peerLimitGlobal)", value: $store.editableSettings.peerLimitGlobal, in: 10...2000, step: 10)
+                Stepper("Per-Torrent Peer Limit: \(store.settings.peerLimitPerTorrent)", value: $store.editableSettings.peerLimitPerTorrent, in: 5...500, step: 5)
 
-                Toggle("DHT (Distributed Hash Table)", isOn: $draft.dhtEnabled)
-                Toggle("PEX (Peer Exchange)", isOn: $draft.pexEnabled)
-                Toggle("LPD (Local Peer Discovery)", isOn: $draft.lpdEnabled)
-                Toggle("µTP (Micro Transport Protocol)", isOn: $draft.utpEnabled)
+                Toggle("DHT (Distributed Hash Table)", isOn: $store.editableSettings.dhtEnabled)
+                Toggle("PEX (Peer Exchange)", isOn: $store.editableSettings.pexEnabled)
+                Toggle("LPD (Local Peer Discovery)", isOn: $store.editableSettings.lpdEnabled)
+                Toggle("µTP (Micro Transport Protocol)", isOn: $store.editableSettings.utpEnabled)
             }
 
             Section {
-                Toggle("Enable IP Blocklist", isOn: $draft.blocklistEnabled)
-                TextField("Blocklist URL (.gz or .txt)", text: $draft.blocklistURL)
+                Toggle("Enable IP Blocklist", isOn: $store.editableSettings.blocklistEnabled)
+                CommittedTextField("Blocklist URL (.gz or .txt)", text: $store.editableSettings.blocklistURL)
                     .keyboardType(.URL)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
 
                 HStack {
                     Button {
-                        store.applySettings(draft)
                         Task { await store.updateBlocklist() }
                     } label: {
                         if store.isUpdatingBlocklist {
@@ -186,7 +178,7 @@ struct SettingsView: View {
                             Text("Update Blocklist")
                         }
                     }
-                    .disabled(store.isUpdatingBlocklist || draft.blocklistURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .disabled(store.isUpdatingBlocklist || store.settings.blocklistURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
 
                     Spacer()
 
@@ -205,34 +197,31 @@ struct SettingsView: View {
             }
 
             Section {
-                Toggle("Enable Remote Web / RPC Access", isOn: $draft.rpcEnabled)
-                if draft.rpcEnabled {
+                Toggle("Enable Remote Web / RPC Access", isOn: $store.editableSettings.rpcEnabled)
+                if store.settings.rpcEnabled {
                     HStack {
                         Text("Listening Port")
                         Spacer()
-                        TextField("9091", value: $draft.rpcPort, format: .number.grouping(.never))
-                            .keyboardType(.numberPad)
-                            .multilineTextAlignment(.trailing)
-                            .frame(width: 80)
+                        CommittedPortField("9091", port: $store.editableSettings.rpcPort)
                     }
 
-                    Toggle("Require Authentication", isOn: $draft.rpcAuthEnabled)
-                    if draft.rpcAuthEnabled {
-                        TextField("Username", text: $draft.rpcUsername)
+                    Toggle("Require Authentication", isOn: $store.editableSettings.rpcAuthEnabled)
+                    if store.settings.rpcAuthEnabled {
+                        CommittedTextField("Username", text: $store.editableSettings.rpcUsername)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
-                        SecureField("New Password (leave blank to keep)", text: $draft.rpcPassword)
+                        CommittedTextField("New Password (leave blank to keep)", text: $store.editableSettings.rpcPassword, isSecure: true)
                     }
 
-                    Toggle("Only Allow Whitelisted IPs", isOn: $draft.rpcWhitelistEnabled)
-                    if draft.rpcWhitelistEnabled {
-                        TextField("127.0.0.1,192.168.*.*", text: $draft.rpcWhitelist)
+                    Toggle("Only Allow Whitelisted IPs", isOn: $store.editableSettings.rpcWhitelistEnabled)
+                    if store.settings.rpcWhitelistEnabled {
+                        CommittedTextField("127.0.0.1,192.168.*.*", text: $store.editableSettings.rpcWhitelist)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                     }
 
                     if let ip = store.localLANAddress() {
-                        let urlStr = "http://\(ip):\(draft.rpcPort)/transmission/web/"
+                        let urlStr = "http://\(ip):\(store.settings.rpcPort)/transmission/web/"
                         HStack {
                             Text(urlStr)
                                 .font(.system(.caption, design: .monospaced))
@@ -243,6 +232,7 @@ struct SettingsView: View {
                             } label: {
                                 Image(systemName: "doc.on.doc")
                             }
+                            .accessibilityLabel("Copy Web Interface Address")
                         }
                     }
                 }
@@ -275,16 +265,83 @@ struct SettingsView: View {
             }
         }
         .navigationTitle("Settings")
-        .onAppear {
-            if !didLoad {
-                draft = store.settings
-                didLoad = true
+    }
+}
+
+// MARK: - Deferred Fields
+
+/// Keeps edits local until typing pauses or the field loses focus, so a half-typed address or port
+/// never reaches the running session.
+private struct CommittedTextField: View {
+    private let title: String
+    @Binding private var text: String
+    private let axis: Axis
+    private let isSecure: Bool
+
+    @State private var editedText = ""
+    @FocusState private var isFocused: Bool
+
+    init(_ title: String, text: Binding<String>, axis: Axis = .horizontal, isSecure: Bool = false) {
+        self.title = title
+        _text = text
+        self.axis = axis
+        self.isSecure = isSecure
+    }
+
+    var body: some View {
+        Group {
+            if isSecure {
+                SecureField(title, text: $editedText)
+            } else {
+                TextField(title, text: $editedText, axis: axis)
             }
         }
-        .onChange(of: draft) { _, newValue in
-            guard didLoad else { return }
-            store.applySettings(newValue)
+        .focused($isFocused)
+        .onSubmit(commit)
+        .onAppear { editedText = text }
+        .onDisappear(perform: commit)
+        .onChange(of: text) { _, newValue in
+            if !isFocused { editedText = newValue }
         }
+        .onChange(of: isFocused) { _, focused in
+            if !focused {
+                commit()
+                editedText = text
+            }
+        }
+        .task(id: editedText) {
+            // A password is stored only when the field is left, not each time typing pauses.
+            guard isFocused, !isSecure else { return }
+            try? await Task.sleep(for: .seconds(1))
+            if !Task.isCancelled { commit() }
+        }
+    }
+
+    private func commit() {
+        if editedText != text { text = editedText }
+    }
+}
+
+private struct CommittedPortField: View {
+    private let title: String
+    @Binding private var port: Int
+
+    init(_ title: String, port: Binding<Int>) {
+        self.title = title
+        _port = port
+    }
+
+    var body: some View {
+        CommittedTextField(title, text: Binding(
+            get: { String(port) },
+            set: { newValue in
+                if let value = Int(newValue), (1...65_535).contains(value) { port = value }
+            }
+        ))
+        .keyboardType(.numberPad)
+        .multilineTextAlignment(.trailing)
+        .frame(minWidth: 80)
+        .fixedSize()
     }
 }
 
@@ -398,6 +455,7 @@ struct TransferGroupsSettingsView: View {
                 } label: {
                     Image(systemName: "plus")
                 }
+                .accessibilityLabel("Add Group")
             }
         }
         .sheet(item: $editingGroup) { group in

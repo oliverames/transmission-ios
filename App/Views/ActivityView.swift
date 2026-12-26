@@ -3,6 +3,7 @@ import SwiftUI
 
 struct ActivityView: View {
     @Environment(TransmissionStore.self) private var store
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var isConfirmingResetStats = false
 
     var body: some View {
@@ -38,7 +39,10 @@ struct ActivityView: View {
 
     private var liveBandwidthCard: some View {
         VStack(spacing: 14) {
-            HStack(spacing: 12) {
+            let tileLayout = dynamicTypeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(spacing: 12))
+                : AnyLayout(HStackLayout(spacing: 12))
+            tileLayout {
                 speedTile(
                     label: "Download",
                     value: TRFormat.speed(store.totalDownloadSpeed),

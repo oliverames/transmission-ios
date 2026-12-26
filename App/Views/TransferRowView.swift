@@ -5,8 +5,14 @@ struct TransferRowView: View {
     let isSelected: Bool
 
     @Environment(TransmissionStore.self) private var store
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
+        // The standard card is unchanged; accessibility text sizes stack each line so nothing is cut off.
+        let stacksDetails = dynamicTypeSize.isAccessibilitySize
+        let detailLayout = stacksDetails
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(spacing: 6))
         let group = store.group(for: item)
         let isCompact = store.rowStyle == .compact
 
@@ -19,24 +25,26 @@ struct TransferRowView: View {
                         Text(item.name)
                             .font(isCompact ? .subheadline.weight(.semibold) : .headline)
                             .foregroundStyle(.primary)
-                            .lineLimit(isCompact ? 1 : 2)
+                            .lineLimit(stacksDetails ? nil : (isCompact ? 1 : 2))
                             .multilineTextAlignment(.leading)
 
                         if item.priority != .normal {
                             Image(systemName: item.priority.symbolName)
                                 .font(.caption2.weight(.bold))
                                 .foregroundStyle(item.priority == .high ? TransmissionTheme.accentRed : .secondary)
+                                .accessibilityLabel("\(item.priority.label) priority")
                         }
 
                         if item.isPrivate {
                             Image(systemName: "lock.fill")
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
+                                .accessibilityLabel("Private")
                         }
                     }
 
                     if !isCompact {
-                        HStack(spacing: 6) {
+                        detailLayout {
                             if let group {
                                 HStack(spacing: 4) {
                                     Circle()
@@ -54,7 +62,7 @@ struct TransferRowView: View {
                             Text(item.progressSummary)
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
-                                .lineLimit(1)
+                                .lineLimit(stacksDetails ? 3 : 1)
                         }
                     }
                 }
@@ -69,8 +77,10 @@ struct TransferRowView: View {
                     Image(systemName: item.status.isActive ? "pause.fill" : "play.fill")
                         .font(.caption.weight(.bold))
                         .foregroundStyle(item.status.isActive ? .primary : item.barColor)
+                        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
                         .frame(width: 32, height: 32)
                         .glassEffect(.regular.interactive(), in: .circle)
+                        .contentShape(Rectangle().inset(by: -8))
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(item.status.isActive ? "Pause \(item.name)" : "Resume \(item.name)")
@@ -90,14 +100,16 @@ struct TransferRowView: View {
                 )
             }
 
-            HStack(spacing: 6) {
+            detailLayout {
                 Text(item.statusLine)
                     .font(.caption)
                     .foregroundStyle(item.hasError ? TransmissionTheme.errorRed : .secondary)
-                    .lineLimit(1)
+                    .lineLimit(stacksDetails ? 3 : 1)
                     .truncationMode(.tail)
 
-                Spacer(minLength: 4)
+                if !stacksDetails {
+                    Spacer(minLength: 4)
+                }
 
                 if item.downloadSpeed > 0 || item.uploadSpeed > 0 {
                     HStack(spacing: 8) {

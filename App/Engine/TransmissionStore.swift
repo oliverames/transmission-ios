@@ -35,11 +35,16 @@ final class TransmissionStore {
     var sortOption: TransferSort = .queueOrder
     var sortAscending: Bool = true
     var searchText: String = ""
+    /// The open inspector. Both the compact stack and the split view read this, so it survives folding.
     var selectedTorrentID: Int? = nil
+    var inspectorTab: InspectorTab = .activity
+    /// Only a split view opens a transfer as soon as it is added; a compact stack stays on the list.
+    var selectsAddedTorrents = false
 
     // MARK: - Presentation State
 
     var pendingAdd: PendingTorrentAdd? = nil
+    private var queuedAdds: [PendingTorrentAdd] = []
     var activeAlertMessage: String? = nil
     var isUpdatingBlocklist: Bool = false
     var blocklistUpdateStatus: String? = nil
@@ -90,6 +95,12 @@ final class TransmissionStore {
             UserDefaults.standard.set(badgeIconWithActiveCount, forKey: Keys.badgeIconWithActiveCount)
             updateAppBadge()
         }
+    }
+    /// Session settings for direct binding: every write is applied to the engine, and reads always show
+    /// the engine's current values, so two open editors cannot overwrite each other.
+    var editableSettings: SessionSettingsModel {
+        get { settings }
+        set { applySettings(newValue) }
     }
     var removeWhenFinishedSeedingHashes: Set<String> = [] {
         didSet { UserDefaults.standard.set(Array(removeWhenFinishedSeedingHashes), forKey: Keys.removeWhenFinishedSeedingHashes) }
@@ -447,6 +458,8 @@ final class TransmissionStore {
             globalSpeedHistory.removeFirst(globalSpeedHistory.count - maxHistorySamples)
         }
 
+        let liveIDs = Set(torrents.map(\.id))
+        torrentSpeedHistory = torrentSpeedHistory.filter { liveIDs.contains($0.key) }
         for item in torrents {
             var arr = torrentSpeedHistory[item.id] ?? []
             arr.append(SpeedSample(timestamp: now, downloadBytesPerSec: item.downloadSpeed, uploadBytesPerSec: item.uploadSpeed))
@@ -590,7 +603,7 @@ final class TransmissionStore {
         )
 
         if showAddOptionsSheet {
-            pendingAdd = pending
+            present(pending)
         } else {
             let autoGroup = autoAssignedGroup(name: pending.name, trackers: pending.trackers)
             confirmAdd(
@@ -633,7 +646,7 @@ final class TransmissionStore {
         )
 
         if showAddOptionsSheet {
-            pendingAdd = pending
+            present(pending)
         } else {
             let autoGroup = autoAssignedGroup(name: pending.name, trackers: pending.trackers)
             confirmAdd(
@@ -673,16 +686,38 @@ final class TransmissionStore {
         }
     }
 
-    func clipboardMagnetOrTorrentURL() -> String? {
-        guard let text = UIPasteboard.general.string?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !text.isEmpty else {
-            return nil
-        }
+    /// Reads the clipboard, which can make iOS ask for permission, so call it only from a user action.
+    func addFromClipboard() {
+        let text = (UIPasteboard.general.string ?? UIPasteboard.general.url?.absoluteString ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
         let lower = text.lowercased()
-        if lower.hasPrefix("magnet:?") || (lower.hasPrefix("http") && lower.contains(".torrent")) {
-            return text
+        if lower.hasPrefix("magnet:?") {
+            prepareAddMagnet(text)
+        } else if lower.hasPrefix("http://") || lower.hasPrefix("https://") {
+            Task { await fetchAndPrepareTorrentURL(text) }
+        } else {
+            activeAlertMessage = "The clipboard has no magnet link or torrent address."
         }
-        return nil
+    }
+
+    /// Shows the options sheet now, or after the sheets already waiting when several files arrive at once.
+    private func present(_ pending: PendingTorrentAdd) {
+        if pendingAdd == nil {
+            pendingAdd = pending
+        } else {
+            queuedAdds.append(pending)
+        }
+    }
+
+    func presentNextQueuedAdd() {
+        guard pendingAdd == nil, !queuedAdds.isEmpty else { return }
+        pendingAdd = queuedAdds.removeFirst()
+    }
+
+    private func finishPending(_ pending: PendingTorrentAdd) {
+        if pendingAdd?.id == pending.id {
+            pendingAdd = nil
+        }
     }
 
     func autoAssignedGroup(name: String, trackers: [String]) -> TransferGroup? {
@@ -701,6 +736,7 @@ final class TransmissionStore {
         return (base as NSString).appendingPathComponent(cleaned)
     }
 
+    @discardableResult
     func confirmAdd(
         _ pending: PendingTorrentAdd,
         unwantedFileIndexes: Set<Int>,
@@ -708,7 +744,7 @@ final class TransmissionStore {
         priority: TorrentPriorityLevel,
         startImmediately: Bool,
         trashSourceFile: Bool
-    ) {
+    ) -> Bool {
         let targetDir = downloadDirectory(forGroupID: groupID)
         let trPriority = TRPriority(rawValue: priority.rawValue) ?? .normal
 
@@ -736,11 +772,11 @@ final class TransmissionStore {
             if let groupID {
                 torrentGroupAssignments[item.hashString] = groupID
             }
-            pendingAdd = nil
-            return
+            finishPending(pending)
+            return true
         }
 
-        guard let bridge else { return }
+        guard let bridge else { return false }
         var duplicateName: NSString?
         var nsError: NSError?
         let addedID: Int
@@ -766,10 +802,10 @@ final class TransmissionStore {
                 error: &nsError
             )
         } else {
-            return
+            return false
         }
 
-        pendingAdd = nil
+        finishPending(pending)
 
         if addedID < 0 {
             if let dup = duplicateName {
@@ -777,7 +813,7 @@ final class TransmissionStore {
             } else {
                 activeAlertMessage = nsError?.localizedDescription ?? "Could not add torrent."
             }
-            return
+            return false
         }
 
         if let groupID, !pending.hashString.isEmpty {
@@ -788,10 +824,39 @@ final class TransmissionStore {
         }
 
         if trashSourceFile, let sourceURL = pending.sourceFileURL {
+            let accessed = sourceURL.startAccessingSecurityScopedResource()
             try? FileManager.default.removeItem(at: sourceURL)
+            if accessed { sourceURL.stopAccessingSecurityScopedResource() }
         }
 
-        selectedTorrentID = addedID
+        if selectsAddedTorrents {
+            selectedTorrentID = addedID
+        }
+        refreshSnapshot()
+        if completionNotificationsEnabled {
+            Task { await requestNotificationPermission() }
+        }
+        return true
+    }
+
+    /// Adds a torrent made from data that is already in `directory` and starts seeding it.
+    func seedCreatedTorrent(_ data: Data, in directory: URL) throws {
+        guard let bridge else { return }
+        var duplicateName: NSString?
+        var nsError: NSError?
+        let addedID = bridge.addTorrentData(
+            data,
+            downloadDir: directory.path,
+            paused: false,
+            priority: .normal,
+            unwantedFileIndexes: nil,
+            duplicateName: &duplicateName,
+            error: &nsError
+        )
+        // A duplicate means this exact data is already being seeded.
+        if addedID < 0, duplicateName == nil {
+            throw nsError ?? CocoaError(.fileReadUnknown)
+        }
         refreshSnapshot()
     }
 
@@ -802,6 +867,7 @@ final class TransmissionStore {
             mutateDemoTorrent(id) { $0.withStatus(.downloading) }
             return
         }
+        backgroundCoordinator.userDidStartTransfer(id)
         bridge?.startTorrent(id)
         refreshSnapshot()
     }
@@ -811,6 +877,7 @@ final class TransmissionStore {
             mutateDemoTorrent(id) { $0.withStatus(.downloading) }
             return
         }
+        backgroundCoordinator.userDidStartTransfer(id)
         bridge?.startTorrentNow(id)
         refreshSnapshot()
     }
@@ -873,6 +940,7 @@ final class TransmissionStore {
     func removeTorrent(_ id: Int, deleteLocalData: Bool) {
         if let item = torrents.first(where: { $0.id == id }) {
             torrentGroupAssignments.removeValue(forKey: item.hashString)
+            removeWhenFinishedSeedingHashes.remove(item.hashString)
         }
         if selectedTorrentID == id {
             selectedTorrentID = nil
@@ -997,12 +1065,17 @@ final class TransmissionStore {
         bridge?.trackerListString(forTorrentId: torrentID) ?? ""
     }
 
+    @discardableResult
     func setTrackerList(_ text: String, for torrentID: Int) -> Bool {
         let ok = bridge?.setTrackerList(text, forTorrent: torrentID) ?? false
+        if !ok {
+            activeAlertMessage = "The tracker list was not changed. Check that every address is a valid HTTP, HTTPS or UDP announce URL."
+        }
         refreshSnapshot()
         return ok
     }
 
+    @discardableResult
     func addTracker(_ url: String, for torrentID: Int) -> Bool {
         let trimmed = url.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return false }

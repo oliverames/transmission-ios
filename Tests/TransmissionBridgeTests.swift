@@ -209,6 +209,70 @@ final class TransmissionBridgeTests: XCTestCase {
         bridge.removeTorrent(id, deleteLocalData: false)
     }
 
+    /// iOS can give the app a new container path on update; saved absolute paths must follow it.
+    func testSavedPathsFollowTheAppContainerAfterItMoves() throws {
+        let oldContainer = "/var/mobile/Containers/Data/Application/00000000-0000-0000-0000-000000000000"
+        let settings = bridge.sessionSettings()
+        settings.downloadDir = oldContainer + "/Documents/Downloads/Custom"
+        bridge.applySessionSettings(settings)
+        let id = addPausedMagnet(downloadDir: oldContainer + "/Documents/Downloads/Linux")
+        XCTAssertGreaterThan(id, 0)
+
+        try restartBridge()
+
+        XCTAssertEqual(bridge.sessionSettings().downloadDir, NSHomeDirectory() + "/Documents/Downloads/Custom")
+        XCTAssertEqual(bridge.allTorrents().map(\.downloadDir), [NSHomeDirectory() + "/Documents/Downloads/Linux"])
+    }
+
+    func testSequentialDownloadIsReportedAfterRestart() throws {
+        let id = addPausedMagnet(downloadDir: nil)
+        bridge.setSequentialDownload(true, forTorrent: id)
+        try restartBridge()
+        XCTAssertEqual(bridge.allTorrents().map(\.isSequentialDownload), [true])
+    }
+
+    func testPreparingSeedDataNeverReplacesAnExistingDownload() async throws {
+        let downloads = tempRoot.appendingPathComponent("downloads", isDirectory: true)
+        let existing = downloads.appendingPathComponent("movie.bin")
+        try Data("existing".utf8).write(to: existing)
+        let picked = tempRoot.appendingPathComponent("movie.bin")
+        try Data("picked".utf8).write(to: picked)
+
+        do {
+            _ = try await SeedSource.prepare(picked, in: downloads)
+            XCTFail("A name collision must not be resolved by overwriting")
+        } catch is SeedSource.NameTaken {}
+        XCTAssertEqual(try Data(contentsOf: existing), Data("existing".utf8))
+
+        let reused = try await SeedSource.prepare(existing, in: downloads)
+        XCTAssertEqual(reused, existing)
+    }
+
+    @MainActor
+    func testBackgroundTaskIdentifiersArePermittedForThisBundle() throws {
+        let permitted = try XCTUnwrap(Bundle.main.object(forInfoDictionaryKey: "BGTaskSchedulerPermittedIdentifiers") as? [String])
+        XCTAssertEqual(Set(permitted), [
+            BackgroundTransferCoordinator.refreshTaskIdentifier,
+            BackgroundTransferCoordinator.processingTaskIdentifier,
+            BackgroundTransferCoordinator.continuedTaskPrefix + ".*"
+        ])
+    }
+
+    private func addPausedMagnet(downloadDir: String?) -> Int {
+        bridge.addMagnetLink(
+            "magnet:?xt=urn:btih:89abcdef0123456789abcdef0123456789abcdef&dn=Restart%20Test",
+            downloadDir: downloadDir, paused: true, priority: .normal, duplicateName: nil, error: nil
+        )
+    }
+
+    private func restartBridge() throws {
+        let configDir = bridge.configDir
+        let downloadDir = bridge.defaultDownloadDir
+        bridge.stop(withTimeout: 1.0)
+        bridge = TRSessionBridge(configDir: configDir, downloadDir: downloadDir)
+        XCTAssertTrue(bridge.start())
+    }
+
     func testTransferGroupAutoAssignRules() {
         let group = TransferGroup(
             name: "Ubuntu",

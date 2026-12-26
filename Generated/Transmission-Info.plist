@@ -4,9 +4,9 @@
 <dict>
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>
-		<string>org.transmissionbt.transmission.ios.refresh</string>
-		<string>org.transmissionbt.transmission.ios.processing</string>
-		<string>org.transmissionbt.transmission.ios.transfer.*</string>
+		<string>$(PRODUCT_BUNDLE_IDENTIFIER).refresh</string>
+		<string>$(PRODUCT_BUNDLE_IDENTIFIER).processing</string>
+		<string>$(PRODUCT_BUNDLE_IDENTIFIER).transfer.*</string>
 	</array>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>

@@ -28,10 +28,9 @@ struct TorrentInspectorView: View {
     let torrentID: Int
 
     @Environment(TransmissionStore.self) private var store
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Namespace private var inspectorTabNamespace
 
-    @State private var activeTab: InspectorTab = .activity
     @State private var piecesMode: PiecesDisplayMode = .progress
     @State private var copiedHash = false
     @State private var isConfirmingRemove = false
@@ -60,7 +59,7 @@ struct TorrentInspectorView: View {
                     inspectorTabPicker
 
                     Group {
-                        switch activeTab {
+                        switch store.inspectorTab {
                         case .activity:
                             activitySection(item)
                         case .general:
@@ -153,18 +152,17 @@ struct TorrentInspectorView: View {
                             Label("Remove Transfer…", systemImage: "trash")
                         }
                     } label: {
-                        Image(systemName: "ellipsis.circle")
+                        Image(systemName: "ellipsis")
                     }
+                    .accessibilityLabel("More Actions")
                 }
             }
             .confirmationDialog("Remove Transfer?", isPresented: $isConfirmingRemove, titleVisibility: .visible) {
                 Button("Remove from List", role: .destructive) {
                     store.removeTorrent(item.id, deleteLocalData: false)
-                    dismiss()
                 }
                 Button("Remove & Delete Data", role: .destructive) {
                     store.removeTorrent(item.id, deleteLocalData: true)
-                    dismiss()
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
@@ -175,7 +173,7 @@ struct TorrentInspectorView: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                 Button("Add") {
-                    _ = store.addTracker(newTrackerURL, for: item.id)
+                    store.addTracker(newTrackerURL, for: item.id)
                     newTrackerURL = ""
                 }
                 Button("Cancel", role: .cancel) { newTrackerURL = "" }
@@ -203,7 +201,7 @@ struct TorrentInspectorView: View {
                         }
                         ToolbarItem(placement: .confirmationAction) {
                             Button("Save") {
-                                _ = store.setTrackerList(editableTrackerText, for: item.id)
+                                store.setTrackerList(editableTrackerText, for: item.id)
                                 isShowingEditTrackers = false
                             }
                             .fontWeight(.semibold)
@@ -236,22 +234,6 @@ struct TorrentInspectorView: View {
                 Text("Enter a subfolder inside Transmission's Downloads folder (leave blank for root Downloads).")
             }
             .quickLookPreview($quickLookURL)
-            #if DEBUG
-            .task {
-                if let arg = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix("--review-screen=inspector-") }) {
-                    let tabName = String(arg.dropFirst("--review-screen=inspector-".count))
-                    switch tabName {
-                    case "activity": activeTab = .activity
-                    case "general": activeTab = .general
-                    case "files": activeTab = .files
-                    case "peers": activeTab = .peers
-                    case "trackers": activeTab = .trackers
-                    case "options": activeTab = .options
-                    default: break
-                    }
-                }
-            }
-            #endif
         } else {
             ContentUnavailableView("Transfer Removed", systemImage: "tray")
         }
@@ -261,7 +243,10 @@ struct TorrentInspectorView: View {
 
     private func heroHeaderCard(_ item: TorrentItem) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top) {
+            let headerLayout = dynamicTypeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                : AnyLayout(HStackLayout(alignment: .top))
+            headerLayout {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(item.name)
                         .font(.title3.weight(.bold))
@@ -270,7 +255,9 @@ struct TorrentInspectorView: View {
                         .font(.subheadline)
                         .foregroundStyle(item.hasError ? TransmissionTheme.errorRed : .secondary)
                 }
-                Spacer(minLength: 8)
+                if !dynamicTypeSize.isAccessibilitySize {
+                    Spacer(minLength: 8)
+                }
                 Text(TRFormat.percent(item.displayProgress))
                     .font(.title2.monospacedDigit().weight(.bold))
                     .foregroundStyle(item.barColor)
@@ -278,7 +265,11 @@ struct TorrentInspectorView: View {
 
             TransmissionProgressBar(progress: item.displayProgress, color: item.barColor)
 
-            HStack(spacing: 8) {
+            LazyVGrid(
+                columns: Array(repeating: GridItem(.flexible(), spacing: 8, alignment: .leading), count: metricColumns),
+                alignment: .leading,
+                spacing: 10
+            ) {
                 metricPill(
                     title: "Download",
                     value: TRFormat.compactSpeed(item.downloadSpeed),
@@ -309,6 +300,11 @@ struct TorrentInspectorView: View {
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
     }
 
+    private var metricColumns: Int {
+        guard dynamicTypeSize.isAccessibilitySize else { return 4 }
+        return dynamicTypeSize >= .accessibility3 ? 1 : 2
+    }
+
     private func metricPill(title: String, value: String, color: Color, symbol: String) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 3) {
@@ -327,6 +323,7 @@ struct TorrentInspectorView: View {
                 .minimumScaleFactor(0.75)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 
     private var inspectorTabPicker: some View {
@@ -335,10 +332,10 @@ struct TorrentInspectorView: View {
                 GlassEffectContainer(spacing: 8) {
                     HStack(spacing: 8) {
                         ForEach(InspectorTab.allCases) { tab in
-                            let selected = activeTab == tab
+                            let selected = store.inspectorTab == tab
                             Button {
                                 withAnimation(.snappy) {
-                                    activeTab = tab
+                                    store.inspectorTab = tab
                                 }
                             } label: {
                                 Label(tab.rawValue, systemImage: tab.symbolName)
@@ -355,6 +352,7 @@ struct TorrentInspectorView: View {
                                     .glassEffectID(tab.id, in: inspectorTabNamespace)
                             }
                             .buttonStyle(.plain)
+                            .accessibilityAddTraits(selected ? .isSelected : [])
                             .id(tab)
                         }
                     }
@@ -362,10 +360,13 @@ struct TorrentInspectorView: View {
                 }
             }
             .contentMargins(.horizontal, 16, for: .scrollContent)
-            .onAppear {
-                proxy.scrollTo(activeTab, anchor: .center)
+            .clipped()
+            .task {
+                // Wait for the push transition's first layout; scrolling before it is ignored.
+                try? await Task.sleep(for: .milliseconds(100))
+                proxy.scrollTo(store.inspectorTab, anchor: .center)
             }
-            .onChange(of: activeTab) { _, target in
+            .onChange(of: store.inspectorTab) { _, target in
                 withAnimation(.snappy) {
                     proxy.scrollTo(target, anchor: .center)
                 }
@@ -624,7 +625,7 @@ struct TorrentInspectorView: View {
                 }
                 .padding(.horizontal, 4)
 
-                VStack(spacing: 8) {
+                LazyVStack(spacing: 8) {
                     ForEach(nodes) { node in
                         FileNodeRow(
                             torrentID: item.id,
@@ -775,7 +776,10 @@ struct TorrentInspectorView: View {
 
         return VStack(spacing: 12) {
             GlassEffectContainer(spacing: 8) {
-                HStack(spacing: 8) {
+                let buttonLayout = dynamicTypeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(spacing: 8))
+                    : AnyLayout(HStackLayout(spacing: 8))
+                buttonLayout {
                     Button {
                         isShowingAddTracker = true
                     } label: {
@@ -853,7 +857,7 @@ struct TorrentInspectorView: View {
                                 if let next = tracker.nextAnnounceTime, next > .now {
                                     Text("Next announce \(next, style: .relative)")
                                         .font(.caption2)
-                                        .foregroundStyle(.tertiary)
+                                        .foregroundStyle(.secondary)
                                 }
                             }
                             .padding(.vertical, 4)
@@ -919,8 +923,11 @@ private struct FileNodeRow: View {
                     Image(systemName: checkSymbol)
                         .font(.title3)
                         .foregroundStyle(node.noneWanted ? Color.secondary : TransmissionTheme.accentRed)
+                        .contentShape(Rectangle().inset(by: -10))
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("Download \(node.name)")
+                .accessibilityValue(node.allWanted ? "On" : (node.noneWanted ? "Off" : "Some files"))
 
                 if node.isFolder {
                     Button {
@@ -934,8 +941,10 @@ private struct FileNodeRow: View {
                             Image(systemName: isExpanded ? "folder.fill" : "folder")
                                 .foregroundStyle(.blue)
                         }
+                        .contentShape(Rectangle().inset(by: -10))
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel(isExpanded ? "Collapse \(node.name)" : "Expand \(node.name)")
                 } else {
                     Image(systemName: "doc.fill")
                         .foregroundStyle(.secondary)
@@ -944,7 +953,8 @@ private struct FileNodeRow: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(node.name)
                         .font(.subheadline.weight(node.isFolder ? .semibold : .regular))
-                        .lineLimit(1)
+                        .lineLimit(2)
+                        .truncationMode(.middle)
                     HStack(spacing: 8) {
                         Text(TRFormat.bytes(node.totalSize))
                         Text("•")
@@ -991,7 +1001,10 @@ private struct FileNodeRow: View {
                 } label: {
                     Image(systemName: "ellipsis.circle")
                         .foregroundStyle(.secondary)
+                        .frame(minWidth: 32, minHeight: 44)
+                        .contentShape(Rectangle())
                 }
+                .accessibilityLabel("Options for \(node.name)")
             }
             .padding(12)
             .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
@@ -1175,12 +1188,16 @@ private struct InspectorOptionsSection: View {
                         Image(systemName: "arrow.up")
                     }
                     .buttonStyle(.bordered)
+                    .disabled(item.queuePosition == 0)
+                    .accessibilityLabel("Move Up in Queue")
                     Button {
                         store.setQueuePosition(item.queuePosition + 1, for: item.id)
                     } label: {
                         Image(systemName: "arrow.down")
                     }
                     .buttonStyle(.bordered)
+                    .disabled(item.queuePosition >= store.torrents.count - 1)
+                    .accessibilityLabel("Move Down in Queue")
                 }
 
                 if !store.groups.isEmpty {

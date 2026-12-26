@@ -130,16 +130,10 @@ struct TransfersView: View {
                         Label("Open Torrent URL…", systemImage: "globe")
                     }
 
-                    if let clip = store.clipboardMagnetOrTorrentURL() {
-                        Button {
-                            if clip.lowercased().hasPrefix("magnet:") {
-                                store.prepareAddMagnet(clip)
-                            } else {
-                                Task { await store.fetchAndPrepareTorrentURL(clip) }
-                            }
-                        } label: {
-                            Label("Paste from Clipboard", systemImage: "doc.on.clipboard")
-                        }
+                    Button {
+                        store.addFromClipboard()
+                    } label: {
+                        Label("Paste from Clipboard", systemImage: "doc.on.clipboard")
                     }
 
                     Divider()
@@ -356,6 +350,8 @@ struct TransfersView: View {
             }
         }
         .contentMargins(.horizontal, 16, for: .scrollContent)
+        // Keep scrolled chips out from under the status area and toolbar beside iPhone Duo's cover display.
+        .clipped()
     }
 
     private func filterCount(for filter: TransferFilter) -> Int {
@@ -372,7 +368,7 @@ struct TransfersView: View {
 
     private var transfersScrollView: some View {
         let items = store.filteredTorrents
-        let canReorder = store.sortOption == .queueOrder && store.selectedFilter == .all && store.searchText.isEmpty && store.selectedGroupFilter == nil && !isSelecting
+        let canReorder = store.sortOption == .queueOrder && store.sortAscending && store.selectedFilter == .all && store.searchText.isEmpty && store.selectedGroupFilter == nil && !isSelecting
 
         return ScrollView {
             VStack(spacing: 10) {
@@ -440,8 +436,7 @@ struct TransfersView: View {
                         }
                         .reorderable()
                     }
-                    .reorderContainer(for: TorrentItem.self) { difference in
-                        guard canReorder else { return }
+                    .reorderContainer(for: TorrentItem.self, isEnabled: canReorder) { difference in
                         var ordered = items
                         applyReorder(difference, to: &ordered)
                         store.reorderQueue(orderedIDs: ordered.map(\.id))
@@ -580,12 +575,13 @@ struct TransfersView: View {
 
     private var multiSelectActionBar: some View {
         GlassEffectContainer(spacing: 10) {
-            HStack(spacing: 14) {
+            HStack(spacing: 4) {
                 Button {
                     for id in selectedIDs { store.startTorrent(id) }
                 } label: {
                     Image(systemName: "play.fill")
-                        .frame(width: 36, height: 36)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
                 .accessibilityLabel("Resume Selected")
 
@@ -593,7 +589,8 @@ struct TransfersView: View {
                     for id in selectedIDs { store.stopTorrent(id) }
                 } label: {
                     Image(systemName: "pause.fill")
-                        .frame(width: 36, height: 36)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
                 .accessibilityLabel("Pause Selected")
 
@@ -601,7 +598,8 @@ struct TransfersView: View {
                     for id in selectedIDs { store.verifyTorrent(id) }
                 } label: {
                     Image(systemName: "checkmark.shield")
-                        .frame(width: 36, height: 36)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
                 .accessibilityLabel("Verify Selected")
 
@@ -617,12 +615,13 @@ struct TransfersView: View {
                     isConfirmingBulkRemoval = true
                 } label: {
                     Image(systemName: "trash")
-                        .frame(width: 36, height: 36)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
                 .accessibilityLabel("Remove Selected")
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 8)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
             .glassEffect(.regular.interactive(), in: .capsule)
         }
     }

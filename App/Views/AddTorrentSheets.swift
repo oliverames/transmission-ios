@@ -64,7 +64,7 @@ struct AddTorrentOptionsSheet: View {
                     }
 
                     if pending.sourceFileURL != nil {
-                        Toggle("Move .torrent file to Trash", isOn: $trashSource)
+                        Toggle("Delete .torrent File After Adding", isOn: $trashSource)
                     }
                 }
 
@@ -171,16 +171,11 @@ struct AddMagnetSheet: View {
                     Text("Transmission also opens magnet: links directly when tapped in Safari, Mail, or Messages.")
                 }
 
-                if let clip = store.clipboardMagnetOrTorrentURL(),
-                   clip.lowercased().hasPrefix("magnet:"),
-                   magnetText.isEmpty {
-                    Section {
-                        Button {
-                            magnetText = clip
-                        } label: {
-                            Label("Paste Magnet from Clipboard", systemImage: "doc.on.clipboard")
-                        }
+                Section {
+                    PasteButton(payloadType: String.self) { strings in
+                        magnetText = strings.first?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
                     }
+                    .buttonBorderShape(.capsule)
                 }
             }
             .navigationTitle("Open Magnet Link")
@@ -345,7 +340,6 @@ struct CreateTorrentSheet: View {
                                 Spacer()
                                 Button("Cancel", role: .destructive) {
                                     creatorHandle?.cancel()
-                                    isCreating = false
                                 }
                                 .font(.caption.weight(.semibold))
                             }
@@ -385,6 +379,7 @@ struct CreateTorrentSheet: View {
                     .disabled(sourceURL == nil || isCreating)
                 }
             }
+            .interactiveDismissDisabled(isCreating)
             .fileImporter(
                 isPresented: $isPickingSource,
                 allowedContentTypes: [.item, .folder],
@@ -404,50 +399,74 @@ struct CreateTorrentSheet: View {
         isCreating = true
         creationProgress = 0
 
-        let accessed = sourceURL.startAccessingSecurityScopedResource()
-
-        // Copy into app Downloads folder if seeding immediately so libtransmission has persistent access
-        let downloadsDir = store.defaultDownloadDirectoryURL
-        try? FileManager.default.createDirectory(at: downloadsDir, withIntermediateDirectories: true)
-        let workingSourceURL: URL
-        if addAfterCreating {
-            let dest = downloadsDir.appendingPathComponent(sourceURL.lastPathComponent)
-            if dest.path != sourceURL.path {
-                try? FileManager.default.removeItem(at: dest)
-                try? FileManager.default.copyItem(at: sourceURL, to: dest)
+        Task {
+            let accessed = sourceURL.startAccessingSecurityScopedResource()
+            defer {
+                if accessed { sourceURL.stopAccessingSecurityScopedResource() }
+                isCreating = false
             }
-            workingSourceURL = FileManager.default.fileExists(atPath: dest.path) ? dest : sourceURL
-        } else {
-            workingSourceURL = sourceURL
-        }
 
-        let outputURL = FileManager.default.temporaryDirectory
-            .appendingPathComponent("\(workingSourceURL.lastPathComponent).torrent")
-        try? FileManager.default.removeItem(at: outputURL)
+            // Seeding needs a lasting copy: access to a file picked elsewhere ends when the app closes.
+            var workingURL = sourceURL
+            if addAfterCreating {
+                let downloads = URL(fileURLWithPath: store.downloadDirectory(forGroupID: nil), isDirectory: true)
+                do {
+                    workingURL = try await SeedSource.prepare(sourceURL, in: downloads)
+                } catch {
+                    errorMessage = error.localizedDescription
+                    return
+                }
+            }
+            let madeCopy = workingURL != sourceURL
 
-        let tiers = parseTrackerTiers(trackersText)
-        creatorHandle = TRSessionBridge.createTorrent(
-            fromPath: workingSourceURL.path,
-            outputPath: outputURL.path,
-            trackers: tiers,
-            comment: comment.isEmpty ? nil : comment,
-            source: sourceTag.isEmpty ? nil : sourceTag,
-            pieceSize: pieceSizeBytes,
-            isPrivate: isPrivate,
-            anonymize: anonymize
-        ) { progress in
-            creationProgress = progress
-        } completion: { success, errorMsg in
-            if accessed { sourceURL.stopAccessingSecurityScopedResource() }
-            isCreating = false
-            if success {
+            let outputURL = FileManager.default.temporaryDirectory
+                .appendingPathComponent("\(workingURL.lastPathComponent).torrent")
+            try? FileManager.default.removeItem(at: outputURL)
+
+            let failure = await createTorrent(from: workingURL, to: outputURL)
+            var isSeeding = false
+            if failure == nil {
                 createdTorrentURL = outputURL
-                if addAfterCreating, let data = try? Data(contentsOf: outputURL) {
-                    store.prepareAddTorrentData(data, sourceURL: nil)
+                if addAfterCreating {
+                    isSeeding = seed(outputURL, dataAt: workingURL)
                 }
             } else {
-                errorMessage = errorMsg ?? "Could not create torrent file."
+                errorMessage = failure
             }
+            if madeCopy, !isSeeding {
+                try? FileManager.default.removeItem(at: workingURL)
+            }
+        }
+    }
+
+    /// Returns an error message, or nil when the .torrent file was written.
+    private func createTorrent(from source: URL, to output: URL) async -> String? {
+        await withCheckedContinuation { continuation in
+            creatorHandle = TRSessionBridge.createTorrent(
+                fromPath: source.path,
+                outputPath: output.path,
+                trackers: parseTrackerTiers(trackersText),
+                comment: comment.isEmpty ? nil : comment,
+                source: sourceTag.isEmpty ? nil : sourceTag,
+                pieceSize: pieceSizeBytes,
+                isPrivate: isPrivate,
+                anonymize: anonymize
+            ) { progress in
+                creationProgress = progress
+            } completion: { success, message in
+                continuation.resume(returning: success ? nil : (message ?? "Could not create torrent file."))
+            }
+        }
+    }
+
+    private func seed(_ torrentURL: URL, dataAt workingURL: URL) -> Bool {
+        do {
+            let data = try Data(contentsOf: torrentURL)
+            try store.seedCreatedTorrent(data, in: workingURL.deletingLastPathComponent())
+            return true
+        } catch {
+            errorMessage = error.localizedDescription
+            return false
         }
     }
 
@@ -467,5 +486,42 @@ struct CreateTorrentSheet: View {
         }
         if !current.isEmpty { tiers.append(current) }
         return tiers
+    }
+}
+
+/// Puts the data for a new torrent where the engine can keep seeding it.
+enum SeedSource {
+    struct NameTaken: LocalizedError {
+        let name: String
+        var errorDescription: String? {
+            "Downloads already has an item named \"\(name)\". Rename or move one of them, then try again."
+        }
+    }
+
+    /// Returns `source` itself when it is already inside `downloads`, otherwise a new copy there.
+    /// Never replaces an existing item.
+    @concurrent
+    static func prepare(_ source: URL, in downloads: URL) async throws -> URL {
+        let fileManager = FileManager.default
+        try fileManager.createDirectory(at: downloads, withIntermediateDirectories: true)
+
+        // Files hands back /private/var paths for the same folder the app sees as /var.
+        let sourcePath = source.resolvingSymlinksInPath().path
+        let downloadsPath = downloads.resolvingSymlinksInPath().path
+        if sourcePath.hasPrefix(downloadsPath + "/") {
+            return source
+        }
+
+        let destination = downloads.appendingPathComponent(source.lastPathComponent)
+        guard !fileManager.fileExists(atPath: destination.path) else {
+            throw NameTaken(name: source.lastPathComponent)
+        }
+        do {
+            try fileManager.copyItem(at: source, to: destination)
+        } catch {
+            try? fileManager.removeItem(at: destination)
+            throw error
+        }
+        return destination
     }
 }

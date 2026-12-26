@@ -15,3 +15,7 @@ xcuserdata/
 
 # macOS
 .DS_Store
+
+# Personal signing identity
+Config/Local.xcconfig
+ExportOptions*.plist

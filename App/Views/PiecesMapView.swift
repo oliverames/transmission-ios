@@ -92,6 +92,9 @@ struct PiecesMapView: View {
                     )
                 }
             }
+            .accessibilityElement()
+            .accessibilityLabel(mode == .progress ? "Pieces map, progress" : "Pieces map, availability")
+            .accessibilityValue(accessibilitySummary)
             .aspectRatio(CGFloat(across) / CGFloat(rows), contentMode: .fit)
             .frame(maxWidth: .infinity, maxHeight: 340)
             .padding(10)
@@ -102,6 +105,15 @@ struct PiecesMapView: View {
 
             legendView
         }
+    }
+
+    private var accessibilitySummary: String {
+        let have = completeness.isEmpty ? 0 : Double(completeness.reduce(0, +)) / Double(completeness.count)
+        guard mode == .availability, !availability.isEmpty else {
+            return "\(TRFormat.percent(have)) of \(pieceCount.formatted()) pieces complete"
+        }
+        let missing = availability.count { $0 == 0 }
+        return missing == 0 ? "Every section is available" : "\(missing) of \(availability.count) sections unavailable"
     }
 
     private func colorForCell(at index: Int) -> Color {
