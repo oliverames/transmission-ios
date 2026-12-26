@@ -34,7 +34,7 @@ jobs:
 
       - name: Restore libtransmission
         id: engine
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: Vendor/LibTransmission.xcframework
           key: engine-${{ hashFiles('.git/modules/Vendor/transmission/HEAD', 'scripts/build-libtransmission-ios.sh', 'shims/**') }}
@@ -45,11 +45,25 @@ jobs:
           command -v ninja || brew install ninja
           ./scripts/build-libtransmission-ios.sh
 
-      - name: Test
-        id: test
+      # Saved before the tests so a failing test does not cost another engine build.
+      - name: Save libtransmission
+        if: steps.engine.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: Vendor/LibTransmission.xcframework
+          key: ${{ steps.engine.outputs.cache-primary-key }}
+
+      # A first boot can take minutes, which otherwise counts against the app's launch timeout.
+      - name: Boot a simulator
         run: |
           xcrun simctl list runtimes | grep -q iOS || xcodebuild -downloadPlatform iOS
           device="$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | startswith("iPhone"))][-1].udid')"
+          echo "device=$device" >> "$GITHUB_ENV"
+          xcrun simctl bootstatus "$device" -b
+
+      - name: Test
+        id: test
+        run: |
           xcodebuild test -quiet -project TransmissioniOS.xcodeproj -scheme Transmission \
             -destination "id=$device" -resultBundlePath "$RUNNER_TEMP/tests.xcresult" CODE_SIGNING_ALLOWED=NO
 

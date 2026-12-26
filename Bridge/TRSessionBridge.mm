@@ -94,7 +94,8 @@ bool TRRebaseContainerPaths(tr_variant::Map& map)
 /// before a container move are found instead of being reported as missing.
 void TRRebaseResumeFiles(NSString* configDir)
 {
-    NSString* resumeDir = [configDir stringByAppendingPathComponent:@"resume"];
+    // Matches makeResumeDir() in libtransmission's session.cc, which capitalizes the name on Apple platforms.
+    NSString* resumeDir = [configDir stringByAppendingPathComponent:@"Resume"];
     for (NSString* name in [[NSFileManager defaultManager] contentsOfDirectoryAtPath:resumeDir error:nil])
     {
         if (![name.pathExtension isEqualToString:@"resume"])
