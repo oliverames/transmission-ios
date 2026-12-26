@@ -59,10 +59,20 @@ struct TransferRowView: View {
                                 .background(group.colorPreset.color.opacity(0.12), in: Capsule())
                                 .fixedSize(horizontal: true, vertical: false)
                             }
-                            Text(item.progressSummary)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(stacksDetails ? 3 : 1)
+                            Group {
+                                if stacksDetails {
+                                    Text(item.progressSummary)
+                                        .lineLimit(3)
+                                } else {
+                                    ViewThatFits(in: .horizontal) {
+                                        Text(item.progressSummary)
+                                        Text(item.shortProgressSummary)
+                                    }
+                                    .lineLimit(1)
+                                }
+                            }
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                         }
                     }
                 }

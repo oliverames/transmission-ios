@@ -342,8 +342,16 @@ struct TransfersView: View {
             }
         }
         .contentMargins(.horizontal, 16, for: .scrollContent)
-        // Keep scrolled chips out from under the status area and toolbar beside iPhone Duo's cover display.
-        .clipped()
+        // Chips fade out at both edges, which also keeps them out from under the toolbar beside iPhone Duo's cover display.
+        .mask {
+            HStack(spacing: 0) {
+                LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing)
+                    .frame(width: 16)
+                Color.black
+                LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
+                    .frame(width: 24)
+            }
+        }
     }
 
     private func filterCount(for filter: TransferFilter) -> Int {

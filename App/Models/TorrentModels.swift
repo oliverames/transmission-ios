@@ -347,6 +347,12 @@ struct TorrentItem: Identifiable, Hashable, Sendable {
         return "\(TRFormat.bytes(have)) / \(TRFormat.bytes(sizeWhenDone)) · \(TRFormat.percent(percentDone))"
     }
 
+    /// `progressSummary` for narrow cards: the total size goes first so the percentage always shows.
+    var shortProgressSummary: String {
+        guard hasMetadata, !isComplete else { return progressSummary }
+        return "\(TRFormat.bytes(sizeWhenDone)) · \(TRFormat.percent(percentDone))"
+    }
+
     init(snapshot s: TRTorrentSnapshot) {
         id = s.torrentId
         hashString = s.hashString

@@ -226,6 +226,7 @@ private struct TransfersContainerView: View {
 /// Tapping the speed summary opens the Quick Bandwidth & Limits sheet (Mac GlobalOptionsPopover parity).
 private struct GlobalSpeedAccessoryBar: View {
     @Environment(TransmissionStore.self) private var store
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var isShowingQuickLimits = false
 
     var body: some View {
@@ -263,6 +264,12 @@ private struct GlobalSpeedAccessoryBar: View {
         .padding(.horizontal, 12)
         // The system fixes the accessory's height, so larger text is offered through the large content viewer.
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+        // Large text scrolling behind clear glass would make the speeds hard to read.
+        .background {
+            if dynamicTypeSize.isAccessibilitySize {
+                Capsule().fill(Color(.secondarySystemGroupedBackground).opacity(0.9))
+            }
+        }
         .sheet(isPresented: $isShowingQuickLimits) {
             GlobalQuickOptionsSheet()
                 .presentationDetents([.medium, .large])
