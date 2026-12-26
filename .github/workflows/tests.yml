@@ -34,7 +34,7 @@ jobs:
 
       - name: Restore libtransmission
         id: engine
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: Vendor/LibTransmission.xcframework
           key: engine-${{ hashFiles('.git/modules/Vendor/transmission/HEAD', 'scripts/build-libtransmission-ios.sh', 'shims/**') }}
@@ -48,7 +48,7 @@ jobs:
       # Saved before the tests so a failing test does not cost another engine build.
       - name: Save libtransmission
         if: steps.engine.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: Vendor/LibTransmission.xcframework
           key: ${{ steps.engine.outputs.cache-primary-key }}
