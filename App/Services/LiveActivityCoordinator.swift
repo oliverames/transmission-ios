@@ -11,6 +11,22 @@ final class LiveActivityCoordinator {
     private var currentActivityID: String?
     private var lastUpdateDate: Date = .distantPast
     private let minimumUpdateInterval: TimeInterval = 1.5
+    private var shownState: TransmissionActivityAttributes.ContentState?
+    private var pendingWork: Task<Void, Never>?
+
+    /// Returns once iOS has every change made so far. A button's intent waits for this, because iOS can suspend the app
+    /// as soon as the intent ends.
+    func waitForUpdates() async {
+        await pendingWork?.value
+    }
+
+    /// Runs ActivityKit calls one after another, so an older state never replaces a newer one.
+    private func enqueue(_ work: @escaping @Sendable () async -> Void) {
+        pendingWork = Task { [previous = pendingWork] in
+            await previous?.value
+            await work()
+        }
+    }
 
     var isSupportedBySystem: Bool {
         ActivityAuthorizationInfo().areActivitiesEnabled
@@ -75,10 +91,16 @@ final class LiveActivityCoordinator {
             currentActivityID = existingID
             isActivityActive = true
             let now = Date()
-            guard now.timeIntervalSince(lastUpdateDate) >= minimumUpdateInterval else { return }
+            // Speeds and progress can wait for the next update. What the buttons change cannot.
+            let isPrompt = shownState.map {
+                $0.isTurtleMode != state.isTurtleMode || $0.activeCount != state.activeCount
+                    || $0.downloadingCount != state.downloadingCount
+            } ?? true
+            guard isPrompt || now.timeIntervalSince(lastUpdateDate) >= minimumUpdateInterval else { return }
             lastUpdateDate = now
+            shownState = state
             let staleDate = now.addingTimeInterval(60)
-            Task {
+            enqueue {
                 await Self.updateActivity(id: existingID, state: state, staleDate: staleDate)
             }
             lastStatusNote = "Live • \(activeTorrents.count) active"
@@ -90,6 +112,7 @@ final class LiveActivityCoordinator {
                 currentActivityID = activity.id
                 isActivityActive = true
                 lastUpdateDate = .now
+                shownState = state
                 lastStatusNote = "Live • \(activeTorrents.count) active"
             } catch {
                 isActivityActive = false
@@ -118,7 +141,8 @@ final class LiveActivityCoordinator {
             isTurtleMode: false,
             isPaused: true
         )
-        Task {
+        shownState = nil
+        enqueue {
             for id in targetIDs {
                 await Self.endActivity(id: id, finalState: finalState)
             }

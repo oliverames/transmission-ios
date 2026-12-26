@@ -4,6 +4,9 @@ import WidgetKit
 @main
 struct TransmissionWidgetsBundle: WidgetBundle {
     var body: some Widget {
+        TransfersWidget()
         TransmissionLiveActivityWidget()
+        SpeedLimitControl()
+        PauseAllControl()
     }
 }

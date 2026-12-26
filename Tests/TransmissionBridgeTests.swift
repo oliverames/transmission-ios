@@ -344,6 +344,35 @@ final class TransmissionBridgeTests: XCTestCase {
         XCTAssertEqual(TRFormat.percent(0.5), "50.0%")
     }
 
+    @MainActor
+    func testWidgetsAndSystemButtonsShareTheAppsState() async throws {
+        let store = TransmissionStore(demoMode: true)
+        store.connectToSystem()
+        defer { TransferControl.handler = nil }
+
+        let before = store.makeSnapshot()
+        XCTAssertEqual(before.totalCount, store.torrents.count)
+        XCTAssertEqual(before.transfers.first?.state, .downloading, "Downloads come first")
+        XCTAssertLessThan(before.overallProgress, 1)
+
+        try await TransferControl.perform(.setSpeedLimits(true))
+        XCTAssertTrue(store.makeSnapshot().speedLimitsEnabled)
+
+        try await TransferControl.perform(.pauseAll)
+        let after = store.makeSnapshot()
+        XCTAssertEqual(after.downloadingCount + after.seedingCount, 0)
+        XCTAssertFalse(store.torrents.contains { $0.status.isActive })
+    }
+
+    @MainActor
+    func testOpeningATransferFromTheSystemFindsItByInfoHash() throws {
+        let store = TransmissionStore(demoMode: true)
+        let item = try XCTUnwrap(store.torrents.last)
+        XCTAssertTrue(store.openTransfer(hash: item.hashString))
+        XCTAssertEqual(store.selectedTorrentID, item.id)
+        XCTAssertFalse(store.openTransfer(hash: "removed"))
+    }
+
     func testTransferGroupAutoAssignRules() {
         let group = TransferGroup(
             name: "Ubuntu",

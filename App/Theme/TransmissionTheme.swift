@@ -28,7 +28,13 @@ extension UTType {
 
 enum TRFormat {
     static func bytes(_ value: UInt64) -> String {
-        ByteCountFormatter.string(fromByteCount: Int64(min(value, UInt64(Int64.max))), countStyle: .file)
+        guard value > 0 else { return "0 KB" }
+        return ByteCountFormatter.string(fromByteCount: Int64(min(value, UInt64(Int64.max))), countStyle: .file)
+    }
+
+    /// Piece sizes are powers of two, so 65,536 bytes reads as 64 KB and not 66 KB.
+    static func pieceSize(_ value: UInt32) -> String {
+        ByteCountFormatter.string(fromByteCount: Int64(value), countStyle: .memory)
     }
 
     static func speed(_ bytesPerSec: UInt64) -> String {

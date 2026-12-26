@@ -514,7 +514,7 @@ struct TorrentInspectorView: View {
     private func generalSection(_ item: TorrentItem) -> some View {
         VStack(spacing: 14) {
             infoCard(title: "Torrent Info") {
-                infoRow("Pieces", item.hasMetadata ? "\(item.pieceCount.formatted()) × \(TRFormat.bytes(UInt64(item.pieceSize)))" : "Pending metadata")
+                infoRow("Pieces", item.hasMetadata ? "\(item.pieceCount.formatted()) × \(TRFormat.pieceSize(item.pieceSize))" : "Pending metadata")
                 Divider()
                 infoRow("Total Size", TRFormat.bytes(item.totalSize))
                 Divider()

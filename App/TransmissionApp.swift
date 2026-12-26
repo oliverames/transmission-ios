@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import UserNotifications
 
 final class TransmissionAppDelegate: NSObject, UIApplicationDelegate {
     func application(
@@ -7,7 +8,74 @@ final class TransmissionAppDelegate: NSObject, UIApplicationDelegate {
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
         BackgroundTransferCoordinator.shared.registerBackgroundTasks()
+        // iOS can launch the app without a window for background work, Siri and widget buttons,
+        // so the engine must not wait for the first view.
+        TransmissionStore.shared.connectToSystem()
+        UNUserNotificationCenter.current().delegate = self
         return true
+    }
+
+    func application(
+        _ application: UIApplication,
+        configurationForConnecting connectingSceneSession: UISceneSession,
+        options: UIScene.ConnectionOptions
+    ) -> UISceneConfiguration {
+        if let item = options.shortcutItem {
+            QuickAction.perform(item)
+        }
+        let configuration = UISceneConfiguration(name: nil, sessionRole: connectingSceneSession.role)
+        configuration.delegateClass = QuickActionSceneDelegate.self
+        return configuration
+    }
+}
+
+extension TransmissionAppDelegate: UNUserNotificationCenterDelegate {
+    nonisolated func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        willPresent notification: UNNotification,
+        withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+    ) {
+        completionHandler([.banner, .list, .sound])
+    }
+
+    nonisolated func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        didReceive response: UNNotificationResponse,
+        withCompletionHandler completionHandler: @escaping () -> Void
+    ) {
+        if let hash = response.notification.request.content.userInfo["hash"] as? String {
+            Task { @MainActor in
+                TransmissionStore.shared.openTransfer(hash: hash)
+            }
+        }
+        completionHandler()
+    }
+}
+
+/// Home Screen quick actions, listed in Info.plist.
+enum QuickAction: String {
+    case addMagnet = "add-magnet"
+    case openFile = "open-file"
+    case pauseAll = "pause-all"
+
+    @MainActor
+    @discardableResult
+    static func perform(_ item: UIApplicationShortcutItem) -> Bool {
+        guard let action = QuickAction(rawValue: item.type) else { return false }
+        switch action {
+        case .addMagnet: TransmissionStore.shared.requestedAdd = .magnet
+        case .openFile: TransmissionStore.shared.requestedAdd = .file
+        case .pauseAll: TransmissionStore.shared.pauseAll()
+        }
+        return true
+    }
+}
+
+final class QuickActionSceneDelegate: NSObject, UIWindowSceneDelegate {
+    func windowScene(
+        _ windowScene: UIWindowScene, performActionFor shortcutItem: UIApplicationShortcutItem
+    ) async -> Bool {
+        QuickAction.perform(shortcutItem)
     }
 }
 
@@ -15,7 +83,7 @@ final class TransmissionAppDelegate: NSObject, UIApplicationDelegate {
 struct TransmissionApp: App {
     @UIApplicationDelegateAdaptor(TransmissionAppDelegate.self) private var appDelegate
     @Environment(\.scenePhase) private var scenePhase
-    @State private var store = TransmissionStore()
+    private let store = TransmissionStore.shared
 
     var body: some Scene {
         WindowGroup {
@@ -28,6 +96,53 @@ struct TransmissionApp: App {
                 .onChange(of: scenePhase) { _, newPhase in
                     store.handleScenePhase(newPhase)
                 }
+        }
+        .commands {
+            TransferCommands(store: store)
+        }
+    }
+}
+
+/// The iPad menu bar and hardware keyboard shortcuts, matching Transmission for Mac.
+private struct TransferCommands: Commands {
+    let store: TransmissionStore
+
+    private var selected: TorrentItem? {
+        store.torrents.first { $0.id == store.selectedTorrentID }
+    }
+
+    var body: some Commands {
+        CommandGroup(after: .newItem) {
+            Button("Open Torrent File…", systemImage: "doc.badge.plus") { store.requestedAdd = .file }
+                .keyboardShortcut("o")
+            Button("Open Magnet Link…", systemImage: "link") { store.requestedAdd = .magnet }
+                .keyboardShortcut("u")
+            Button("Open Torrent URL…", systemImage: "globe") { store.requestedAdd = .url }
+                .keyboardShortcut("u", modifiers: [.command, .shift])
+            Button("Create Torrent File…", systemImage: "plus.square.on.square") { store.requestedAdd = .create }
+                .keyboardShortcut("n", modifiers: [.command, .shift])
+        }
+        CommandMenu("Transfers") {
+            Button(selected?.status.isActive == true ? "Pause Selected" : "Resume Selected", systemImage: "playpause.fill") {
+                if let selected { store.togglePlayPause(selected) }
+            }
+            .keyboardShortcut("p")
+            .disabled(selected == nil)
+            Button("Verify Selected", systemImage: "checkmark.shield") {
+                if let selected { store.verifyTorrent(selected.id) }
+            }
+            .disabled(selected == nil)
+            Divider()
+            Button("Pause All", systemImage: "pause.fill") { store.pauseAll() }
+                .keyboardShortcut(".", modifiers: [.command, .option])
+            Button("Resume All", systemImage: "play.fill") { store.startAll() }
+                .keyboardShortcut("/", modifiers: [.command, .option])
+            Divider()
+            Toggle("Speed Limit Mode", systemImage: "tortoise", isOn: Binding(
+                get: { store.settings.altSpeedEnabled },
+                set: { store.setSpeedLimitMode($0) }
+            ))
+            .keyboardShortcut("t", modifiers: [.command, .option])
         }
     }
 }

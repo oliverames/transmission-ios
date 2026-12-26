@@ -118,6 +118,8 @@ open TransmissioniOS.xcodeproj
      CODE_SIGN_STYLE = Automatic
      ```
 
+   - The widgets read transfer progress through the App Group `group.<your bundle identifier>`, which Xcode registers when it signs the app.
+
    - Connect your iPhone, iPhone Duo, or iPad (or pick an iOS 27 Simulator) and press **Run**.
 
 ### Command-Line Simulator Build and Tests
@@ -138,7 +140,8 @@ xcodebuild test \
 | **Transfers & Groups** | Liquid Glass filter pills (All, Active, Downloading, Seeding, Paused, Completed, Errors), 8 sort orders, drag-to-reorder queue, swipe actions, multi-select batch bar, Detailed and Compact row modes, optional Pieces Bar, custom Transfer Groups with per-group subfolders and auto-assign rules |
 | **6-Tab Inspector** | **Activity** (18x18 Pieces Map with Progress/Availability modes and completion blink, live Swift Charts throughput, integrity and date stats), **General** (hash copy, metadata, comment, magnet export), **Files** (hierarchical folder tree, selective download, priorities, Quick Look preview, rename), **Peers** (discovery breakdown, encryption/uTP flags, web seeds), **Trackers** (tiered list, add/edit/reannounce), **Options** (per-torrent bandwidth, ratio/idle limits, sequential download, peer limit, queue position, group) |
 | **Add & Create** | Add Options sheet with file selection and group auto-assignment, `magnet:` link handler and paste from clipboard, HTTP/HTTPS torrent URL fetcher, drag-and-drop, and full `.torrent` file creator with piece size selector, private flag, anonymize mode, and share sheet |
-| **iOS Platform Integration** | iOS 27 `BGContinuedProcessingTask` with `NSProgress` plus `BGProcessingTask` / `BGAppRefreshTask`, ActivityKit Live Activities (Dynamic Island + Liquid Glass Lock Screen), Files app sharing (`Transmission / Downloads`), completion notifications, active download app badge, and optional screen wake lock |
+| **iOS Platform Integration** | iOS 27 `BGContinuedProcessingTask` with `NSProgress` plus `BGProcessingTask` / `BGAppRefreshTask`, ActivityKit Live Activities (Dynamic Island + Liquid Glass Lock Screen), Files app sharing (`Transmission / Downloads`), completion notifications that open the transfer, active download app badge, and optional screen wake lock |
+| **Siri, Shortcuts & Widgets** | App Intents to add, open, pause, resume, and check transfers, with ready-made App Shortcuts and transfers in Spotlight; Home Screen and Lock Screen widgets; Control Center controls for Speed Limit Mode and Pause; Pause and Speed Limit buttons on the Live Activity; Home Screen quick actions; and an iPad menu bar with keyboard shortcuts |
 | **Adaptive Layout** | Sidebar-adaptable `TabView`, scroll-minimizing tab bar, floating Liquid Glass speed bar and Quick Limits sheet, single-column compact navigation, and side-by-side `NavigationSplitView` for unfolded iPhone Duo and iPad |
 | **Remote & Diagnostics** | Optional built-in Transmission Web Interface and RPC server (bundling upstream `web/public_html`), port-open checker, session and cumulative statistics, and searchable Message Log with severity filtering and export |
 
@@ -168,6 +171,7 @@ To keep upstream merging clean, iOS portability is isolated to 7 files captured 
 transmission-ios/
 ├── App/
 │   ├── Engine/TransmissionStore.swift          # @Observable state store & live polling
+│   ├── Intents/                                # Siri, Shortcuts & Spotlight
 │   ├── Models/TorrentModels.swift              # Value models, file tree builder, groups
 │   ├── Services/
 │   │   ├── BackgroundTransferCoordinator.swift # BGContinuedProcessingTask & BGTaskScheduler
@@ -176,8 +180,8 @@ transmission-ios/
 │   └── Views/                                  # SwiftUI screens (Transfers, Inspector, Activity, Log, Settings)
 ├── Config/                                     # Build identifiers, with an ignored Local.xcconfig override
 ├── Bridge/                                     # Thin Objective-C++ wrapper around libtransmission
-├── Shared/                                     # ActivityKit attributes shared with Widget Extension
-├── Widgets/                                    # Dynamic Island & Lock Screen Live Activity (WidgetKit Liquid Glass)
+├── Shared/                                     # Live Activity attributes, widget data & intents shared with the widgets
+├── Widgets/                                    # Live Activity, Home & Lock Screen widgets, Control Center controls
 ├── Resources/                                  # AppIcon.icon (Icon Composer) & PrivacyInfo.xcprivacy
 ├── Tests/ & UITests/                           # Unit tests (session persistence, creator, magnet) & UI tests
 ├── shims/include/net/route.h                   # Minimal BSD routing header for libnatpmp on iOS

@@ -87,6 +87,15 @@ struct RootView: View {
             }
         }
         #endif
+        .onChange(of: store.requestedAdd) { _, request in
+            if request != nil { selectedTab = .transfers }
+        }
+        .onChange(of: store.selectedTorrentID) { _, id in
+            // Siri, Spotlight and notifications can open a transfer from any tab.
+            if id != nil { selectedTab = .transfers }
+        }
+        .sensoryFeedback(.selection, trigger: store.settings.altSpeedEnabled)
+        .sensoryFeedback(.success, trigger: store.completedTorrentCount) { old, new in new > old }
         .alert("Transmission", item: $store.activeAlertMessage) { _ in
             Button("OK", role: .cancel) {}
         } message: { message in

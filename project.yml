@@ -14,7 +14,7 @@ configFiles:
 settings:
   base:
     MARKETING_VERSION: "4.2.0"
-    CURRENT_PROJECT_VERSION: "2"
+    CURRENT_PROJECT_VERSION: "3"
     SWIFT_VERSION: "6.0"
     IPHONEOS_DEPLOYMENT_TARGET: "27.0"
     TARGETED_DEVICE_FAMILY: "1,2"
@@ -78,9 +78,25 @@ targets:
           - "-lz"
           - "-liconv"
         SUPPORTS_LIVE_ACTIVITIES: YES
+    entitlements:
+      path: Generated/Transmission.entitlements
+      properties: &appGroup
+        com.apple.security.application-groups:
+          - "group.$(APP_BUNDLE_IDENTIFIER)"
     info:
       path: Generated/Transmission-Info.plist
       properties:
+        TRAppGroupIdentifier: "group.$(APP_BUNDLE_IDENTIFIER)"
+        UIApplicationShortcutItems:
+          - UIApplicationShortcutItemType: add-magnet
+            UIApplicationShortcutItemTitle: Add Magnet Link
+            UIApplicationShortcutItemIconSymbolName: link
+          - UIApplicationShortcutItemType: open-file
+            UIApplicationShortcutItemTitle: Open Torrent File
+            UIApplicationShortcutItemIconSymbolName: doc.badge.plus
+          - UIApplicationShortcutItemType: pause-all
+            UIApplicationShortcutItemTitle: Pause All
+            UIApplicationShortcutItemIconSymbolName: pause.fill
         CFBundleDisplayName: Transmission
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
@@ -145,10 +161,14 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: "$(APP_BUNDLE_IDENTIFIER).widgets"
         PRODUCT_NAME: TransmissionWidgets
         SKIP_INSTALL: YES
+    entitlements:
+      path: Generated/TransmissionWidgets.entitlements
+      properties: *appGroup
     info:
       path: Generated/TransmissionWidgets-Info.plist
       properties:
-        CFBundleDisplayName: Transmission Live Activity
+        TRAppGroupIdentifier: "group.$(APP_BUNDLE_IDENTIFIER)"
+        CFBundleDisplayName: Transmission
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         NSExtension:

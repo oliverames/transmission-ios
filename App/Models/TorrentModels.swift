@@ -325,9 +325,9 @@ struct TorrentItem: Identifiable, Hashable, Sendable {
         case .downloadWait:
             return "Queued to download (#\(queuePosition + 1))"
         case .downloading:
-            let sources = peersSendingToUs + webSeedsSendingToUs
             let etaText = eta >= 0 ? " · \(TRFormat.eta(eta))" : ""
-            return "\(sources) of \(peersConnected) peers\(etaText)"
+            let webSeedText = webSeedsSendingToUs > 0 ? " · \(webSeedsSendingToUs) web seed\(webSeedsSendingToUs == 1 ? "" : "s")" : ""
+            return "\(peersSendingToUs) of \(peersConnected) peers\(webSeedText)\(etaText)"
         case .seedWait:
             return "Queued to seed (#\(queuePosition + 1))"
         case .seeding:

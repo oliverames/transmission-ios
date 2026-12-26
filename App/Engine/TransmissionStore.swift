@@ -4,6 +4,7 @@ import Network
 import SwiftUI
 import UIKit
 import UserNotifications
+import WidgetKit
 
 enum PortCheckStatus: Equatable, Sendable {
     case unknown
@@ -11,6 +12,10 @@ enum PortCheckStatus: Equatable, Sendable {
     case open
     case closed
     case error(String)
+}
+
+enum AddRequest {
+    case magnet, file, url, create
 }
 
 @MainActor
@@ -40,6 +45,8 @@ final class TransmissionStore {
     var inspectorTab: InspectorTab = .activity
     /// Only a split view opens a transfer as soon as it is added; a compact stack stays on the list.
     var selectsAddedTorrents = false
+    /// Set by a menu command, keyboard shortcut or Home Screen quick action to open one of the add screens.
+    var requestedAdd: AddRequest? = nil
 
     // MARK: - Presentation State
 
@@ -125,6 +132,8 @@ final class TransmissionStore {
     // MARK: - Coordinators
 
     let liveActivity = LiveActivityCoordinator()
+    private let spotlight = TransferSpotlightIndex()
+    private var publishedSnapshot = TransfersSnapshot()
     let backgroundCoordinator = BackgroundTransferCoordinator.shared
 
     // MARK: - Internals
@@ -270,6 +279,9 @@ final class TransmissionStore {
     }
 
     // MARK: - Init & Lifecycle
+
+    /// One engine per process: the window, Siri, widgets and background tasks all use this.
+    static let shared = TransmissionStore()
 
     init(demoMode: Bool = ProcessInfo.processInfo.arguments.contains("--ui-testing-demo")) {
         self.isDemoMode = demoMode
@@ -516,6 +528,8 @@ final class TransmissionStore {
     }
 
     private func syncSystemIntegrations() {
+        publishSnapshot()
+        if !isDemoMode { spotlight.sync(torrents) }
         liveActivity.sync(
             enabled: liveActivitiesEnabled,
             torrents: torrents,
@@ -532,6 +546,98 @@ final class TransmissionStore {
         )
     }
 
+    // MARK: - Siri, Spotlight & Widgets
+
+    func connectToSystem() {
+        TransferControl.handler = { [weak self] command in
+            guard let self else { return }
+            refreshSnapshot()
+            switch command {
+            case .pauseAll: pauseAll()
+            case .setSpeedLimits(let isOn): setSpeedLimitMode(isOn)
+            }
+            // iOS may end the app right after an intent.
+            saveSessionState()
+            refreshSnapshot()
+            publishSnapshot(force: true)
+            await liveActivity.waitForUpdates()
+        }
+    }
+
+    func transfer(hash: String) -> TorrentItem? {
+        refreshSnapshot()
+        return torrents.first { $0.hashString == hash }
+    }
+
+    @discardableResult
+    func openTransfer(hash: String) -> Bool {
+        guard let item = transfer(hash: hash) else { return false }
+        selectedTorrentID = item.id
+        return true
+    }
+
+    func makeSnapshot() -> TransfersSnapshot {
+        let downloads = torrents.filter { $0.status == .downloading || $0.status == .downloadWait }
+        let wanted = downloads.reduce(0.0) { $0 + Double($1.sizeWhenDone) }
+        let left = downloads.reduce(0.0) { $0 + Double($1.leftUntilDone) }
+        func widgetState(of item: TorrentItem) -> TransfersSnapshot.Transfer.State {
+            switch item.status {
+            case .downloading, .downloadWait: .downloading
+            case .seeding, .seedWait: .seeding
+            case .checking, .checkWait: .verifying
+            case .stopped: .paused
+            }
+        }
+        // Downloads first, then seeding, then paused.
+        let ordered = torrents.sorted { a, b in
+            func rank(_ item: TorrentItem) -> Int {
+                switch item.status {
+                case .downloading, .downloadWait: 0
+                case .stopped: 2
+                default: 1
+                }
+            }
+            return (rank(a), a.queuePosition) < (rank(b), b.queuePosition)
+        }
+        return TransfersSnapshot(
+            transfers: ordered.prefix(3).map {
+                .init(
+                    id: $0.hashString, name: $0.name, progress: $0.displayProgress,
+                    state: widgetState(of: $0)
+                )
+            },
+            downloadingCount: downloadingTorrentCount,
+            seedingCount: seedingTorrentCount,
+            totalCount: torrents.count,
+            overallProgress: downloads.isEmpty ? 1 : (wanted > 0 ? (wanted - left) / wanted : 0),
+            speedLimitsEnabled: settings.altSpeedEnabled,
+            updatedAt: .now
+        )
+    }
+
+    /// Updates the widgets when a transfer or its state changes, and at most every 30 seconds for progress alone.
+    private func publishSnapshot(force: Bool = false) {
+        let new = makeSnapshot()
+        let old = publishedSnapshot
+        let stateChanged = new.transfers.map(\.id) != old.transfers.map(\.id)
+            || new.transfers.map(\.name) != old.transfers.map(\.name)
+            || new.downloadingCount != old.downloadingCount
+            || new.seedingCount != old.seedingCount
+            || new.totalCount != old.totalCount
+            || new.speedLimitsEnabled != old.speedLimitsEnabled
+        let progressIsDue = new.transfers != old.transfers && new.updatedAt.timeIntervalSince(old.updatedAt) >= 30
+        guard force || stateChanged || progressIsDue else { return }
+        publishedSnapshot = new
+        new.save()
+        WidgetCenter.shared.reloadAllTimelines()
+        if force || new.speedLimitsEnabled != old.speedLimitsEnabled {
+            ControlCenter.shared.reloadAllControls()
+        }
+        if new.totalCount != old.totalCount {
+            TransmissionShortcuts.updateAppShortcutParameters()
+        }
+    }
+
     private func updateIdleTimer() {
         UIApplication.shared.isIdleTimerDisabled = keepScreenAwakeWhileActive && activeTorrentCount > 0
     }
@@ -540,6 +646,7 @@ final class TransmissionStore {
         switch phase {
         case .background:
             saveSessionState()
+            publishSnapshot(force: true)
             backgroundCoordinator.handleSceneDidEnterBackground(
                 enabled: backgroundDownloadsEnabled,
                 hasActiveTransfers: activeTorrentCount > 0
@@ -1142,7 +1249,12 @@ final class TransmissionStore {
     }
 
     func toggleTurtleMode() {
-        settings.altSpeedEnabled.toggle()
+        setSpeedLimitMode(!settings.altSpeedEnabled)
+    }
+
+    func setSpeedLimitMode(_ isOn: Bool) {
+        guard settings.altSpeedEnabled != isOn else { return }
+        settings.altSpeedEnabled = isOn
         bridge?.setAltSpeedEnabled(settings.altSpeedEnabled)
         bridge?.saveSettings()
         syncSystemIntegrations()
@@ -1271,6 +1383,8 @@ final class TransmissionStore {
         content.title = "Download Complete"
         content.body = "\(item.name) (\(TRFormat.bytes(item.sizeWhenDone)))"
         content.sound = .default
+        content.userInfo = ["hash": item.hashString]
+        content.threadIdentifier = "downloads"
 
         let request = UNNotificationRequest(identifier: "tr-done-\(item.hashString)", content: content, trigger: nil)
         UNUserNotificationCenter.current().add(request)

@@ -181,6 +181,8 @@ struct ActivityView: View {
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
     }
 
+    @ScaledMetric(relativeTo: .subheadline) private var iconWidth = 20.0
+
     private var systemIntegrationsCard: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("iOS Background & Live Activity")
@@ -226,6 +228,7 @@ struct ActivityView: View {
                     .lineLimit(1)
             }
         }
+        .labelReservedIconWidth(iconWidth)
         .padding(16)
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
     }

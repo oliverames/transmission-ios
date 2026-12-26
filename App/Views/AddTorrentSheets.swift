@@ -24,7 +24,7 @@ struct AddTorrentOptionsSheet: View {
                         LabeledContent("Total Size", value: TRFormat.bytes(pending.totalSize))
                     }
                     if pending.pieceCount > 0 {
-                        LabeledContent("Pieces", value: "\(pending.pieceCount.formatted()) × \(TRFormat.bytes(UInt64(pending.pieceSize)))")
+                        LabeledContent("Pieces", value: "\(pending.pieceCount.formatted()) × \(TRFormat.pieceSize(pending.pieceSize))")
                     }
                     if pending.magnetLink != nil {
                         LabeledContent("Type", value: "Magnet Link")
@@ -155,6 +155,7 @@ struct AddMagnetSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var magnetText = ""
+    @FocusState private var isEditing: Bool
 
     var body: some View {
         NavigationStack {
@@ -165,6 +166,7 @@ struct AddMagnetSheet: View {
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .font(.system(.callout, design: .monospaced))
+                        .focused($isEditing)
                 } header: {
                     Text("Magnet URI")
                 } footer: {
@@ -179,6 +181,7 @@ struct AddMagnetSheet: View {
                     .tint(TransmissionTheme.accentRed)
                 }
             }
+            .defaultFocus($isEditing, true)
             .navigationTitle("Open Magnet Link")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -206,6 +209,7 @@ struct AddURLSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var urlText = ""
+    @FocusState private var isEditing: Bool
 
     var body: some View {
         NavigationStack {
@@ -213,6 +217,7 @@ struct AddURLSheet: View {
                 Section {
                     TextField("https://example.com/file.torrent", text: $urlText)
                         .keyboardType(.URL)
+                        .focused($isEditing)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                 } header: {
@@ -229,6 +234,7 @@ struct AddURLSheet: View {
                     }
                 }
             }
+            .defaultFocus($isEditing, true)
             .navigationTitle("Open Torrent URL")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

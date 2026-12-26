@@ -1,11 +1,12 @@
 import ActivityKit
+import AppIntents
 import SwiftUI
 import WidgetKit
 
 struct TransmissionLiveActivityWidget: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: TransmissionActivityAttributes.self) { context in
-            LockScreenLiveActivityView(state: context.state, isStale: context.isStale)
+            LiveActivityContentView(state: context.state, isStale: context.isStale)
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
@@ -49,7 +50,7 @@ struct TransmissionLiveActivityWidget: Widget {
                             .truncationMode(.middle)
                         LiveActivityProgressBar(state: context.state)
                         HStack {
-                            Text("\(Int((context.state.overallProgress * 100).rounded(.down)))%")
+                            Text(wholePercent(context.state.overallProgress))
                                 .font(.caption2.monospacedDigit().weight(.semibold))
                             Spacer()
                             if context.isStale {
@@ -66,6 +67,7 @@ struct TransmissionLiveActivityWidget: Widget {
                                     .foregroundStyle(TransmissionTheme.seedingGreen)
                             }
                         }
+                        LiveActivityButtons(state: context.state)
                     }
                     .padding(.top, 2)
                     // Keeps the text clear of the island's rounded corners.
@@ -81,6 +83,68 @@ struct TransmissionLiveActivityWidget: Widget {
                 ProgressRing(state: context.state)
             }
         }
+        // The small size is what Apple Watch and CarPlay show.
+        .supplementalActivityFamilies([.small, .medium])
+    }
+}
+
+private struct LiveActivityContentView: View {
+    let state: TransmissionActivityAttributes.ContentState
+    let isStale: Bool
+    @Environment(\.activityFamily) private var family
+
+    var body: some View {
+        if family == .small {
+            SmallLiveActivityView(state: state)
+        } else {
+            LockScreenLiveActivityView(state: state, isStale: isStale)
+        }
+    }
+}
+
+private struct SmallLiveActivityView: View {
+    let state: TransmissionActivityAttributes.ContentState
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack {
+                Text(state.leadTorrentName)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Spacer(minLength: 6)
+                Text(wholePercent(state.overallProgress)).monospacedDigit()
+            }
+            .font(.caption.weight(.semibold))
+            LiveActivityProgressBar(state: state)
+            Label(
+                TRFormat.compactSpeed(state.downloadingCount > 0 ? state.downloadSpeedBytesPerSec : state.uploadSpeedBytesPerSec),
+                systemImage: state.downloadingCount > 0 ? "arrow.down" : "arrow.up"
+            )
+            .font(.caption2.monospacedDigit())
+            .foregroundStyle(state.downloadingCount > 0 ? TransmissionTheme.downloadingBlue : TransmissionTheme.seedingGreen)
+        }
+        .padding(8)
+    }
+}
+
+private struct LiveActivityButtons: View {
+    let state: TransmissionActivityAttributes.ContentState
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Button(intent: PauseAllTransfersIntent()) {
+                Label(state.activeCount == 1 ? "Pause" : "Pause All", systemImage: "pause.fill")
+                    .frame(maxWidth: .infinity)
+            }
+            Button(intent: SetSpeedLimitModeIntent(value: !state.isTurtleMode)) {
+                Label(state.isTurtleMode ? "Full Speed" : "Slow Down", systemImage: state.isTurtleMode ? "hare.fill" : "tortoise.fill")
+                    .frame(maxWidth: .infinity)
+            }
+            .tint(TransmissionTheme.turtleTeal)
+        }
+        .font(.caption.weight(.semibold))
+        .lineLimit(1)
+        .buttonStyle(.bordered)
     }
 }
 
@@ -193,7 +257,7 @@ private struct LockScreenLiveActivityView: View {
                         .widgetAccentable()
                 }
 
-                Text("\(Int((state.overallProgress * 100).rounded(.down)))%")
+                Text(wholePercent(state.overallProgress))
                     .font(.headline.monospacedDigit().weight(.bold))
                     .widgetAccentable()
             }
@@ -217,6 +281,8 @@ private struct LockScreenLiveActivityView: View {
                         .foregroundStyle(.secondary)
                 }
             }
+
+            LiveActivityButtons(state: state)
         }
         .padding(14)
     }

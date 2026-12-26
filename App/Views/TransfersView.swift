@@ -268,6 +268,16 @@ struct TransfersView: View {
         } message: { item in
             Text("Move local data for \"\(item.name)\" to a subfolder inside Transmission's Downloads folder.")
         }
+        .onChange(of: store.requestedAdd, initial: true) { _, request in
+            guard let request else { return }
+            store.requestedAdd = nil
+            switch request {
+            case .magnet: isShowingMagnetSheet = true
+            case .file: isShowingFileImporter = true
+            case .url: isShowingURLSheet = true
+            case .create: isShowingCreatorSheet = true
+            }
+        }
         .onDrop(of: [.torrent, .fileURL, .url, .plainText], isTargeted: nil) { providers in
             handleDroppedProviders(providers)
         }
@@ -518,7 +528,7 @@ struct TransfersView: View {
 
         Divider()
 
-        Menu("Priority") {
+        Menu("Priority", systemImage: "arrow.up.arrow.down") {
             ForEach(TorrentPriorityLevel.allCases) { level in
                 Button {
                     store.setPriority(level, for: item.id)
@@ -532,7 +542,7 @@ struct TransfersView: View {
         }
 
         if !store.groups.isEmpty {
-            Menu("Group") {
+            Menu("Group", systemImage: "tag") {
                 Button("None") { store.setGroup(nil, for: item) }
                 ForEach(store.groups) { group in
                     Button {

@@ -67,11 +67,40 @@
 	<true/>
 	<key>NSSupportsLiveActivitiesFrequentUpdates</key>
 	<true/>
+	<key>TRAppGroupIdentifier</key>
+	<string>group.$(APP_BUNDLE_IDENTIFIER)</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
 		<true/>
 	</dict>
+	<key>UIApplicationShortcutItems</key>
+	<array>
+		<dict>
+			<key>UIApplicationShortcutItemIconSymbolName</key>
+			<string>link</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>Add Magnet Link</string>
+			<key>UIApplicationShortcutItemType</key>
+			<string>add-magnet</string>
+		</dict>
+		<dict>
+			<key>UIApplicationShortcutItemIconSymbolName</key>
+			<string>doc.badge.plus</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>Open Torrent File</string>
+			<key>UIApplicationShortcutItemType</key>
+			<string>open-file</string>
+		</dict>
+		<dict>
+			<key>UIApplicationShortcutItemIconSymbolName</key>
+			<string>pause.fill</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>Pause All</string>
+			<key>UIApplicationShortcutItemType</key>
+			<string>pause-all</string>
+		</dict>
+	</array>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>fetch</string>
