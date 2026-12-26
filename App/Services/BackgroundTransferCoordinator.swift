@@ -21,8 +21,10 @@ final class BackgroundTransferCoordinator {
 
     private var activeContinuedTask: BGContinuedProcessingTask?
     private var activeContinuedTaskIdentifier: String?
-    /// Downloads whose continued task was refused, expired or cancelled by the user. A new request waits
-    /// for a download outside this set, so the app never resubmits work that someone just cancelled.
+    /// Every download the current task has covered, finished ones included, so its progress never goes back.
+    private var continuedTaskDownloadIDs: Set<Int> = []
+    /// Downloads whose continued task was refused, expired or cancelled by the user. The app asks again
+    /// for them only after someone opens it, never while it stays in the background.
     private var declinedDownloadIDs: Set<Int> = []
     private var retriesWhenActive = false
     private var uiBackgroundTaskID: UIBackgroundTaskIdentifier = .invalid
@@ -204,6 +206,7 @@ final class BackgroundTransferCoordinator {
                 guard let self else { return }
                 self.store?.saveSessionState()
                 self.declinedDownloadIDs.formUnion(self.store?.torrents.map(\.id) ?? [])
+                self.retriesWhenActive = true
                 self.finishContinuedTask(success: false)
                 self.backgroundStatusSummary = "Ready (Standard)"
                 self.scheduleBackgroundProcessing()
@@ -221,14 +224,17 @@ final class BackgroundTransferCoordinator {
         downloads: [TorrentItem],
         totalDownloadSpeed: UInt64
     ) {
-        let totalBytes = downloads.reduce(UInt64(0)) { $0 + $1.sizeWhenDone }
-        let doneBytes = downloads.reduce(UInt64(0)) {
+        continuedTaskDownloadIDs.formUnion(downloads.map(\.id))
+        let covered = store?.torrents.filter { continuedTaskDownloadIDs.contains($0.id) } ?? downloads
+        let totalBytes = covered.reduce(UInt64(0)) { $0 + $1.sizeWhenDone }
+        let doneBytes = covered.reduce(UInt64(0)) {
             $0 + ($1.sizeWhenDone >= $1.leftUntilDone ? ($1.sizeWhenDone - $1.leftUntilDone) : 0)
         }
 
-        task.progress.totalUnitCount = 1000
+        // iOS ends a task whose progress stands still, so count bytes: even a slow finish keeps moving.
+        task.progress.totalUnitCount = Int64(clamping: max(totalBytes, 1))
+        task.progress.completedUnitCount = Int64(clamping: doneBytes)
         let fraction = totalBytes > 0 ? Double(doneBytes) / Double(totalBytes) : 0
-        task.progress.completedUnitCount = Int64(max(0, min(1000, Int(fraction * 1000.0))))
 
         let title = downloads.count == 1
             ? downloads[0].name
@@ -245,6 +251,7 @@ final class BackgroundTransferCoordinator {
             BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: identifier)
         }
         activeContinuedTaskIdentifier = nil
+        continuedTaskDownloadIDs = []
         isContinuedTaskRunning = false
     }
 

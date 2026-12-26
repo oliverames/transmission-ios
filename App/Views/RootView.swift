@@ -178,7 +178,17 @@ private enum DebugReviewSheet: String, Identifiable {
 private struct TransfersContainerView: View {
     @Environment(TransmissionStore.self) private var store
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.scenePhase) private var scenePhase
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
+
+    /// iOS resizes the window for its app switcher pictures and hides the list to fit. Only changes made
+    /// while the app is in use count, so the list is still there on return.
+    private var userColumnVisibility: Binding<NavigationSplitViewVisibility> {
+        Binding(
+            get: { columnVisibility },
+            set: { if scenePhase == .active { columnVisibility = $0 } }
+        )
+    }
 
     /// Follows the selection: going back in a single column clears it.
     private var compactColumn: Binding<NavigationSplitViewColumn> {
@@ -189,7 +199,7 @@ private struct TransfersContainerView: View {
     }
 
     var body: some View {
-        NavigationSplitView(columnVisibility: $columnVisibility, preferredCompactColumn: compactColumn) {
+        NavigationSplitView(columnVisibility: userColumnVisibility, preferredCompactColumn: compactColumn) {
             TransfersView(highlightsSelection: horizontalSizeClass == .regular)
                 .navigationSplitViewColumnWidth(min: 340, ideal: 410, max: 520)
         } detail: {
