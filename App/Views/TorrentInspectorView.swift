@@ -975,13 +975,8 @@ private struct FileNodeRow: View {
                 Menu {
                     Section("Priority") {
                         ForEach(TorrentPriorityLevel.allCases) { level in
-                            Button {
+                            MenuChoice(level.label, isSelected: node.priority == level) {
                                 store.setFilesPriority(node.fileIndexes, priority: level, for: torrentID)
-                            } label: {
-                                HStack {
-                                    Text(level.label)
-                                    if node.priority == level { Image(systemName: "checkmark") }
-                                }
                             }
                         }
                     }
@@ -1102,7 +1097,7 @@ private struct InspectorOptionsSection: View {
             }
 
             optionCard("Seeding Limits") {
-                LabeledContent("Seed Ratio Limit") {
+                LabeledContent {
                     Picker("Seed Ratio Limit", selection: $ratioMode) {
                         Text("Global Setting").tag(0)
                         Text("Stop at Ratio").tag(1)
@@ -1112,6 +1107,9 @@ private struct InspectorOptionsSection: View {
                     .onChange(of: ratioMode) { _, val in
                         store.setRatioLimit(mode: val, limit: ratioLimit, for: item.id)
                     }
+                } label: {
+                    // VoiceOver reads the picker's own title.
+                    Text("Seed Ratio Limit").accessibilityHidden(true)
                 }
 
                 if ratioMode == 1 {
@@ -1123,7 +1121,7 @@ private struct InspectorOptionsSection: View {
 
                 Divider()
 
-                LabeledContent("Inactivity Limit") {
+                LabeledContent {
                     Picker("Inactivity Limit", selection: $idleMode) {
                         Text("Global Setting").tag(0)
                         Text("Stop if Idle").tag(1)
@@ -1133,6 +1131,9 @@ private struct InspectorOptionsSection: View {
                     .onChange(of: idleMode) { _, val in
                         store.setIdleLimit(mode: val, minutes: idleMinutes, for: item.id)
                     }
+                } label: {
+                    // VoiceOver reads the picker's own title.
+                    Text("Inactivity Limit").accessibilityHidden(true)
                 }
 
                 if idleMode == 1 {
@@ -1203,7 +1204,7 @@ private struct InspectorOptionsSection: View {
 
                 if !store.groups.isEmpty {
                     Divider()
-                    LabeledContent("Transfer Group") {
+                    LabeledContent {
                         Picker("Transfer Group", selection: Binding(
                             get: { store.torrentGroupAssignments[item.hashString] },
                             set: { store.setGroup($0, for: item) }
@@ -1214,6 +1215,9 @@ private struct InspectorOptionsSection: View {
                             }
                         }
                         .labelsHidden()
+                    } label: {
+                        // VoiceOver reads the picker's own title.
+                        Text("Transfer Group").accessibilityHidden(true)
                     }
                 }
             }

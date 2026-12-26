@@ -71,34 +71,19 @@ struct MessageLogView: View {
                 Menu {
                     Section("Engine Log Level") {
                         ForEach(LogSeverity.allCases) { level in
-                            Button {
+                            MenuChoice(level.label, isSelected: store.logLevel == level) {
                                 store.logLevel = level
-                            } label: {
-                                HStack {
-                                    Text(level.label)
-                                    if store.logLevel == level { Image(systemName: "checkmark") }
-                                }
                             }
                         }
                     }
 
                     Section("Filter Display") {
-                        Button {
+                        MenuChoice("All Captured", isSelected: filterSeverity == nil) {
                             filterSeverity = nil
-                        } label: {
-                            HStack {
-                                Text("All Captured")
-                                if filterSeverity == nil { Image(systemName: "checkmark") }
-                            }
                         }
                         ForEach(LogSeverity.allCases) { level in
-                            Button {
+                            MenuChoice("\(level.label) & Above", isSelected: filterSeverity == level) {
                                 filterSeverity = level
-                            } label: {
-                                HStack {
-                                    Text("\(level.label) & Above")
-                                    if filterSeverity == level { Image(systemName: "checkmark") }
-                                }
                             }
                         }
                     }

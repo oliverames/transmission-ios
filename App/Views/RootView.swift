@@ -298,7 +298,7 @@ private struct GlobalSpeedAccessoryBar: View {
             Spacer(minLength: 4)
 
             if store.settings.altSpeedEnabled {
-                Text("Turtle")
+                Text("Limited")
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(TransmissionTheme.turtleTeal)
                     .lineLimit(1)
@@ -334,7 +334,7 @@ private struct GlobalQuickOptionsSheet: View {
                                 .foregroundStyle(TransmissionTheme.turtleTeal)
                                 .frame(minWidth: 24)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("Turtle Mode")
+                                Text("Speed Limit Mode")
                                 Text("\(store.settings.altSpeedDownKBps)↓ / \(store.settings.altSpeedUpKBps)↑ KB/s")
                                     .font(.caption.monospacedDigit())
                                     .foregroundStyle(.secondary)

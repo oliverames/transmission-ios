@@ -53,7 +53,7 @@ This project wraps upstream `libtransmission` with a thin Objective-C++ bridge a
   </tr>
   <tr>
     <td align="center"><img src="docs/screenshots/activity.png" width="240" alt="Activity & Throughput"><br><sub>Activity &amp; Live Throughput</sub></td>
-    <td align="center"><img src="docs/screenshots/quick-limits.png" width="240" alt="Quick Limits Sheet"><br><sub>Quick Limits &amp; Turtle Mode</sub></td>
+    <td align="center"><img src="docs/screenshots/quick-limits.png" width="240" alt="Quick Limits Sheet"><br><sub>Quick Limits &amp; Speed Limit Mode</sub></td>
     <td align="center"><img src="docs/screenshots/settings.png" width="240" alt="Settings"><br><sub>Settings &amp; Preferences</sub></td>
   </tr>
 </table>

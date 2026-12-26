@@ -74,7 +74,7 @@ struct SettingsView: View {
                 Text("Automatically appended to all newly added public torrents.")
             }
 
-            Section("Bandwidth & Turtle Mode") {
+            Section("Bandwidth & Speed Limit Mode") {
                 Toggle("Global Download Limit", isOn: $store.editableSettings.downloadSpeedLimited)
                 if store.settings.downloadSpeedLimited {
                     Stepper("\(store.settings.downloadSpeedLimitKBps) KB/s", value: $store.editableSettings.downloadSpeedLimitKBps, in: 10...500_000, step: 100)
@@ -86,12 +86,12 @@ struct SettingsView: View {
                 }
 
                 Toggle(isOn: $store.editableSettings.altSpeedEnabled) {
-                    Label("Turtle Mode (Speed Limit)", systemImage: "tortoise.fill")
+                    Label("Speed Limit Mode", systemImage: "tortoise.fill")
                 }
-                Stepper("Turtle Download: \(store.settings.altSpeedDownKBps) KB/s", value: $store.editableSettings.altSpeedDownKBps, in: 5...100_000, step: 25)
-                Stepper("Turtle Upload: \(store.settings.altSpeedUpKBps) KB/s", value: $store.editableSettings.altSpeedUpKBps, in: 5...100_000, step: 25)
+                Stepper("Limited Download: \(store.settings.altSpeedDownKBps) KB/s", value: $store.editableSettings.altSpeedDownKBps, in: 5...100_000, step: 25)
+                Stepper("Limited Upload: \(store.settings.altSpeedUpKBps) KB/s", value: $store.editableSettings.altSpeedUpKBps, in: 5...100_000, step: 25)
 
-                Toggle("Scheduled Turtle Mode", isOn: $store.editableSettings.altSpeedTimeEnabled)
+                Toggle("Scheduled Speed Limit Mode", isOn: $store.editableSettings.altSpeedTimeEnabled)
                 if store.settings.altSpeedTimeEnabled {
                     NavigationLink {
                         AltSpeedScheduleView(draft: $store.editableSettings)
@@ -139,6 +139,8 @@ struct SettingsView: View {
                         }
                     }
                 }
+                // Without a style, a tap anywhere in the row presses both buttons.
+                .buttonStyle(.borderless)
 
                 Toggle("Randomize Port on Launch", isOn: $store.editableSettings.peerPortRandomOnStart)
                 Toggle("Automatic Port Mapping (UPnP / NAT-PMP)", isOn: $store.editableSettings.portForwardingEnabled)
@@ -383,7 +385,7 @@ private struct AltSpeedScheduleView: View {
                 }
             }
         }
-        .navigationTitle("Turtle Schedule")
+        .navigationTitle("Speed Limit Schedule")
         .navigationBarTitleDisplayMode(.inline)
     }
 

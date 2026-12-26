@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		067DE43DFB2DED2A906505DB /* MenuChoice.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E94541B9891C2FED9020238 /* MenuChoice.swift */; };
 		0735364D8B4113A1CDF712BA /* TransmissionActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5312D9030DBDCFAA64AF75F0 /* TransmissionActivityAttributes.swift */; };
 		07D8642C453B2E3C44964A55 /* TransfersView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0ADC4816E72F63C6F77624B4 /* TransfersView.swift */; };
 		191F0E0A472E4A7BAE9A0B6B /* TREngineLock.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 35221124BD81B283D50FF7AB /* TREngineLock.cpp */; };
@@ -116,6 +117,7 @@
 		386A43E7D3481EC5C48C1743 /* AppIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = wrapper.icon; path = AppIcon.icon; sourceTree = "<group>"; };
 		3F02A5C441CBC3E93E0A44C6 /* TransmissionUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = TransmissionUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		3F26B78B2B7CF659E3AF9B7F /* TransfersSnapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransfersSnapshot.swift; sourceTree = "<group>"; };
+		4E94541B9891C2FED9020238 /* MenuChoice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuChoice.swift; sourceTree = "<group>"; };
 		5312D9030DBDCFAA64AF75F0 /* TransmissionActivityAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransmissionActivityAttributes.swift; sourceTree = "<group>"; };
 		5B376F64522532C144AA70E7 /* public_html */ = {isa = PBXFileReference; lastKnownFileType = folder; name = public_html; path = Vendor/transmission/web/public_html; sourceTree = SOURCE_ROOT; };
 		5D45A4231BC76897AEEA2DF0 /* LibTransmission.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = LibTransmission.xcframework; path = Vendor/LibTransmission.xcframework; sourceTree = "<group>"; };
@@ -207,6 +209,7 @@
 			children = (
 				8B4431848AE77464EE039179 /* ActivityView.swift */,
 				E1722C6E7BEAB41378EDB1F3 /* AddTorrentSheets.swift */,
+				4E94541B9891C2FED9020238 /* MenuChoice.swift */,
 				85F8815F37E40F591C79B5BE /* MessageLogView.swift */,
 				9C6BDAAFEFBF06F63A468014 /* PiecesMapView.swift */,
 				1015AFEE1673C34BDD349DCD /* RootView.swift */,
@@ -519,6 +522,7 @@
 				3140CD0C48EAD8A545229053 /* AddTorrentSheets.swift in Sources */,
 				A0ADAB35B880F9B81D531094 /* BackgroundTransferCoordinator.swift in Sources */,
 				E1911988CCEC859B6F3F0220 /* LiveActivityCoordinator.swift in Sources */,
+				067DE43DFB2DED2A906505DB /* MenuChoice.swift in Sources */,
 				85AD79B53C1872471C9C1AAC /* MessageLogView.swift in Sources */,
 				9F139D1A4C235665F8F2900E /* PiecesMapView.swift in Sources */,
 				8BC0568371D0F27E1CA1048A /* RootView.swift in Sources */,

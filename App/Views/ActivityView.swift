@@ -65,7 +65,7 @@ struct ActivityView: View {
                 } label: {
                     Label(
                         store.settings.altSpeedEnabled
-                            ? "Turtle Mode Active (\(store.settings.altSpeedDownKBps)↓ / \(store.settings.altSpeedUpKBps)↑ KB/s)"
+                            ? "Speed Limit Mode On (\(store.settings.altSpeedDownKBps)↓ / \(store.settings.altSpeedUpKBps)↑ KB/s)"
                             : "Enable Speed Limit Mode",
                         systemImage: store.settings.altSpeedEnabled ? "tortoise.fill" : "tortoise"
                     )

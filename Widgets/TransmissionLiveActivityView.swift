@@ -11,7 +11,7 @@ struct TransmissionLiveActivityWidget: Widget {
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
                     HStack(spacing: 6) {
-                        Image(systemName: context.state.isTurtleMode ? "tortoise.fill" : "arrow.down.circle.fill")
+                        Image(systemName: context.state.symbolName)
                             .font(.headline)
                             .foregroundStyle(context.state.isTurtleMode ? TransmissionTheme.turtleTeal : TransmissionTheme.accentRedBright)
                         VStack(alignment: .leading, spacing: 1) {
@@ -75,7 +75,7 @@ struct TransmissionLiveActivityWidget: Widget {
                     .padding(.bottom, 4)
                 }
             } compactLeading: {
-                Image(systemName: context.state.isTurtleMode ? "tortoise.fill" : "arrow.down.circle.fill")
+                Image(systemName: context.state.symbolName)
                     .foregroundStyle(context.state.isTurtleMode ? TransmissionTheme.turtleTeal : TransmissionTheme.accentRedBright)
             } compactTrailing: {
                 CompactTrailingView(state: context.state)
@@ -333,3 +333,10 @@ private extension TransmissionActivityAttributes.ContentState {
     TransmissionActivityAttributes.ContentState.sample
 }
 #endif
+
+private extension TransmissionActivityAttributes.ContentState {
+    var symbolName: String {
+        if isTurtleMode { return "tortoise.fill" }
+        return downloadingCount > 0 ? "arrow.down.circle.fill" : "arrow.up.circle.fill"
+    }
+}

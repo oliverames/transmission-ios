@@ -59,19 +59,16 @@ struct TransfersView: View {
                 Menu {
                     Section("Sort By") {
                         ForEach(TransferSort.allCases) { option in
-                            Button {
+                            MenuChoice(
+                                option.rawValue,
+                                subtitle: store.sortOption == option ? (store.sortAscending ? "Ascending" : "Descending") : nil,
+                                isSelected: store.sortOption == option
+                            ) {
                                 if store.sortOption == option {
                                     store.sortAscending.toggle()
                                 } else {
                                     store.sortOption = option
                                     store.sortAscending = true
-                                }
-                            } label: {
-                                HStack {
-                                    Text(option.rawValue)
-                                    if store.sortOption == option {
-                                        Image(systemName: store.sortAscending ? "chevron.up" : "chevron.down")
-                                    }
                                 }
                             }
                         }
@@ -79,27 +76,12 @@ struct TransfersView: View {
 
                     if !store.groups.isEmpty {
                         Section("Group Filter") {
-                            Button {
+                            MenuChoice("All Groups", isSelected: store.selectedGroupFilter == nil) {
                                 store.selectedGroupFilter = nil
-                            } label: {
-                                HStack {
-                                    Text("All Groups")
-                                    if store.selectedGroupFilter == nil {
-                                        Image(systemName: "checkmark")
-                                    }
-                                }
                             }
                             ForEach(store.groups) { group in
-                                Button {
+                                MenuChoice(group.name, color: group.colorPreset.color, isSelected: store.selectedGroupFilter == group.id) {
                                     store.selectedGroupFilter = group.id
-                                } label: {
-                                    HStack {
-                                        Label(group.name, systemImage: "circle.fill")
-                                            .tint(group.colorPreset.color)
-                                        if store.selectedGroupFilter == group.id {
-                                            Image(systemName: "checkmark")
-                                        }
-                                    }
                                 }
                             }
                         }
@@ -530,25 +512,19 @@ struct TransfersView: View {
 
         Menu("Priority", systemImage: "arrow.up.arrow.down") {
             ForEach(TorrentPriorityLevel.allCases) { level in
-                Button {
+                MenuChoice(level.label, isSelected: item.priority == level) {
                     store.setPriority(level, for: item.id)
-                } label: {
-                    HStack {
-                        Text(level.label)
-                        if item.priority == level { Image(systemName: "checkmark") }
-                    }
                 }
             }
         }
 
         if !store.groups.isEmpty {
             Menu("Group", systemImage: "tag") {
-                Button("None") { store.setGroup(nil, for: item) }
+                let current = store.group(for: item)?.id
+                MenuChoice("None", isSelected: current == nil) { store.setGroup(nil, for: item) }
                 ForEach(store.groups) { group in
-                    Button {
+                    MenuChoice(group.name, color: group.colorPreset.color, isSelected: current == group.id) {
                         store.setGroup(group.id, for: item)
-                    } label: {
-                        Label(group.name, systemImage: "circle.fill")
                     }
                 }
             }
