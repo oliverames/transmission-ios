@@ -557,19 +557,22 @@ final class TransmissionStore {
     private func syncSystemIntegrations() {
         publishSnapshot()
         if !isDemoMode { spotlight.sync(torrents) }
+        syncLiveActivity()
+        backgroundCoordinator.ensureContinuedProcessingIfNeeded(
+            enabled: backgroundDownloadsEnabled,
+            torrents: torrents,
+            totalDownloadSpeed: totalDownloadSpeed
+        )
+    }
+
+    func syncLiveActivity() {
         liveActivity.sync(
             enabled: liveActivitiesEnabled,
             torrents: torrents,
             totalDownloadSpeed: totalDownloadSpeed,
             totalUploadSpeed: totalUploadSpeed,
-            isTurtleMode: settings.altSpeedEnabled
-        )
-
-        let activeDownloads = torrents.filter { $0.status == .downloading || $0.status == .downloadWait }
-        backgroundCoordinator.ensureContinuedProcessingIfNeeded(
-            enabled: backgroundDownloadsEnabled,
-            activeDownloads: activeDownloads,
-            totalDownloadSpeed: totalDownloadSpeed
+            isTurtleMode: settings.altSpeedEnabled,
+            isPaused: backgroundCoordinator.pause != nil && UIApplication.shared.applicationState == .background
         )
     }
 
@@ -1006,6 +1009,7 @@ final class TransmissionStore {
         if selectsAddedTorrents {
             selectedTorrentID = addedID
         }
+        if startImmediately { backgroundCoordinator.userDidStartTransfer(addedID) }
         refreshSnapshot()
         if completionNotificationsEnabled {
             Task { await requestNotificationPermission() }

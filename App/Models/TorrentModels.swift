@@ -336,6 +336,10 @@ struct TorrentItem: Identifiable, Hashable, Sendable {
         }
     }
 
+    var doneBytes: UInt64 {
+        sizeWhenDone >= leftUntilDone ? sizeWhenDone - leftUntilDone : 0
+    }
+
     /// Peers exchanging data with us, out of all connected ones.
     var peersSummary: String {
         "\(isComplete ? peersGettingFromUs : peersSendingToUs) of \(peersConnected)"

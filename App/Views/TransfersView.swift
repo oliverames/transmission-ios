@@ -386,6 +386,13 @@ struct TransfersView: View {
                     .padding(.horizontal, 16)
                     .padding(.top, 6)
 
+                if let pause = store.backgroundCoordinator.pause {
+                    BackgroundPauseNote(pause: pause) {
+                        withAnimation(.snappy) { store.backgroundCoordinator.dismissPause() }
+                    }
+                    .padding(.horizontal, 16)
+                }
+
                 if dynamicTypeSize.isAccessibilitySize && !isSelecting {
                     GlobalSpeedAccessoryBar(largestTextSize: .accessibility1)
                         .frame(minHeight: 56)
@@ -742,5 +749,37 @@ struct TransfersView: View {
         case .end:
             collection.append(contentsOf: moved)
         }
+    }
+}
+
+/// Explains why downloads stopped while the app was off the screen.
+private struct BackgroundPauseNote: View {
+    let pause: BackgroundPause
+    let dismiss: () -> Void
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: "pause.circle")
+                .font(.title3)
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Paused in the background")
+                    .font(.subheadline.weight(.semibold))
+                Text(pause.message)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
+            Button("Close", systemImage: "xmark", action: dismiss)
+                .labelStyle(.iconOnly)
+                .foregroundStyle(.secondary)
+                .frame(width: 44, height: 44)
+                .contentShape(.rect)
+                .padding(-10)
+        }
+        .padding(14)
+        .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 18))
     }
 }

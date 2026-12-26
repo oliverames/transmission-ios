@@ -104,7 +104,7 @@ final class FinishedCopies {
 /// Extra time to finish work after the app leaves the screen. iOS closes an app that does not hand it back in time.
 /// Work that is not done by then pauses with the app.
 @MainActor
-private final class BackgroundTime {
+final class BackgroundTime {
     private var id = UIBackgroundTaskIdentifier.invalid
 
     init(name: String) {

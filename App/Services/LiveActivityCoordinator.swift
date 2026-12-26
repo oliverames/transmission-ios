@@ -39,7 +39,8 @@ final class LiveActivityCoordinator {
         torrents: [TorrentItem],
         totalDownloadSpeed: UInt64,
         totalUploadSpeed: UInt64,
-        isTurtleMode: Bool
+        isTurtleMode: Bool,
+        isPaused: Bool
     ) {
         guard enabled, isSupportedBySystem else {
             if currentActivityID != nil || !Activity<TransmissionActivityAttributes>.activities.isEmpty {
@@ -86,7 +87,7 @@ final class LiveActivityCoordinator {
             leadTorrentProgress: lead.displayProgress,
             leadTorrentETA: lead.eta,
             isTurtleMode: isTurtleMode,
-            isPaused: false
+            isPaused: isPaused
         )
 
         if let existingID = currentActivityID ?? Activity<TransmissionActivityAttributes>.activities.first(where: { !endedIDs.contains($0.id) })?.id {
@@ -96,7 +97,7 @@ final class LiveActivityCoordinator {
             // Speeds and progress can wait for the next update. What the buttons change cannot.
             let isPrompt = shownState.map {
                 $0.isTurtleMode != state.isTurtleMode || $0.activeCount != state.activeCount
-                    || $0.downloadingCount != state.downloadingCount
+                    || $0.downloadingCount != state.downloadingCount || $0.isPaused != state.isPaused
             } ?? true
             guard isPrompt || now.timeIntervalSince(lastUpdateDate) >= minimumUpdateInterval else { return }
             lastUpdateDate = now

@@ -371,6 +371,51 @@ final class TransmissionBridgeTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: unreadable.path))
     }
 
+    private func downloading(_ id: Int, left: UInt64) -> TorrentItem {
+        TorrentItem(id: id, hashString: "\(id)", name: "File \(id)", status: .downloading, totalSize: 100, sizeWhenDone: 100, leftUntilDone: left,
+                    percentComplete: 0, percentDone: 0)
+    }
+
+    func testStalledDownloadsDoNotCountAsMoving() {
+        var pulse = DownloadPulse()
+        let start = Date(timeIntervalSince1970: 1_000)
+        pulse.update([downloading(1, left: 90)], at: start)
+        XCTAssertFalse(pulse.isMoving(1, at: start), "A download nobody shares must not ask for background time at launch")
+
+        pulse.start(1, at: start)
+        XCTAssertTrue(pulse.isMoving(1, at: start + 5), "A new download gets time to find a peer")
+        pulse.update([downloading(1, left: 80)], at: start + 20)
+        pulse.update([downloading(1, left: 80)], at: start + 45)
+        XCTAssertTrue(pulse.isMoving(1, at: start + 45))
+        pulse.update([downloading(1, left: 80)], at: start + 51)
+        XCTAssertFalse(pulse.isMoving(1, at: start + 51))
+    }
+
+    private final class FakeTask: ContinuedTask {
+        let progress = Progress()
+        var titles: [String] = []
+        var results: [Bool] = []
+        func updateTitle(_ title: String, subtitle: String) { titles.append(title) }
+        func setTaskCompleted(success: Bool) { results.append(success) }
+    }
+
+    @MainActor
+    func testPausedBackgroundDownloadIsHandedBackOnceAndNotAsAFailure() {
+        for reason in [BackgroundPause.nothingArriving, .endedBySystem] {
+            let task = FakeTask()
+            let download = BackgroundDownload(task: task)
+            let item = downloading(1, left: 40)
+            download.update(downloads: [item], all: [item], speed: 5)
+            XCTAssertEqual(task.progress.completedUnitCount, 60)
+
+            download.end(pausedBecause: reason)
+            download.end()
+            download.update(downloads: [item], all: [item], speed: 5)
+            XCTAssertEqual(task.results, [true])
+            XCTAssertEqual(task.titles, ["File 1", "Paused in the background"])
+        }
+    }
+
     @MainActor
     func testFailedCopiesAreKeptAndTriedAgain() async throws {
         let suite = "copies-\(UUID().uuidString)"

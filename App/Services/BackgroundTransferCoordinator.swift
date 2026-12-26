@@ -19,10 +19,16 @@ final class BackgroundTransferCoordinator {
     private(set) var backgroundStatusSummary: String = "Standby"
     private(set) var lastScheduledAt: Date?
 
-    private var activeContinuedTask: BGContinuedProcessingTask?
+    /// Set when downloads stopped in the background, until someone closes the note or nothing is left to download.
+    private(set) var pause: BackgroundPause? = UserDefaults.standard.string(forKey: pauseKey)
+        .flatMap(BackgroundPause.init) {
+        didSet { UserDefaults.standard.set(pause?.rawValue, forKey: Self.pauseKey) }
+    }
+    private static let pauseKey = "tr.ios.backgroundPause"
+
+    private var download: BackgroundDownload?
+    private var pulse = DownloadPulse()
     private var activeContinuedTaskIdentifier: String?
-    /// Every download the current task has covered, finished ones included, so its progress never goes back.
-    private var continuedTaskDownloadIDs: Set<Int> = []
     /// Downloads whose continued task was refused, expired or cancelled by the user. The app asks again
     /// for them only after someone opens it, never while it stays in the background.
     private var declinedDownloadIDs: Set<Int> = []
@@ -65,27 +71,41 @@ final class BackgroundTransferCoordinator {
     }
 
     /// Requests an iOS 26/27 Continued Processing Task so user-initiated downloads keep running in background.
-    func ensureContinuedProcessingIfNeeded(enabled: Bool, activeDownloads: [TorrentItem], totalDownloadSpeed: UInt64) {
-        guard enabled else {
-            finishContinuedTask(success: true)
-            backgroundStatusSummary = "Disabled"
+    func ensureContinuedProcessingIfNeeded(enabled: Bool, torrents: [TorrentItem], totalDownloadSpeed: UInt64) {
+        let activeDownloads = torrents.filter {
+            $0.status == .downloading || $0.status == .downloadWait
+                // A finished download is still being checked.
+                || ($0.status == .checking || $0.status == .checkWait) && download?.covers($0.id) == true
+        }
+        pulse.update(activeDownloads)
+
+        guard enabled, !activeDownloads.isEmpty else {
+            endContinuedTask()
+            // At launch, transfers may still be loading or being checked.
+            if pause != nil, !torrents.isEmpty, !torrents.contains(where: { $0.status == .checking || $0.status == .checkWait }) {
+                pause = nil
+            }
+            backgroundStatusSummary = enabled ? "Standby" : "Disabled"
             return
         }
 
-        guard !activeDownloads.isEmpty else {
-            finishContinuedTask(success: true)
-            backgroundStatusSummary = "Standby"
+        let moving = activeDownloads.filter { pulse.isMoving($0.id) }
+        guard !moving.isEmpty else {
+            if activeContinuedTaskIdentifier != nil {
+                pauseInBackground(.nothingArriving)
+            }
+            backgroundStatusSummary = "Nothing arriving"
             return
         }
 
-        if let task = activeContinuedTask {
-            updateContinuedTaskProgress(task, downloads: activeDownloads, totalDownloadSpeed: totalDownloadSpeed)
+        if let download {
+            download.update(downloads: activeDownloads, all: torrents, speed: totalDownloadSpeed)
             return
         }
 
         guard activeContinuedTaskIdentifier == nil,
               UIApplication.shared.applicationState != .background,
-              activeDownloads.contains(where: { !declinedDownloadIDs.contains($0.id) }) else { return }
+              moving.contains(where: { !declinedDownloadIDs.contains($0.id) }) else { return }
         let requestedIDs = Set(activeDownloads.map(\.id))
 
         let taskID = "\(Self.continuedTaskPrefix).\(UUID().uuidString.prefix(8))"
@@ -126,7 +146,7 @@ final class BackgroundTransferCoordinator {
                 try await BGTaskScheduler.shared.submitTaskRequest(request)
                 if self.activeContinuedTaskIdentifier != taskID {
                     BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: taskID)
-                } else if self.activeContinuedTask == nil {
+                } else if self.download == nil {
                     self.backgroundStatusSummary = "Queued"
                 }
             } catch {
@@ -139,12 +159,14 @@ final class BackgroundTransferCoordinator {
         }
     }
 
-    /// Resuming a transfer is a new user action, so it may ask for background time again.
+    /// Adding or resuming a transfer is a new user action, so it may ask for background time again.
     func userDidStartTransfer(_ id: Int) {
+        pulse.start(id)
         declinedDownloadIDs.remove(id)
     }
 
     func handleSceneDidEnterBackground(enabled: Bool, hasActiveTransfers: Bool) {
+        pause = nil
         guard enabled, hasActiveTransfers else { return }
 
         scheduleBackgroundProcessing()
@@ -153,8 +175,7 @@ final class BackgroundTransferCoordinator {
         if uiBackgroundTaskID == .invalid {
             uiBackgroundTaskID = UIApplication.shared.beginBackgroundTask(withName: "TransmissionTransfers") { [weak self] in
                 // End it before returning: iOS may stop an app that still holds the time after this.
-                self?.store?.saveSessionState()
-                self?.endUIBackgroundAssertion()
+                self?.shortBackgroundTimeEnds()
             }
             endBackgroundTimeEarly()
         }
@@ -166,8 +187,7 @@ final class BackgroundTransferCoordinator {
         backgroundTimeWatch = Task { [weak self] in
             while !Task.isCancelled {
                 if UIApplication.shared.backgroundTimeRemaining < 8 {
-                    self?.store?.saveSessionState()
-                    self?.endUIBackgroundAssertion()
+                    self?.shortBackgroundTimeEnds()
                     return
                 }
                 try? await Task.sleep(for: .seconds(1))
@@ -197,17 +217,17 @@ final class BackgroundTransferCoordinator {
             task.setTaskCompleted(success: true)
             return
         }
-        activeContinuedTask = task
+        let download = BackgroundDownload(task: task)
+        self.download = download
         isContinuedTaskRunning = true
         backgroundStatusSummary = "Running in background"
 
         task.expirationHandler = { @Sendable [weak self] in
             Task { @MainActor in
-                guard let self else { return }
-                self.store?.saveSessionState()
+                guard let self, self.download === download else { return }
                 self.declinedDownloadIDs.formUnion(self.store?.torrents.map(\.id) ?? [])
                 self.retriesWhenActive = true
-                self.finishContinuedTask(success: false)
+                self.pauseInBackground(.endedBySystem)
                 self.backgroundStatusSummary = "Ready (Standard)"
                 self.scheduleBackgroundProcessing()
             }
@@ -215,44 +235,51 @@ final class BackgroundTransferCoordinator {
 
         if let store {
             let active = store.torrents.filter { $0.status == .downloading || $0.status == .downloadWait }
-            updateContinuedTaskProgress(task, downloads: active, totalDownloadSpeed: store.totalDownloadSpeed)
+            download.update(downloads: active, all: store.torrents, speed: store.totalDownloadSpeed)
         }
     }
 
-    private func updateContinuedTaskProgress(
-        _ task: BGContinuedProcessingTask,
-        downloads: [TorrentItem],
-        totalDownloadSpeed: UInt64
-    ) {
-        continuedTaskDownloadIDs.formUnion(downloads.map(\.id))
-        let covered = store?.torrents.filter { continuedTaskDownloadIDs.contains($0.id) } ?? downloads
-        let totalBytes = covered.reduce(UInt64(0)) { $0 + $1.sizeWhenDone }
-        let doneBytes = covered.reduce(UInt64(0)) {
-            $0 + ($1.sizeWhenDone >= $1.leftUntilDone ? ($1.sizeWhenDone - $1.leftUntilDone) : 0)
+    /// Hands the task back and leaves a note, if anyone could have missed it.
+    private func pauseInBackground(_ reason: BackgroundPause) {
+        store?.saveSessionState()
+        let isInBackground = UIApplication.shared.applicationState == .background
+        if isInBackground {
+            let backgroundTime = BackgroundTime(name: "ShowPause")
+            pause = reason
+            store?.syncLiveActivity()
+            Task {
+                await store?.liveActivity.waitForUpdates()
+                backgroundTime.end()
+            }
         }
-
-        // iOS ends a task whose progress stands still, so count bytes: even a slow finish keeps moving.
-        task.progress.totalUnitCount = Int64(clamping: max(totalBytes, 1))
-        task.progress.completedUnitCount = Int64(clamping: doneBytes)
-        let fraction = totalBytes > 0 ? Double(doneBytes) / Double(totalBytes) : 0
-
-        let title = downloads.count == 1
-            ? downloads[0].name
-            : "Downloading \(downloads.count) transfers"
-        let subtitle = "\(TRFormat.percent(fraction)) • ↓ \(TRFormat.compactSpeed(totalDownloadSpeed))"
-        task.updateTitle(title, subtitle: subtitle)
+        endContinuedTask(pausedBecause: isInBackground ? reason : nil)
     }
 
-    private func finishContinuedTask(success: Bool) {
-        if let task = activeContinuedTask {
-            task.setTaskCompleted(success: success)
-            activeContinuedTask = nil
+    func dismissPause() {
+        pause = nil
+    }
+
+    private func endContinuedTask(pausedBecause reason: BackgroundPause? = nil) {
+        if let download {
+            download.end(pausedBecause: reason)
         } else if let identifier = activeContinuedTaskIdentifier {
             BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: identifier)
         }
+        download = nil
         activeContinuedTaskIdentifier = nil
-        continuedTaskDownloadIDs = []
         isContinuedTaskRunning = false
+    }
+
+    /// The short time iOS gives every app is over. Without a continued task, downloads stop here.
+    private func shortBackgroundTimeEnds() {
+        store?.saveSessionState()
+        if download == nil, let store {
+            let downloads = store.torrents.filter { $0.status == .downloading }
+            if !downloads.isEmpty {
+                pauseInBackground(downloads.contains { pulse.isMoving($0.id) } ? .endedBySystem : .nothingArriving)
+            }
+        }
+        endUIBackgroundAssertion()
     }
 
     private func scheduleBackgroundProcessing() {

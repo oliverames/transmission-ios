@@ -49,6 +49,7 @@
 		C7D90E240ABD65AE5929C1ED /* public_html in Resources */ = {isa = PBXBuildFile; fileRef = 5B376F64522532C144AA70E7 /* public_html */; };
 		C8382755CD97420960EB3DAF /* TransferControlIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00FFC1A5FCEEE38CBCA2C7BD /* TransferControlIntents.swift */; };
 		C8996D87A8D9E0E2080D71AC /* UserNotifications.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = FBC3A6F15A81BB7FF522E850 /* UserNotifications.framework */; };
+		C8F56E6E0E4A83008711CEA9 /* BackgroundDownload.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A8E7F81C2B45EB74220AB2F /* BackgroundDownload.swift */; };
 		CAF13EE7F590E7D125C923F1 /* TransmissionWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = ABD59304BE536FFBDE378414 /* TransmissionWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		CE7FB8ED499487E30BEF3142 /* SegmentedChoice.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5964EEC5826865A8894A9668 /* SegmentedChoice.swift */; };
 		CFD3D41FB9E0BC0CAB880C49 /* ActivityKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = C0D2CC2F9D573FBA80CE53B1 /* ActivityKit.framework */; };
@@ -107,6 +108,7 @@
 		04A9E63071A51F10C1031F59 /* TransmissionTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransmissionTheme.swift; sourceTree = "<group>"; };
 		08B5CCEE05EC471981D5DA5B /* TransferIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransferIntents.swift; sourceTree = "<group>"; };
 		08C9EBC15D4EB51091EFE79A /* FilesAccess.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilesAccess.swift; sourceTree = "<group>"; };
+		0A8E7F81C2B45EB74220AB2F /* BackgroundDownload.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundDownload.swift; sourceTree = "<group>"; };
 		0ADC4816E72F63C6F77624B4 /* TransfersView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransfersView.swift; sourceTree = "<group>"; };
 		0F1DC6D4128EC9A991656C99 /* TransmissionTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = TransmissionTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		1015AFEE1673C34BDD349DCD /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
@@ -291,6 +293,7 @@
 		A0D6A6880C5E79C6D810EB65 /* Services */ = {
 			isa = PBXGroup;
 			children = (
+				0A8E7F81C2B45EB74220AB2F /* BackgroundDownload.swift */,
 				2C1181DDF46DA2CC5A46FBAF /* BackgroundTransferCoordinator.swift */,
 				6F9E9ADB0FE2EFDA81D5AA1A /* CopyFolder.swift */,
 				711F0ADA59481C70671D66CE /* FinishedCopies.swift */,
@@ -532,6 +535,7 @@
 			files = (
 				F6A6150BACF0FE4F806ACBC1 /* ActivityView.swift in Sources */,
 				3140CD0C48EAD8A545229053 /* AddTorrentSheets.swift in Sources */,
+				C8F56E6E0E4A83008711CEA9 /* BackgroundDownload.swift in Sources */,
 				A0ADAB35B880F9B81D531094 /* BackgroundTransferCoordinator.swift in Sources */,
 				D3072017EB38178AAC55230E /* CopyFolder.swift in Sources */,
 				A880A465D8951F349B68ADB9 /* FilesAccess.swift in Sources */,

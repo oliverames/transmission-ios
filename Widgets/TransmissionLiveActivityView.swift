@@ -53,8 +53,8 @@ struct TransmissionLiveActivityWidget: Widget {
                             Text(wholePercent(context.state.overallProgress))
                                 .font(.caption2.monospacedDigit().weight(.semibold))
                             Spacer()
-                            if context.isStale {
-                                Text("Waiting for update")
+                            if context.isStale || context.state.isPaused {
+                                Text(context.state.isPaused ? "Paused in the background" : "Waiting for update")
                                     .font(.caption2)
                                     .foregroundStyle(.secondary)
                             } else if context.state.leadTorrentETA >= 0 {
@@ -274,7 +274,7 @@ private struct LockScreenLiveActivityView: View {
                     .font(.caption.monospacedDigit().weight(.semibold))
                     .foregroundStyle(TransmissionTheme.seedingGreen)
                     .widgetAccentable()
-                if state.leadTorrentETA >= 0, !isStale {
+                if state.leadTorrentETA >= 0, !isStale, !state.isPaused {
                     Spacer()
                     Label(TRFormat.duration(state.leadTorrentETA), systemImage: "clock")
                         .font(.caption.monospacedDigit())
@@ -288,8 +288,8 @@ private struct LockScreenLiveActivityView: View {
     }
 
     private var subtitle: String {
-        if isStale {
-            return "Waiting for update"
+        if isStale || state.isPaused {
+            return state.isPaused ? "Paused in the background" : "Waiting for update"
         }
         if state.activeCount == 1 {
             return state.downloadingCount > 0 ? "Downloading" : "Seeding"
