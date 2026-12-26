@@ -53,10 +53,9 @@ enum TRFormat {
 
     static func percent(_ fraction: Double) -> String {
         let clamped = max(0.0, min(1.0, fraction))
-        if clamped >= 0.9995 {
-            return "100%"
-        }
-        return String(format: "%.1f%%", clamped * 100.0)
+        guard clamped < 1 else { return "100%" }
+        // Rounded down, so an unfinished transfer never reads as 100%.
+        return String(format: "%.1f%%", (clamped * 1000.0).rounded(.down) / 10.0)
     }
 
     static func ratio(_ value: Double) -> String {

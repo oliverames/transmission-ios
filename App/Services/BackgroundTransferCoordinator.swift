@@ -26,6 +26,7 @@ final class BackgroundTransferCoordinator {
     private var declinedDownloadIDs: Set<Int> = []
     private var retriesWhenActive = false
     private var uiBackgroundTaskID: UIBackgroundTaskIdentifier = .invalid
+    private var backgroundTimeWatch: Task<Void, Never>?
     private weak var store: TransmissionStore?
 
     private init() {}
@@ -34,9 +35,13 @@ final class BackgroundTransferCoordinator {
         self.store = store
     }
 
+    /// The handlers belong to the main actor, so they must be delivered on the main queue: on any other
+    /// queue Swift stops the app when iOS calls them. Expiration handlers can arrive on any thread and are
+    /// `@Sendable` for the same reason.
+    ///
     /// Must be called during application launch before `didFinishLaunchingWithOptions` returns.
     func registerBackgroundTasks() {
-        BGTaskScheduler.shared.register(forTaskWithIdentifier: Self.refreshTaskIdentifier, using: nil) { task in
+        BGTaskScheduler.shared.register(forTaskWithIdentifier: Self.refreshTaskIdentifier, using: .main) { task in
             guard let refreshTask = task as? BGAppRefreshTask else {
                 task.setTaskCompleted(success: false)
                 return
@@ -46,7 +51,7 @@ final class BackgroundTransferCoordinator {
             }
         }
 
-        BGTaskScheduler.shared.register(forTaskWithIdentifier: Self.processingTaskIdentifier, using: nil) { task in
+        BGTaskScheduler.shared.register(forTaskWithIdentifier: Self.processingTaskIdentifier, using: .main) { task in
             guard let processingTask = task as? BGProcessingTask else {
                 task.setTaskCompleted(success: false)
                 return
@@ -82,7 +87,7 @@ final class BackgroundTransferCoordinator {
         let requestedIDs = Set(activeDownloads.map(\.id))
 
         let taskID = "\(Self.continuedTaskPrefix).\(UUID().uuidString.prefix(8))"
-        let registered = BGTaskScheduler.shared.register(forTaskWithIdentifier: taskID, using: nil) { task in
+        let registered = BGTaskScheduler.shared.register(forTaskWithIdentifier: taskID, using: .main) { task in
             guard let continuedTask = task as? BGContinuedProcessingTask else {
                 task.setTaskCompleted(success: false)
                 return
@@ -145,9 +150,25 @@ final class BackgroundTransferCoordinator {
 
         if uiBackgroundTaskID == .invalid {
             uiBackgroundTaskID = UIApplication.shared.beginBackgroundTask(withName: "TransmissionTransfers") { [weak self] in
-                Task { @MainActor in
+                // End it before returning: iOS may stop an app that still holds the time after this.
+                self?.store?.saveSessionState()
+                self?.endUIBackgroundAssertion()
+            }
+            endBackgroundTimeEarly()
+        }
+    }
+
+    /// iOS warns only about three seconds before the time runs out and ends the app if the answer is late,
+    /// which happens on a busy device. Giving the time back first leaves the app suspended instead.
+    private func endBackgroundTimeEarly() {
+        backgroundTimeWatch = Task { [weak self] in
+            while !Task.isCancelled {
+                if UIApplication.shared.backgroundTimeRemaining < 8 {
+                    self?.store?.saveSessionState()
                     self?.endUIBackgroundAssertion()
+                    return
                 }
+                try? await Task.sleep(for: .seconds(1))
             }
         }
     }
@@ -161,6 +182,8 @@ final class BackgroundTransferCoordinator {
     }
 
     private func endUIBackgroundAssertion() {
+        backgroundTimeWatch?.cancel()
+        backgroundTimeWatch = nil
         if uiBackgroundTaskID != .invalid {
             UIApplication.shared.endBackgroundTask(uiBackgroundTaskID)
             uiBackgroundTaskID = .invalid
@@ -176,7 +199,7 @@ final class BackgroundTransferCoordinator {
         isContinuedTaskRunning = true
         backgroundStatusSummary = "Running in background"
 
-        task.expirationHandler = { [weak self] in
+        task.expirationHandler = { @Sendable [weak self] in
             Task { @MainActor in
                 guard let self else { return }
                 self.store?.saveSessionState()
@@ -252,7 +275,7 @@ final class BackgroundTransferCoordinator {
             self?.store?.refreshSnapshot()
             self?.store?.saveSessionState()
         }
-        task.expirationHandler = { work.cancel() }
+        task.expirationHandler = { @Sendable in work.cancel() }
         await work.value
         task.setTaskCompleted(success: !work.isCancelled)
     }
@@ -269,7 +292,7 @@ final class BackgroundTransferCoordinator {
                 try? await Task.sleep(for: .seconds(2))
             }
         }
-        task.expirationHandler = { work.cancel() }
+        task.expirationHandler = { @Sendable in work.cancel() }
         await work.value
 
         store?.saveSessionState()

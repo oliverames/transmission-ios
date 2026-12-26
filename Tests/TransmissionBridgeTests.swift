@@ -255,6 +255,21 @@ final class TransmissionBridgeTests: XCTestCase {
         XCTAssertEqual(bridge.allTorrents().map(\.isSequentialDownload), [true])
     }
 
+    /// iOS ends a suspended app without warning, so what is on disk after saving is all that survives.
+    func testSavedTransfersSurviveTheAppBeingEnded() throws {
+        let id = addPausedMagnet(downloadDir: nil)
+        bridge.setSequentialDownload(true, forTorrent: id)
+        bridge.saveTransfers()
+
+        let onDisk = tempRoot.appendingPathComponent("ended", isDirectory: true)
+        try FileManager.default.copyItem(at: URL(fileURLWithPath: bridge.configDir), to: onDisk)
+        let downloadDir = bridge.defaultDownloadDir
+        bridge.stop(withTimeout: 1.0)
+        bridge = TRSessionBridge(configDir: onDisk.path, downloadDir: downloadDir)
+        XCTAssertTrue(bridge.start())
+        XCTAssertEqual(bridge.allTorrents().map(\.isSequentialDownload), [true])
+    }
+
     func testPreparingSeedDataNeverReplacesAnExistingDownload() async throws {
         let downloads = tempRoot.appendingPathComponent("downloads", isDirectory: true)
         let existing = downloads.appendingPathComponent("movie.bin")
@@ -270,6 +285,31 @@ final class TransmissionBridgeTests: XCTestCase {
 
         let reused = try await SeedSource.prepare(existing, in: downloads)
         XCTAssertEqual(reused, existing)
+
+        do {
+            _ = try await SeedSource.prepare(tempRoot, in: downloads)
+            XCTFail("A folder must not be copied into itself")
+        } catch is SeedSource.ContainsDownloads {}
+    }
+
+    /// The engine applies these on its own thread, so reading them back at once used to return the old values.
+    func testNetworkSettingsAreCurrentRightAfterApplying() {
+        for enabled in [false, true, false] {
+            let settings = bridge.sessionSettings()
+            settings.dhtEnabled = enabled
+            settings.lpdEnabled = enabled
+            settings.portForwardingEnabled = enabled
+            settings.peerPort = enabled ? 51413 : 51414
+            settings.downloadQueueSize = enabled ? 3 : 4
+            bridge.applySessionSettings(settings)
+
+            let reloaded = bridge.sessionSettings()
+            XCTAssertEqual(reloaded.dhtEnabled, enabled)
+            XCTAssertEqual(reloaded.lpdEnabled, enabled)
+            XCTAssertEqual(reloaded.portForwardingEnabled, enabled)
+            XCTAssertEqual(reloaded.peerPort, enabled ? 51413 : 51414)
+            XCTAssertEqual(reloaded.downloadQueueSize, enabled ? 3 : 4)
+        }
     }
 
     @MainActor
@@ -295,6 +335,13 @@ final class TransmissionBridgeTests: XCTestCase {
         bridge.stop(withTimeout: 1.0)
         bridge = TRSessionBridge(configDir: configDir, downloadDir: downloadDir)
         XCTAssertTrue(bridge.start())
+    }
+
+    @MainActor
+    func testUnfinishedProgressNeverReadsAsComplete() {
+        XCTAssertEqual(TRFormat.percent(0.99996), "99.9%")
+        XCTAssertEqual(TRFormat.percent(1), "100%")
+        XCTAssertEqual(TRFormat.percent(0.5), "50.0%")
     }
 
     func testTransferGroupAutoAssignRules() {

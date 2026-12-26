@@ -268,6 +268,7 @@ struct CreateTorrentSheet: View {
     @State private var isCreating = false
     @State private var creationProgress: Double = 0
     @State private var creatorHandle: TRTorrentCreatorHandle? = nil
+    @State private var creationTask: Task<Void, Never>?
     @State private var createdTorrentURL: URL? = nil
     @State private var errorMessage: String? = nil
 
@@ -340,7 +341,7 @@ struct CreateTorrentSheet: View {
                                     .foregroundStyle(.secondary)
                                 Spacer()
                                 Button("Cancel", role: .destructive) {
-                                    creatorHandle?.cancel()
+                                    cancelCreation()
                                 }
                                 .font(.caption.weight(.semibold))
                             }
@@ -368,7 +369,7 @@ struct CreateTorrentSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Close") {
-                        creatorHandle?.cancel()
+                        cancelCreation()
                         dismiss()
                     }
                 }
@@ -393,14 +394,20 @@ struct CreateTorrentSheet: View {
         }
     }
 
+    private func cancelCreation() {
+        creationTask?.cancel()
+        creatorHandle?.cancel()
+    }
+
     private func startCreation() {
         guard let sourceURL else { return }
         errorMessage = nil
         createdTorrentURL = nil
         isCreating = true
         creationProgress = 0
+        creatorHandle = nil
 
-        Task {
+        creationTask = Task {
             let accessed = sourceURL.startAccessingSecurityScopedResource()
             defer {
                 if accessed { sourceURL.stopAccessingSecurityScopedResource() }
@@ -413,6 +420,8 @@ struct CreateTorrentSheet: View {
                 let downloads = URL(fileURLWithPath: store.downloadDirectory(forGroupID: nil), isDirectory: true)
                 do {
                     workingURL = try await SeedSource.prepare(sourceURL, in: downloads)
+                } catch is CancellationError {
+                    return
                 } catch {
                     errorMessage = error.localizedDescription
                     return
@@ -426,12 +435,12 @@ struct CreateTorrentSheet: View {
 
             let failure = await createTorrent(from: workingURL, to: outputURL)
             var isSeeding = false
-            if failure == nil {
+            if failure == nil, !Task.isCancelled {
                 createdTorrentURL = outputURL
                 if addAfterCreating {
                     isSeeding = seed(outputURL, dataAt: workingURL)
                 }
-            } else {
+            } else if !Task.isCancelled {
                 errorMessage = failure
             }
             if madeCopy, !isSeeding {
@@ -499,6 +508,12 @@ enum SeedSource {
         }
     }
 
+    struct ContainsDownloads: LocalizedError {
+        var errorDescription: String? {
+            "This folder contains the app's Downloads folder. Choose a file or folder inside it instead."
+        }
+    }
+
     /// Returns `source` itself when it is already inside `downloads`, otherwise a new copy there.
     /// Never replaces an existing item.
     @concurrent
@@ -512,6 +527,8 @@ enum SeedSource {
         if sourcePath.hasPrefix(downloadsPath + "/") {
             return source
         }
+        // Copying a folder into itself would never finish.
+        guard !(downloadsPath + "/").hasPrefix(sourcePath + "/") else { throw ContainsDownloads() }
 
         let destination = downloads.appendingPathComponent(source.lastPathComponent)
         guard !fileManager.fileExists(atPath: destination.path) else {
@@ -522,6 +539,10 @@ enum SeedSource {
         } catch {
             try? fileManager.removeItem(at: destination)
             throw error
+        }
+        if Task.isCancelled {
+            try? fileManager.removeItem(at: destination)
+            throw CancellationError()
         }
         return destination
     }

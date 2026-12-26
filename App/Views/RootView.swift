@@ -187,7 +187,9 @@ private struct TransfersContainerView: View {
         } detail: {
             if let id = store.selectedTorrentID,
                let item = store.torrents.first(where: { $0.id == id }) {
+                // A new identity per transfer, so the options never show or save another transfer's values.
                 TorrentInspectorView(torrentID: item.id)
+                    .id(item.id)
             } else {
                 ContentUnavailableView {
                     Label("Select a Transfer", systemImage: "arrow.up.arrow.down.circle")
