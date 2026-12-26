@@ -346,6 +346,87 @@ final class TransmissionBridgeTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: copy.path))
     }
 
+    @MainActor
+    func testOpeningATorrentOnlyDeletesAcceptedInboxCopies() throws {
+        let documents = URL.documentsDirectory
+        let folder = documents.appending(path: "Downloads/\(UUID().uuidString)", directoryHint: .isDirectory)
+        let inboxes = [folder.appending(path: "Inbox"), documents.appending(path: "Inbox")]
+        let download = inboxes[0].appending(path: "a.torrent")
+        let unreadable = inboxes[1].appending(path: "\(UUID().uuidString).torrent")
+        for inbox in inboxes { try FileManager.default.createDirectory(at: inbox, withIntermediateDirectories: true) }
+        defer {
+            try? FileManager.default.removeItem(at: folder)
+            try? FileManager.default.removeItem(at: unreadable)
+        }
+        try Data("d4:infod6:lengthi5e4:name8:note.txt12:piece lengthi16384e6:pieces20:aaaaaaaaaaaaaaaaaaaaee".utf8)
+            .write(to: download)
+        try Data("not a torrent".utf8).write(to: unreadable)
+
+        let store = TransmissionStore(demoMode: true)
+        store.showAddOptionsSheet = true
+        store.handleIncomingURL(download)
+        XCTAssertEqual(store.pendingAdd?.name, "note.txt")
+        store.handleIncomingURL(unreadable)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: download.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: unreadable.path))
+    }
+
+    @MainActor
+    func testFailedCopiesAreKeptAndTriedAgain() async throws {
+        let suite = "copies-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let source = tempRoot.appending(path: "song.flac")
+        let target = tempRoot.appending(path: "Picked", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
+
+        // The source does not exist yet, so the first copy fails.
+        var copies = FinishedCopies(defaults: defaults)
+        copies.setFolder(try CopyFolder(url: target), for: "a")
+        await copies.copy([(source, "song.flac")], of: "Song", hash: "a")?.value
+        XCTAssertEqual(copies.unseenFailure?.id, "a")
+        XCTAssertFalse(copies.isWaiting("a"), "A failed copy must not be tried again every second")
+
+        // After a restart it is still reported and tried again.
+        copies = FinishedCopies(defaults: defaults)
+        XCTAssertEqual(copies.unseenFailure?.id, "a")
+        try Data("song".utf8).write(to: source)
+        await copies.copy([(source, "song.flac")], of: "Song", hash: "a")?.value
+        XCTAssertNil(copies.unseenFailure)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: target.path), ["song.flac"])
+
+        copies = FinishedCopies(defaults: defaults)
+        XCTAssertFalse(copies.isWaiting("a"), "A finished copy must not be made twice")
+    }
+
+    @MainActor
+    func testCopyWithMissingFilesIsReportedAndKept() throws {
+        let suite = "copies-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let copies = FinishedCopies(defaults: defaults)
+        copies.setFolder(try CopyFolder(url: tempRoot), for: "a")
+
+        XCTAssertNil(copies.copy(nil, of: "Song", hash: "a"))
+        let failure = try XCTUnwrap(copies.unseenFailure)
+        copies.markSeen(failure)
+        XCTAssertNil(copies.unseenFailure)
+        copies.retryFailedCopies()
+        XCTAssertTrue(copies.isWaiting("a"))
+    }
+
+    @MainActor
+    func testChoosingNoFolderClearsAnEarlierChoice() throws {
+        let suite = "copies-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let copies = FinishedCopies(defaults: defaults)
+        copies.setFolder(try CopyFolder(url: tempRoot), for: "a")
+        copies.setFolder(nil, for: "a")
+        XCTAssertFalse(copies.isWaiting("a"))
+        XCTAssertFalse(FinishedCopies(defaults: defaults).isWaiting("a"))
+    }
+
     func testCopiesOfFinishedFilesNeverReplaceAnything() async throws {
         let source = tempRoot.appending(path: "Album/Disc 1/01.flac")
         try FileManager.default.createDirectory(at: source.deletingLastPathComponent(), withIntermediateDirectories: true)

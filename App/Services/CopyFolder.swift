@@ -12,6 +12,14 @@ struct CopyFolder: Codable, Hashable, Sendable {
         bookmark = try url.bookmarkData()
     }
 
+    /// A bookmark goes stale when the folder is renamed or moved, and can stop working later.
+    @concurrent
+    func renewedIfStale() async -> CopyFolder? {
+        var isStale = false
+        guard let url = try? URL(resolvingBookmarkData: bookmark, bookmarkDataIsStale: &isStale), isStale else { return nil }
+        return try? CopyFolder(url: url)
+    }
+
     /// Places copies of finished files here, never replacing anything. The engine keeps downloading to and seeding
     /// from the app's own folder, because an app in the background cannot rely on a folder that iCloud Drive or
     /// another app manages. A copy on the same volume takes no extra space.

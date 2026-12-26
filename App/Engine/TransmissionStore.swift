@@ -14,8 +14,10 @@ enum PortCheckStatus: Equatable, Sendable {
     case error(String)
 }
 
-enum AddRequest {
+enum AddRequest: Identifiable {
     case magnet, file, url, create
+
+    var id: Self { self }
 }
 
 @MainActor
@@ -138,11 +140,8 @@ final class TransmissionStore {
     var defaultCopyFolder: CopyFolder? {
         didSet { UserDefaults.standard.set(try? JSONEncoder().encode(defaultCopyFolder), forKey: Keys.defaultCopyFolder) }
     }
-    /// Maps torrent hashString -> the folder that gets a copy when the transfer finishes.
-    private var pendingCopies: [String: CopyFolder] = [:] {
-        didSet { UserDefaults.standard.set(try? JSONEncoder().encode(pendingCopies), forKey: Keys.pendingCopies) }
-    }
-    @ObservationIgnored private var copiesInProgress: Set<String> = []
+    let finishedCopies = FinishedCopies()
+    @ObservationIgnored private var wasInBackground = false
     var filesToExport: FilesToExport?
 
     // MARK: - Coordinators
@@ -177,7 +176,6 @@ final class TransmissionStore {
         static let groups = "tr.ios.groups"
         static let groupAssignments = "tr.ios.groupAssignments"
         static let defaultCopyFolder = "tr.ios.defaultCopyFolder"
-        static let pendingCopies = "tr.ios.pendingCopies"
     }
 
     // MARK: - Computed Properties
@@ -370,9 +368,10 @@ final class TransmissionStore {
         if let data = ud.data(forKey: Keys.defaultCopyFolder) {
             defaultCopyFolder = try? JSONDecoder().decode(CopyFolder.self, from: data)
         }
-        if let data = ud.data(forKey: Keys.pendingCopies),
-           let decoded = try? JSONDecoder().decode([String: CopyFolder].self, from: data) {
-            pendingCopies = decoded
+        Task {
+            guard let folder = defaultCopyFolder, let renewed = await folder.renewedIfStale(),
+                  defaultCopyFolder == folder else { return }
+            defaultCopyFolder = renewed
         }
     }
 
@@ -687,6 +686,7 @@ final class TransmissionStore {
     func handleScenePhase(_ phase: ScenePhase) {
         switch phase {
         case .background:
+            wasInBackground = true
             saveSessionState()
             publishSnapshot(force: true)
             backgroundCoordinator.handleSceneDidEnterBackground(
@@ -695,6 +695,10 @@ final class TransmissionStore {
             )
         case .active:
             backgroundCoordinator.handleSceneDidBecomeActive()
+            if wasInBackground {
+                wasInBackground = false
+                finishedCopies.retryFailedCopies()
+            }
             refreshSnapshot()
             pauseTransfersWithMissingFiles()
         case .inactive:
@@ -720,10 +724,11 @@ final class TransmissionStore {
             do {
                 let data = try Data(contentsOf: url)
                 // iOS copies some opened files into Documents/Inbox and leaves it to the app to delete them.
-                let isInboxCopy = url.deletingLastPathComponent().lastPathComponent == "Inbox"
-                    && url.standardizedFileURL.path.hasPrefix(URL.documentsDirectory.standardizedFileURL.path + "/")
-                if isInboxCopy { try? FileManager.default.removeItem(at: url) }
-                prepareAddTorrentData(data, sourceURL: isInboxCopy ? nil : url)
+                let inbox = URL.documentsDirectory.appending(path: "Inbox", directoryHint: .isDirectory)
+                let isInboxCopy = url.deletingLastPathComponent().resolvingSymlinksInPath().path
+                    == inbox.resolvingSymlinksInPath().path
+                let isTorrent = prepareAddTorrentData(data, sourceURL: isInboxCopy ? nil : url)
+                if isInboxCopy && isTorrent { try? FileManager.default.removeItem(at: url) }
             } catch {
                 activeAlertMessage = "Could not open torrent file: \(error.localizedDescription)"
             }
@@ -735,13 +740,15 @@ final class TransmissionStore {
         }
     }
 
-    func prepareAddTorrentData(_ data: Data, sourceURL: URL? = nil) {
+    /// - Returns: Whether the data is a torrent.
+    @discardableResult
+    func prepareAddTorrentData(_ data: Data, sourceURL: URL? = nil) -> Bool {
         let preview: TRMetainfoPreview
         do {
             preview = try TRSessionBridge.inspectTorrentData(data)
         } catch {
             activeAlertMessage = error.localizedDescription
-            return
+            return false
         }
 
         let pending = PendingTorrentAdd(
@@ -776,6 +783,7 @@ final class TransmissionStore {
                 trashSourceFile: trashSourceTorrentAfterAdd
             )
         }
+        return true
     }
 
     func prepareAddMagnet(_ rawMagnet: String) {
@@ -982,8 +990,8 @@ final class TransmissionStore {
         if let groupID, !pending.hashString.isEmpty {
             torrentGroupAssignments[pending.hashString] = groupID
         }
-        if let copyFolder, !pending.hashString.isEmpty {
-            pendingCopies[pending.hashString] = copyFolder
+        if !pending.hashString.isEmpty {
+            finishedCopies.setFolder(copyFolder, for: pending.hashString)
         }
         if removeWhenFinishedSeedingDefault, !pending.hashString.isEmpty {
             removeWhenFinishedSeedingHashes.insert(pending.hashString)
@@ -1022,6 +1030,9 @@ final class TransmissionStore {
         // A duplicate means this exact data is already being seeded.
         if addedID < 0, duplicateName == nil {
             throw nsError ?? CocoaError(.fileReadUnknown)
+        }
+        if addedID >= 0, let hash = try? TRSessionBridge.inspectTorrentData(data).hashString {
+            finishedCopies.setFolder(nil, for: hash)
         }
         refreshSnapshot()
     }
@@ -1107,7 +1118,7 @@ final class TransmissionStore {
         if let item = torrents.first(where: { $0.id == id }) {
             torrentGroupAssignments.removeValue(forKey: item.hashString)
             removeWhenFinishedSeedingHashes.remove(item.hashString)
-            pendingCopies.removeValue(forKey: item.hashString)
+            finishedCopies.setFolder(nil, for: item.hashString)
         }
         if selectedTorrentID == id {
             selectedTorrentID = nil
@@ -1180,16 +1191,18 @@ final class TransmissionStore {
 
     // MARK: - Files App
 
-    private func wantedFiles(of item: TorrentItem) -> [(url: URL, path: String)] {
-        files(for: item.id).filter(\.wanted).compactMap { file in
-            fileURL(for: item.id, fileIndex: file.id).map { ($0, file.name) }
+    /// The wanted files, or `nil` when any of them is missing.
+    private func wantedFiles(of item: TorrentItem) -> [(url: URL, path: String)]? {
+        let wanted = files(for: item.id).filter(\.wanted)
+        let found = wanted.compactMap { file in
+            fileURL(for: item.id, fileIndex: file.id).map { (url: $0, path: file.name) }
         }
+        return found.isEmpty || found.count < wanted.count ? nil : found
     }
 
     func saveToFiles(_ item: TorrentItem) {
         let all = files(for: item.id)
-        let wanted = wantedFiles(of: item)
-        guard !wanted.isEmpty, wanted.count == all.filter(\.wanted).count else {
+        guard let wanted = wantedFiles(of: item) else {
             activeAlertMessage = Self.missingFilesMessage(for: item)
             return
         }
@@ -1209,25 +1222,9 @@ final class TransmissionStore {
 
     /// Runs on every refresh, so a copy that waited for a suspended or closed app is still made.
     private func copyFinishedDownloads() {
-        guard !pendingCopies.isEmpty else { return }
         for item in torrents where item.isComplete && item.currentDir == item.downloadDir
-            && item.status != .checking && item.status != .checkWait && !copiesInProgress.contains(item.hashString) {
-            guard let folder = pendingCopies[item.hashString] else { continue }
-            let hash = item.hashString
-            let files = wantedFiles(of: item)
-            copiesInProgress.insert(hash)
-            let backgroundTime = UIApplication.shared.beginBackgroundTask(withName: "SaveCopy")
-            Task {
-                do {
-                    _ = try await folder.copy(files, id: hash)
-                } catch {
-                    activeAlertMessage = "\"\(item.name)\" finished, but a copy could not be saved to \"\(folder.name)\". "
-                        + "Use Save a Copy to choose another folder. \(error.localizedDescription)"
-                }
-                pendingCopies.removeValue(forKey: hash)
-                copiesInProgress.remove(hash)
-                UIApplication.shared.endBackgroundTask(backgroundTime)
-            }
+            && item.status != .checking && item.status != .checkWait && finishedCopies.isWaiting(item.hashString) {
+            finishedCopies.copy(wantedFiles(of: item), of: item.name, hash: item.hashString)
         }
     }
 
@@ -1236,7 +1233,7 @@ final class TransmissionStore {
         // The sample transfers have no files.
         guard !isDemoMode else { return }
         for item in torrents where item.isComplete && (item.status == .seeding || item.status == .seedWait) {
-            guard wantedFiles(of: item).count < files(for: item.id).filter(\.wanted).count else { continue }
+            guard wantedFiles(of: item) == nil else { continue }
             stopTorrent(item.id)
             activeAlertMessage = Self.missingFilesMessage(for: item)
         }

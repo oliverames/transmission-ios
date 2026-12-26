@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 enum AppTab: String, Hashable, CaseIterable, Identifiable {
     case transfers
@@ -114,11 +115,28 @@ struct RootView: View {
         } message: { message in
             Text(message)
         }
+        .alert("Copy Not Saved", item: unseenCopyFailure) { failure in
+            Button("Try Again Later", role: .cancel) {}
+            Button("Don't Save a Copy", role: .destructive) {
+                store.finishedCopies.setFolder(nil, for: failure.id)
+            }
+        } message: { failure in
+            Text("\(failure.message)\n\nTransmission tries again the next time you open it.")
+        }
         #if DEBUG
         .task {
             applyDebugReviewLaunchArgument()
         }
         #endif
+    }
+
+    /// Waits for any other alert to close.
+    private var unseenCopyFailure: Binding<FinishedCopies.Failure?> {
+        let failure = store.activeAlertMessage == nil ? store.finishedCopies.unseenFailure : nil
+        return Binding(
+            get: { failure },
+            set: { if $0 == nil, let failure { store.finishedCopies.markSeen(failure) } }
+        )
     }
 
     /// Side by side, the speed bar sits under the list instead. An open transfer shows its own speeds.
@@ -204,6 +222,8 @@ private struct TransfersContainerView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
     @State private var foldCount = 0
+    @State private var addSheet: AddRequest?
+    @State private var isImportingFiles = false
 
     /// iOS resizes the window for its app switcher pictures and hides the list to fit. Only changes made
     /// while the app is in use count, so the list is still there on return.
@@ -222,7 +242,36 @@ private struct TransfersContainerView: View {
         )
     }
 
+    // The add screens belong here, because the first transfer replaces the view that asked for them.
     var body: some View {
+        content
+            .sheet(item: $addSheet) { request in
+                switch request {
+                case .magnet: AddMagnetSheet()
+                case .url: AddURLSheet()
+                case .create: CreateTorrentSheet()
+                case .file: EmptyView()
+                }
+            }
+            .fileImporter(
+                isPresented: $isImportingFiles,
+                allowedContentTypes: [.torrent, .data],
+                allowsMultipleSelection: true
+            ) { result in
+                switch result {
+                case .success(let urls): urls.forEach(store.handleIncomingURL)
+                case .failure(let error): store.activeAlertMessage = error.localizedDescription
+                }
+            }
+            .onChange(of: store.requestedAdd, initial: true) { _, request in
+                guard let request else { return }
+                store.requestedAdd = nil
+                if request == .file { isImportingFiles = true } else { addSheet = request }
+            }
+    }
+
+    @ViewBuilder
+    private var content: some View {
         // With nothing to list, one screen explains how to start instead of two empty columns.
         if store.torrents.isEmpty {
             NavigationStack {

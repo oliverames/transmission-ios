@@ -76,7 +76,7 @@ private struct TransfersWidgetView: View {
                     .font(.headline)
                     .widgetAccentable()
                 if let lead {
-                    Text(lead.name).lineLimit(1).truncationMode(.middle)
+                    Text(lead.name).lineLimit(1).truncationMode(.middle).privacySensitive()
                     ProgressView(value: lead.progress).accessibilityLabel("Progress")
                 }
             }
@@ -145,6 +145,7 @@ private struct TransferLine: View {
         VStack(alignment: .leading, spacing: 3) {
             HStack {
                 Text(transfer.name)
+                    .privacySensitive()
                     .lineLimit(showsPercent ? 1 : 2)
                     .truncationMode(.middle)
                 if showsPercent {

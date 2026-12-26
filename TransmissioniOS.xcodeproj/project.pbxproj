@@ -54,6 +54,7 @@
 		CFD3D41FB9E0BC0CAB880C49 /* ActivityKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = C0D2CC2F9D573FBA80CE53B1 /* ActivityKit.framework */; };
 		D06CFA89C78E2020B212FF9B /* TransmissionLiveActivityView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C62DAEB49B98E187B1044926 /* TransmissionLiveActivityView.swift */; };
 		D3072017EB38178AAC55230E /* CopyFolder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F9E9ADB0FE2EFDA81D5AA1A /* CopyFolder.swift */; };
+		D87FB4475C327134204FEB27 /* FinishedCopies.swift in Sources */ = {isa = PBXBuildFile; fileRef = 711F0ADA59481C70671D66CE /* FinishedCopies.swift */; };
 		DB4FB531F2401067456B5CBB /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = F6760FAF890B0F55818A3DEB /* Foundation.framework */; };
 		E1911988CCEC859B6F3F0220 /* LiveActivityCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = FFDDD341E880186BB20A7308 /* LiveActivityCoordinator.swift */; };
 		EB18632C62E1F6BE2E28B89D /* TransmissionBridgeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 78CE4E8EA1C857344882FA6D /* TransmissionBridgeTests.swift */; };
@@ -127,6 +128,7 @@
 		5B376F64522532C144AA70E7 /* public_html */ = {isa = PBXFileReference; lastKnownFileType = folder; name = public_html; path = Vendor/transmission/web/public_html; sourceTree = SOURCE_ROOT; };
 		5D45A4231BC76897AEEA2DF0 /* LibTransmission.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = LibTransmission.xcframework; path = Vendor/LibTransmission.xcframework; sourceTree = "<group>"; };
 		6F9E9ADB0FE2EFDA81D5AA1A /* CopyFolder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CopyFolder.swift; sourceTree = "<group>"; };
+		711F0ADA59481C70671D66CE /* FinishedCopies.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FinishedCopies.swift; sourceTree = "<group>"; };
 		71E2910BE176D60EE681047B /* libc++.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = "libc++.tbd"; path = "usr/lib/libc++.tbd"; sourceTree = SDKROOT; };
 		74F1637B5DB14751CFF3641D /* libiconv.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = libiconv.tbd; path = usr/lib/libiconv.tbd; sourceTree = SDKROOT; };
 		78CE4E8EA1C857344882FA6D /* TransmissionBridgeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransmissionBridgeTests.swift; sourceTree = "<group>"; };
@@ -291,6 +293,7 @@
 			children = (
 				2C1181DDF46DA2CC5A46FBAF /* BackgroundTransferCoordinator.swift */,
 				6F9E9ADB0FE2EFDA81D5AA1A /* CopyFolder.swift */,
+				711F0ADA59481C70671D66CE /* FinishedCopies.swift */,
 				FFDDD341E880186BB20A7308 /* LiveActivityCoordinator.swift */,
 			);
 			path = Services;
@@ -532,6 +535,7 @@
 				A0ADAB35B880F9B81D531094 /* BackgroundTransferCoordinator.swift in Sources */,
 				D3072017EB38178AAC55230E /* CopyFolder.swift in Sources */,
 				A880A465D8951F349B68ADB9 /* FilesAccess.swift in Sources */,
+				D87FB4475C327134204FEB27 /* FinishedCopies.swift in Sources */,
 				E1911988CCEC859B6F3F0220 /* LiveActivityCoordinator.swift in Sources */,
 				067DE43DFB2DED2A906505DB /* MenuChoice.swift in Sources */,
 				85AD79B53C1872471C9C1AAC /* MessageLogView.swift in Sources */,

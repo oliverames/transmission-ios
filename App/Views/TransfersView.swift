@@ -7,10 +7,6 @@ struct TransfersView: View {
 
     @Environment(TransmissionStore.self) private var store
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @State private var isShowingFileImporter = false
-    @State private var isShowingMagnetSheet = false
-    @State private var isShowingURLSheet = false
-    @State private var isShowingCreatorSheet = false
     @State private var isSelecting = false
     @State private var selectedIDs: Set<Int> = []
     @State private var torrentPendingRemoval: TorrentItem? = nil
@@ -108,19 +104,19 @@ struct TransfersView: View {
             ToolbarItem(placement: .topBarPinnedTrailing) {
                 Menu {
                     Button {
-                        isShowingMagnetSheet = true
+                        store.requestedAdd = .magnet
                     } label: {
                         Label("Open Magnet Link…", systemImage: "link")
                     }
 
                     Button {
-                        isShowingFileImporter = true
+                        store.requestedAdd = .file
                     } label: {
                         Label("Open .torrent File…", systemImage: "doc.badge.plus")
                     }
 
                     Button {
-                        isShowingURLSheet = true
+                        store.requestedAdd = .url
                     } label: {
                         Label("Open Torrent URL…", systemImage: "globe")
                     }
@@ -134,7 +130,7 @@ struct TransfersView: View {
                     Divider()
 
                     Button {
-                        isShowingCreatorSheet = true
+                        store.requestedAdd = .create
                     } label: {
                         Label("Create .torrent File…", systemImage: "plus.square.on.square")
                     }
@@ -202,29 +198,6 @@ struct TransfersView: View {
                 }
             }
         }
-        .fileImporter(
-            isPresented: $isShowingFileImporter,
-            allowedContentTypes: [.torrent, .data],
-            allowsMultipleSelection: true
-        ) { result in
-            switch result {
-            case .success(let urls):
-                for url in urls {
-                    store.handleIncomingURL(url)
-                }
-            case .failure(let error):
-                store.activeAlertMessage = error.localizedDescription
-            }
-        }
-        .sheet(isPresented: $isShowingMagnetSheet) {
-            AddMagnetSheet()
-        }
-        .sheet(isPresented: $isShowingURLSheet) {
-            AddURLSheet()
-        }
-        .sheet(isPresented: $isShowingCreatorSheet) {
-            CreateTorrentSheet()
-        }
         .confirmationDialog("Remove Transfer?", item: $torrentPendingRemoval, titleVisibility: .visible) { item in
             Button("Remove from List", role: .destructive) {
                 store.removeTorrent(item.id, deleteLocalData: false)
@@ -272,16 +245,6 @@ struct TransfersView: View {
             Button("Cancel", role: .cancel) {}
         } message: { item in
             Text("Move local data for \"\(item.name)\" to a subfolder inside Transmission's Downloads folder.")
-        }
-        .onChange(of: store.requestedAdd, initial: true) { _, request in
-            guard let request else { return }
-            store.requestedAdd = nil
-            switch request {
-            case .magnet: isShowingMagnetSheet = true
-            case .file: isShowingFileImporter = true
-            case .url: isShowingURLSheet = true
-            case .create: isShowingCreatorSheet = true
-            }
         }
         .onDrop(of: [.torrent, .fileURL, .url, .plainText], isTargeted: nil) { providers in
             handleDroppedProviders(providers)
@@ -732,7 +695,7 @@ struct TransfersView: View {
             .padding(.top, 4)
 
             Button("Create a Torrent") {
-                isShowingCreatorSheet = true
+                store.requestedAdd = .create
             }
             .frame(minHeight: 44)
         }
@@ -743,7 +706,7 @@ struct TransfersView: View {
     @ViewBuilder
     private var emptyStateButtons: some View {
         Button {
-            isShowingMagnetSheet = true
+            store.requestedAdd = .magnet
         } label: {
             Label("Add Magnet Link", systemImage: "link")
                 .fontWeight(.semibold)
@@ -752,7 +715,7 @@ struct TransfersView: View {
         .tint(TransmissionTheme.accentRed)
 
         Button {
-            isShowingFileImporter = true
+            store.requestedAdd = .file
         } label: {
             Label("Open File", systemImage: "folder")
         }
