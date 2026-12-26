@@ -68,17 +68,54 @@ struct TransmissionLiveActivityWidget: Widget {
                 Image(systemName: context.state.isTurtleMode ? "tortoise.fill" : "arrow.down.circle.fill")
                     .foregroundStyle(context.state.isTurtleMode ? TransmissionTheme.turtleTeal : TransmissionTheme.accentRedBright)
             } compactTrailing: {
-                Text(widgetCompactSpeed(context.state.downloadSpeedBytesPerSec))
-                    .font(.caption2.monospacedDigit().weight(.semibold))
-                    .foregroundStyle(context.state.downloadingCount > 0 ? TransmissionTheme.downloadingBlue : TransmissionTheme.seedingGreen)
+                CompactTrailingView(state: context.state)
             } minimal: {
-                Gauge(value: context.state.overallProgress) {
-                    Image(systemName: "arrow.down")
-                }
-                .gaugeStyle(.accessoryCircularCapacity)
-                .tint(context.state.downloadingCount > 0 ? TransmissionTheme.downloadingBlue : TransmissionTheme.seedingGreen)
+                ProgressRing(state: context.state)
             }
         }
+    }
+}
+
+/// Shows the speed where it fits on one line and a progress ring in iPhone Duo's narrow island.
+private struct CompactTrailingView: View {
+    let state: TransmissionActivityAttributes.ContentState
+    @Environment(\.isDynamicIslandLimitedInWidth) private var isLimitedInWidth
+
+    var body: some View {
+        if isLimitedInWidth {
+            ProgressRing(state: state)
+        } else {
+            ViewThatFits(in: .horizontal) {
+                Text(widgetCompactSpeed(state.downloadSpeedBytesPerSec))
+                    .font(.caption2.monospacedDigit().weight(.semibold))
+                    .foregroundStyle(state.downloadingCount > 0 ? TransmissionTheme.downloadingBlue : TransmissionTheme.seedingGreen)
+                    .lineLimit(1)
+                ProgressRing(state: state)
+            }
+        }
+    }
+}
+
+private struct ProgressRing: View {
+    let state: TransmissionActivityAttributes.ContentState
+
+    var body: some View {
+        let color = state.downloadingCount > 0 ? TransmissionTheme.downloadingBlue : TransmissionTheme.seedingGreen
+        ZStack {
+            Circle().stroke(color.opacity(0.3), lineWidth: 3)
+            Circle()
+                .trim(from: 0, to: max(0, min(1, state.overallProgress)))
+                .stroke(color, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+            Image(systemName: state.downloadingCount > 0 ? "arrow.down" : "arrow.up")
+                .font(.system(size: 9, weight: .bold))
+                .foregroundStyle(color)
+        }
+        .frame(width: 20, height: 20)
+        .padding(2)
+        .accessibilityElement()
+        .accessibilityLabel("Progress")
+        .accessibilityValue(TRFormat.percent(state.overallProgress))
     }
 }
 

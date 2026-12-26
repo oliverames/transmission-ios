@@ -165,65 +165,50 @@ private enum DebugReviewSheet: String, Identifiable {
 }
 #endif
 
-/// Adapts seamlessly between single-column NavigationStack (folded iPhone / compact)
-/// and side-by-side NavigationSplitView (unfolded iPhone Duo / iPad / regular width).
+/// One split view for every width. The system collapses it to a single column on a folded iPhone Duo or
+/// other compact width, so folding and unfolding keeps the open transfer and its Back button.
 private struct TransfersContainerView: View {
     @Environment(TransmissionStore.self) private var store
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
 
-    private var compactPath: Binding<[Int]> {
+    /// Follows the selection: going back in a single column clears it.
+    private var compactColumn: Binding<NavigationSplitViewColumn> {
         Binding(
-            get: { store.selectedTorrentID.map { [$0] } ?? [] },
-            set: { store.selectedTorrentID = $0.last }
+            get: { store.selectedTorrentID == nil ? .sidebar : .detail },
+            set: { if $0 == .sidebar { store.selectedTorrentID = nil } }
         )
     }
 
     var body: some View {
-        content
-            .onChange(of: horizontalSizeClass, initial: true) { _, sizeClass in
-                store.selectsAddedTorrents = sizeClass == .regular
-            }
-            #if DEBUG
-            .task {
-                if let arg = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix("--review-screen=inspector-") }),
-                   store.selectedTorrentID == nil {
-                    store.inspectorTab = InspectorTab.allCases.first { arg.hasSuffix($0.rawValue.lowercased()) } ?? .activity
-                    store.selectedTorrentID = store.inspectorTab == .files ? 2 : 1
+        NavigationSplitView(columnVisibility: $columnVisibility, preferredCompactColumn: compactColumn) {
+            TransfersView(highlightsSelection: horizontalSizeClass == .regular)
+                .navigationSplitViewColumnWidth(min: 340, ideal: 410, max: 520)
+        } detail: {
+            if let id = store.selectedTorrentID,
+               let item = store.torrents.first(where: { $0.id == id }) {
+                TorrentInspectorView(torrentID: item.id)
+            } else {
+                ContentUnavailableView {
+                    Label("Select a Transfer", systemImage: "arrow.up.arrow.down.circle")
+                } description: {
+                    Text("Choose a torrent from the list to inspect its pieces, files, peers, trackers, and options.")
                 }
-            }
-            #endif
-    }
-
-    @ViewBuilder
-    private var content: some View {
-        if horizontalSizeClass == .regular {
-            NavigationSplitView(columnVisibility: $columnVisibility) {
-                TransfersView(usesSplitSelection: true)
-                    .navigationSplitViewColumnWidth(min: 340, ideal: 410, max: 520)
-            } detail: {
-                if let id = store.selectedTorrentID,
-                   let item = store.torrents.first(where: { $0.id == id }) {
-                    NavigationStack {
-                        TorrentInspectorView(torrentID: item.id)
-                    }
-                } else {
-                    ContentUnavailableView {
-                        Label("Select a Transfer", systemImage: "arrow.up.arrow.down.circle")
-                    } description: {
-                        Text("Choose a torrent from the list to inspect its pieces, files, peers, trackers, and options.")
-                    }
-                }
-            }
-            .navigationSplitViewStyle(.balanced)
-        } else {
-            NavigationStack(path: compactPath) {
-                TransfersView(usesSplitSelection: false)
-                    .navigationDestination(for: Int.self) { torrentID in
-                        TorrentInspectorView(torrentID: torrentID)
-                    }
             }
         }
+        .navigationSplitViewStyle(.balanced)
+        .onChange(of: horizontalSizeClass, initial: true) { _, sizeClass in
+            store.selectsAddedTorrents = sizeClass == .regular
+        }
+        #if DEBUG
+        .task {
+            if let arg = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix("--review-screen=inspector-") }),
+               store.selectedTorrentID == nil {
+                store.inspectorTab = InspectorTab.allCases.first { arg.hasSuffix($0.rawValue.lowercased()) } ?? .activity
+                store.selectedTorrentID = store.inspectorTab == .files ? 2 : 1
+            }
+        }
+        #endif
     }
 }
 

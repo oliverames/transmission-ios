@@ -35,6 +35,10 @@ final class TransmissionUITests: XCTestCase {
             }
         }
 
+        // Back returns to the list and clears the open transfer
+        app.navigationBars["Inspector"].buttons["Transmission"].tap()
+        XCTAssertTrue(app.navigationBars["Transmission"].waitForExistence(timeout: 3))
+
         // Verify Quick Limits popover from global speed accessory bar
         let quickLimits = app.buttons["Global Speed and Seeding Limits"]
         if quickLimits.waitForExistence(timeout: 3) {

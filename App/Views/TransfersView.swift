@@ -2,7 +2,8 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct TransfersView: View {
-    let usesSplitSelection: Bool
+    /// Only a side-by-side layout marks the open transfer in the list.
+    let highlightsSelection: Bool
 
     @Environment(TransmissionStore.self) private var store
     @Namespace private var filterGlassNamespace
@@ -452,7 +453,7 @@ struct TransfersView: View {
 
     @ViewBuilder
     private func rowContainer(for item: TorrentItem) -> some View {
-        let isSelectedInSplit = usesSplitSelection && store.selectedTorrentID == item.id
+        let isHighlighted = highlightsSelection && store.selectedTorrentID == item.id
         let isMultiSelected = selectedIDs.contains(item.id)
 
         if isSelecting {
@@ -471,18 +472,17 @@ struct TransfersView: View {
                 }
             }
             .buttonStyle(.plain)
-        } else if usesSplitSelection {
+            .accessibilityRemoveTraits(isMultiSelected ? [] : .isSelected)
+            .accessibilityAddTraits(isMultiSelected ? .isSelected : [])
+        } else {
             Button {
                 store.selectedTorrentID = item.id
             } label: {
-                TransferRowView(item: item, isSelected: isSelectedInSplit)
+                TransferRowView(item: item, isSelected: isHighlighted)
             }
             .buttonStyle(.plain)
-        } else {
-            NavigationLink(value: item.id) {
-                TransferRowView(item: item, isSelected: false)
-            }
-            .buttonStyle(.plain)
+            .accessibilityRemoveTraits(isHighlighted ? [] : .isSelected)
+            .accessibilityAddTraits(isHighlighted ? .isSelected : [])
         }
     }
 
