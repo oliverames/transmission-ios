@@ -1,0 +1,17 @@
+# Build artifacts
+.build-libtransmission/
+.DerivedData/
+.DerivedDataDevice/
+.TestResults*/
+*.xcresult
+
+# Prebuilt XCFramework (generated locally by scripts/build-libtransmission-ios.sh)
+Vendor/LibTransmission.xcframework/
+
+# Xcode user state
+xcuserdata/
+*.xcuserstate
+*.moved-aside
+
+# macOS
+.DS_Store

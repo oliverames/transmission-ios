@@ -1,0 +1,202 @@
+<p align="center">
+  <img src="docs/icon.png" width="80" height="80" alt="Transmission for iOS">
+</p>
+
+<h1 align="center">Transmission for iOS</h1>
+
+<p align="center">
+  <strong>Native iOS 27 BitTorrent client built in Swift 6 and SwiftUI on top of upstream libtransmission</strong>
+</p>
+
+<p align="center">
+  <code>iOS 27</code> &bull;
+  <code>Swift 6 + SwiftUI</code> &bull;
+  <code>Upstream libtransmission</code> &bull;
+  <code>Liquid Glass</code> &bull;
+  <code>iPhone Duo Ready</code>
+</p>
+
+<p align="center">
+  <a href="https://github.com/oliverames/transmission">
+    <img src="https://img.shields.io/badge/engine-libtransmission_4.2-f5a542?style=flat-square" alt="libtransmission 4.2">
+  </a>
+  <a href="LICENSE">
+    <img src="https://img.shields.io/badge/license-GPLv2_%2F_MIT-f5a542?style=flat-square" alt="License">
+  </a>
+  <a href="https://www.buymeacoffee.com/oliverames">
+    <img src="https://img.shields.io/badge/Buy_Me_a_Coffee-support-f5a542?style=flat-square&logo=buy-me-a-coffee&logoColor=white" alt="Buy Me a Coffee">
+  </a>
+</p>
+
+---
+
+Transmission for iOS brings the real `libtransmission` engine to iPhone, iPhone Duo, and iPad in a native SwiftUI interface designed for iOS 27. It opens `magnet:` links and `.torrent` files directly on device, keeps transfers moving with iOS 27 background processing and Live Activities, and matches Transmission for Mac's full feature set down to the 18x18 Pieces Map and built-in RPC web interface.
+
+## Why This Exists
+
+Most BitTorrent apps on iOS are either remote controls for a desktop daemon or wrappers around old, forked C code that drifts away from upstream fixes. Transmission already has one of the cleanest, best-maintained C++ BitTorrent engines in existence, and its Mac app set the bar for what a quiet, native Apple client should feel like.
+
+This project wraps upstream `libtransmission` with a thin Objective-C++ bridge and a native iOS 27 SwiftUI shell. All the heavy lifting stays in Transmission's own C++ core (DHT, PEX, LPD, uTP, encryption, blocklists, piece verification, torrent creation, and RPC), while Apple's platform frameworks handle the iOS layer: `NSURLSession` for tracker and web requests, CommonCrypto for SHA-1/SHA-256 and RC4, `BGContinuedProcessingTask` for background transfers, ActivityKit for Dynamic Island and Lock Screen Live Activities, and Liquid Glass chrome that adapts cleanly from a folded iPhone Duo cover screen to an unfolded split view.
+
+## Screenshots
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/screenshots/transfers-light.png" width="240" alt="Transfers Light"><br><sub>Transfers (Light)</sub></td>
+    <td align="center"><img src="docs/screenshots/transfers-dark.png" width="240" alt="Transfers Dark"><br><sub>Transfers (Dark)</sub></td>
+    <td align="center"><img src="docs/screenshots/inspector-activity.png" width="240" alt="Inspector Pieces Map"><br><sub>Inspector &amp; Pieces Map</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/inspector-files.png" width="240" alt="Files Tree"><br><sub>Hierarchical Files &amp; Quick Look</sub></td>
+    <td align="center"><img src="docs/screenshots/inspector-peers.png" width="240" alt="Connected Peers"><br><sub>Peer Sources &amp; Connected Peers</sub></td>
+    <td align="center"><img src="docs/screenshots/inspector-trackers.png" width="240" alt="Trackers"><br><sub>Multi-Tier Trackers</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/activity.png" width="240" alt="Activity & Throughput"><br><sub>Activity &amp; Live Throughput</sub></td>
+    <td align="center"><img src="docs/screenshots/quick-limits.png" width="240" alt="Quick Limits Sheet"><br><sub>Quick Limits &amp; Turtle Mode</sub></td>
+    <td align="center"><img src="docs/screenshots/settings.png" width="240" alt="Settings"><br><sub>Settings &amp; Preferences</sub></td>
+  </tr>
+</table>
+
+<details>
+<summary>More screens (Inspector General &amp; Options, Message Log, Add Options, Create Torrent, Transfer Groups)</summary>
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/screenshots/inspector-general.png" width="220" alt="Inspector General"><br><sub>Inspector General</sub></td>
+    <td align="center"><img src="docs/screenshots/inspector-options.png" width="220" alt="Inspector Options"><br><sub>Per-Torrent Options</sub></td>
+    <td align="center"><img src="docs/screenshots/message-log.png" width="220" alt="Message Log"><br><sub>Message Log</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/add-options.png" width="220" alt="Add Torrent Options"><br><sub>Add Torrent Options</sub></td>
+    <td align="center"><img src="docs/screenshots/create-torrent.png" width="220" alt="Create Torrent"><br><sub>Create .torrent</sub></td>
+    <td align="center"><img src="docs/screenshots/transfer-groups.png" width="220" alt="Transfer Groups"><br><sub>Transfer Groups</sub></td>
+  </tr>
+</table>
+
+</details>
+
+## Quick Start
+
+### Prerequisites
+
+- macOS with **Xcode 27** (iOS 27 SDK)
+- Homebrew tools: `cmake`, `ninja`, and `xcodegen`
+
+```bash
+brew install cmake ninja xcodegen
+```
+
+### Build and Install
+
+1. **Clone with submodules** so `Vendor/transmission` pulls upstream `libtransmission` and its third-party libraries:
+
+```bash
+git clone --recursive https://github.com/oliverames/transmission-ios.git
+cd transmission-ios
+```
+
+2. **Build `LibTransmission.xcframework`** for both `iphoneos` (arm64) and `iphonesimulator` (arm64):
+
+```bash
+./scripts/build-libtransmission-ios.sh
+```
+
+3. **Generate the Xcode project** and open it:
+
+```bash
+xcodegen generate
+open TransmissioniOS.xcodeproj
+```
+
+4. **Sign and run on your device**:
+   - In Xcode, select the **Transmission** and **TransmissionWidgets** targets under **Signing & Capabilities**.
+   - Pick your Apple Developer Team and change the bundle identifiers from `org.transmissionbt.transmission.ios` (and `.widgets`) to your own reverse-DNS prefix if installing on a physical device.
+   - Connect your iPhone, iPhone Duo, or iPad (or pick an iOS 27 Simulator) and press **Run**.
+
+### Command-Line Simulator Build and Tests
+
+```bash
+xcodebuild test \
+  -project TransmissioniOS.xcodeproj \
+  -scheme Transmission \
+  -destination 'platform=iOS Simulator,name=iPhone 18 Pro' \
+  CODE_SIGNING_ALLOWED=NO
+```
+
+## Feature Parity with Transmission for Mac
+
+| Area | Capabilities |
+|---|---|
+| **Core Engine** | Upstream `libtransmission` 4.2 with DHT, PEX, LPD, uTP, UPnP / NAT-PMP port mapping, peer encryption, IP blocklist (`.gz` and `.txt`), persistent `settings.json`, and `magnet:` / `.torrent` system handlers |
+| **Transfers & Groups** | Liquid Glass filter pills (All, Active, Downloading, Seeding, Paused, Completed, Errors), 8 sort orders, drag-to-reorder queue, swipe actions, multi-select batch bar, Detailed and Compact row modes, optional Pieces Bar, custom Transfer Groups with per-group subfolders and auto-assign rules |
+| **6-Tab Inspector** | **Activity** (18x18 Pieces Map with Progress/Availability modes and completion blink, live Swift Charts throughput, integrity and date stats), **General** (hash copy, metadata, comment, magnet export), **Files** (hierarchical folder tree, selective download, priorities, Quick Look preview, rename), **Peers** (discovery breakdown, encryption/uTP flags, web seeds), **Trackers** (tiered list, add/edit/reannounce), **Options** (per-torrent bandwidth, ratio/idle limits, sequential download, peer limit, queue position, group) |
+| **Add & Create** | Add Options sheet with file selection and group auto-assignment, `magnet:` link handler and clipboard detection, HTTP/HTTPS torrent URL fetcher, drag-and-drop, and full `.torrent` file creator with piece size selector, private flag, anonymize mode, and share sheet |
+| **iOS Platform Integration** | iOS 27 `BGContinuedProcessingTask` with `NSProgress` plus `BGProcessingTask` / `BGAppRefreshTask`, ActivityKit Live Activities (Dynamic Island + Liquid Glass Lock Screen), Files app sharing (`Transmission / Downloads`), completion notifications, active download app badge, and optional screen wake lock |
+| **Adaptive Layout** | Sidebar-adaptable `TabView`, scroll-minimizing tab bar, floating Liquid Glass speed bar and Quick Limits sheet, single-column compact navigation, and side-by-side `NavigationSplitView` for unfolded iPhone Duo and iPad |
+| **Remote & Diagnostics** | Optional built-in Transmission Web Interface and RPC server (bundling upstream `web/public_html`), port-open checker, session and cumulative statistics, and searchable Message Log with severity filtering and export |
+
+## How It Pulls Upstream Transmission
+
+All BitTorrent protocol logic comes straight from Transmission via the `Vendor/transmission` git submodule (tracking [oliverames/transmission](https://github.com/oliverames/transmission), a fork of [transmission/transmission](https://github.com/transmission/transmission)).
+
+To keep upstream merging clean, iOS portability is isolated to 7 files captured in [`patches/libtransmission-ios.patch`](patches/libtransmission-ios.patch):
+
+- **`libtransmission/web-nsurlsession.mm`**: Replaces `libcurl` on iOS with a native `NSURLSession` implementation of `tr_web`, selected automatically by CMake via `-DWITH_WEB=nsurlsession`.
+- **Apple CommonCrypto**: Uses Transmission's existing `-DWITH_CCRYPTO` backend instead of bundling OpenSSL.
+- **CMake & POSIX guards**: Disables `MACOSX_BUNDLE` on iOS external projects (`cmake/TrMacros.cmake`), guards unsupported macOS-only calls (`subprocess-posix.cc`, `utils.cc`, `announcer-http.cc`), and supplies a small Darwin ABI header shim at `shims/include/net/route.h` so `libnatpmp` builds with zero submodule edits.
+
+## Configuration and Build Options
+
+| Option / Flag | Required | Default | Description |
+|---|---|---|---|
+| `IOS_DEPLOYMENT_TARGET` | No | `27.0` | Minimum iOS version passed to CMake when building `LibTransmission.xcframework` |
+| `CMAKE_BUILD_TYPE` | No | `Release` | CMake build configuration (`Release` or `Debug`) for `libtransmission` |
+| `TRANSMISSION_SRC` | No | `Vendor/transmission` | Path to a local Transmission checkout if building against a custom tree |
+| `--ui-testing-demo` | No | (off) | Launch argument that loads isolated sample transfers for UI testing and screenshot review without touching live state |
+| `--review-screen=<name>` | No | (off) | `DEBUG`-only launch argument that jumps directly to a screen (`transfers`, `inspector-activity`, `inspector-files`, `activity`, `log`, `settings`, `quick-limits`, `add-options`, `create-torrent`, `groups`) |
+
+## Project Structure
+
+```text
+transmission-ios/
+├── App/
+│   ├── Engine/TransmissionStore.swift          # @Observable state store & live polling
+│   ├── Models/TorrentModels.swift              # Value models, file tree builder, groups
+│   ├── Services/
+│   │   ├── BackgroundTransferCoordinator.swift # BGContinuedProcessingTask & BGTaskScheduler
+│   │   └── LiveActivityCoordinator.swift       # ActivityKit lifecycle & throttling
+│   ├── Theme/TransmissionTheme.swift           # Colors, UTType, byte/speed formatters
+│   └── Views/                                  # SwiftUI screens (Transfers, Inspector, Activity, Log, Settings)
+├── Bridge/                                     # Thin Objective-C++ wrapper around libtransmission
+├── Shared/                                     # ActivityKit attributes shared with Widget Extension
+├── Widgets/                                    # Dynamic Island & Lock Screen Live Activity (WidgetKit Liquid Glass)
+├── Resources/                                  # AppIcon.icon (Icon Composer) & PrivacyInfo.xcprivacy
+├── Tests/ & UITests/                           # Unit tests (session persistence, creator, magnet) & UI tests
+├── shims/include/net/route.h                   # Minimal BSD routing header for libnatpmp on iOS
+├── patches/libtransmission-ios.patch           # Exact 7-file portability patch against upstream Transmission
+├── scripts/build-libtransmission-ios.sh        # CMake + libtool + XCFramework builder
+├── Vendor/transmission/                        # Git submodule pulling upstream libtransmission & web UI
+└── project.yml                                 # XcodeGen project specification
+```
+
+## License
+
+Transmission for iOS follows upstream Transmission's licensing (GPLv2 / GPLv3 / MIT). See [`LICENSE`](LICENSE) for the full terms.
+
+---
+
+<p align="center">
+  <a href="https://www.buymeacoffee.com/oliverames">
+    <img src="https://img.shields.io/badge/Buy_Me_a_Coffee-support-f5a542?style=for-the-badge&logo=buy-me-a-coffee&logoColor=white" alt="Buy Me a Coffee">
+  </a>
+</p>
+
+<p align="center">
+  <sub>
+    Built by <a href="https://ames.consulting">Oliver Ames</a> in Vermont
+    &bull; <a href="https://github.com/oliverames">GitHub</a>
+    &bull; <a href="https://linkedin.com/in/oliverames">LinkedIn</a>
+    &bull; <a href="https://bsky.app/profile/oliverames.bsky.social">Bluesky</a>
+  </sub>
+</p>

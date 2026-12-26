@@ -1,0 +1,3 @@
+[submodule "Vendor/transmission"]
+	path = Vendor/transmission
+	url = https://github.com/oliverames/transmission.git
