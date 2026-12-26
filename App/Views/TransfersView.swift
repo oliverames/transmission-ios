@@ -49,7 +49,7 @@ struct TransfersView: View {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("Done") { setSelecting(false) }
                 }
-            } else if highlightsSelection {
+            } else if highlightsSelection && !showsTitleInList {
                 // As large as the name of the transfer beside it. The system's title is smaller here.
                 ToolbarItem(placement: .title) {
                     Text("Transfers")
@@ -400,15 +400,34 @@ struct TransfersView: View {
         }
     }
 
+    /// Beside an open transfer, the toolbar's buttons leave no room for the title at accessibility text sizes.
+    private var showsTitleInList: Bool {
+        highlightsSelection && dynamicTypeSize.isAccessibilitySize
+    }
+
     private var transfersScrollView: some View {
         let items = store.filteredTorrents
         let canReorder = store.sortOption == .queueOrder && store.sortAscending && store.selectedFilter == .all && store.searchText.isEmpty && store.selectedGroupFilter == nil && !isSelecting
 
         return ScrollView {
             VStack(spacing: 10) {
+                if showsTitleInList {
+                    Text("Transfers")
+                        .font(.title3.weight(.bold))
+                        .accessibilityAddTraits(.isHeader)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 16)
+                }
+
                 filterBar
                     .padding(.horizontal, 16)
                     .padding(.top, 6)
+
+                if dynamicTypeSize.isAccessibilitySize && !isSelecting {
+                    GlobalSpeedAccessoryBar(largestTextSize: .accessibility1)
+                        .frame(minHeight: 56)
+                        .padding(.horizontal, 16)
+                }
 
                 if let groupID = store.selectedGroupFilter,
                    let group = store.groups.first(where: { $0.id == groupID }) {
@@ -493,7 +512,7 @@ struct TransfersView: View {
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             // Beside an open transfer, the speeds belong to the list. The selection's actions take their place.
-            if highlightsSelection && !isSelecting {
+            if highlightsSelection && !isSelecting && !dynamicTypeSize.isAccessibilitySize {
                 GlobalSpeedAccessoryBar()
                     .frame(height: 48)
                     .glassEffect(.regular, in: .capsule)

@@ -30,6 +30,7 @@ enum AppTab: String, Hashable, CaseIterable, Identifiable {
 struct RootView: View {
     @Environment(TransmissionStore.self) private var store
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var selectedTab: AppTab = .transfers
     #if DEBUG
     @State private var debugPresentedSheet: DebugReviewSheet? = nil
@@ -121,8 +122,10 @@ struct RootView: View {
     }
 
     /// Side by side, the speed bar sits under the list instead. An open transfer shows its own speeds.
+    /// At accessibility text sizes a floating bar would cover too much, so it scrolls with the list.
     private var showsSpeedAccessory: Bool {
         horizontalSizeClass != .regular
+            && !dynamicTypeSize.isAccessibilitySize
             && !store.torrents.isEmpty
             && !(selectedTab == .transfers && store.selectedTorrentID != nil)
     }
@@ -273,6 +276,9 @@ private struct TransfersContainerView: View {
 /// Liquid Glass bar displaying aggregate ↓ / ↑ speeds and Turtle Mode toggle.
 /// Tapping the speed summary opens the Quick Bandwidth & Limits sheet (Mac GlobalOptionsPopover parity).
 struct GlobalSpeedAccessoryBar: View {
+    /// The system fixes the accessory's height, so there larger text is offered through the large content viewer.
+    var largestTextSize = DynamicTypeSize.xxLarge
+
     @Environment(TransmissionStore.self) private var store
     @State private var isShowingQuickLimits = false
 
@@ -309,8 +315,7 @@ struct GlobalSpeedAccessoryBar: View {
             }
         }
         .padding(.horizontal, 12)
-        // The system fixes the accessory's height, so larger text is offered through the large content viewer.
-        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+        .dynamicTypeSize(...largestTextSize)
         // Cards scrolling behind clear glass would make the speeds hard to read.
         .background(Color(.secondarySystemGroupedBackground).opacity(0.94), in: .capsule)
         .sheet(isPresented: $isShowingQuickLimits) {

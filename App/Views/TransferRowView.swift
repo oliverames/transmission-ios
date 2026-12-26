@@ -59,21 +59,13 @@ struct TransferRowView: View {
                 }
 
                 if item.downloadSpeed > 0 || item.uploadSpeed > 0 {
-                    HStack(spacing: 8) {
-                        if item.downloadSpeed > 0 {
-                            Label(TRFormat.compactSpeed(item.downloadSpeed), systemImage: "arrow.down")
-                                .font(.caption2.monospacedDigit().weight(.semibold))
-                                .foregroundStyle(TransmissionTheme.downloadingBlue)
-                        }
-                        if item.uploadSpeed > 0 {
-                            Label(TRFormat.compactSpeed(item.uploadSpeed), systemImage: "arrow.up")
-                                .font(.caption2.monospacedDigit().weight(.semibold))
-                                .foregroundStyle(TransmissionTheme.seedingGreen)
-                        }
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) { speeds }
+                        VStack(alignment: .leading, spacing: 4) { speeds }
                     }
                     .labelStyle(CompactSpeedLabelStyle())
                     .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
+                    .fixedSize(horizontal: !stacksDetails, vertical: false)
                     .layoutPriority(2)
                 } else if isCompact {
                     Text(TRFormat.percent(item.displayProgress))
@@ -159,6 +151,20 @@ struct TransferRowView: View {
                     .foregroundStyle(.secondary)
                 }
             }
+        }
+    }
+
+    @ViewBuilder
+    private var speeds: some View {
+        if item.downloadSpeed > 0 {
+            Label(TRFormat.compactSpeed(item.downloadSpeed), systemImage: "arrow.down")
+                .font(.caption2.monospacedDigit().weight(.semibold))
+                .foregroundStyle(TransmissionTheme.downloadingBlue)
+        }
+        if item.uploadSpeed > 0 {
+            Label(TRFormat.compactSpeed(item.uploadSpeed), systemImage: "arrow.up")
+                .font(.caption2.monospacedDigit().weight(.semibold))
+                .foregroundStyle(TransmissionTheme.seedingGreen)
         }
     }
 
