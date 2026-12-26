@@ -42,7 +42,7 @@ final class TransmissionStore {
     var searchText: String = ""
     /// The open inspector. Both the compact stack and the split view read this, so it survives folding.
     var selectedTorrentID: Int? = nil
-    var inspectorTab: InspectorTab = .activity
+    var inspectorTab: InspectorTab = .overview
     /// Only a split view opens a transfer as soon as it is added; a compact stack stays on the list.
     var selectsAddedTorrents = false
     /// Set by a menu command, keyboard shortcut or Home Screen quick action to open one of the add screens.
@@ -1222,7 +1222,7 @@ final class TransmissionStore {
                     _ = try await folder.copy(files, id: hash)
                 } catch {
                     activeAlertMessage = "\"\(item.name)\" finished, but a copy could not be saved to \"\(folder.name)\". "
-                        + "Use Save to Files to choose another folder. \(error.localizedDescription)"
+                        + "Use Save a Copy to choose another folder. \(error.localizedDescription)"
                 }
                 pendingCopies.removeValue(forKey: hash)
                 copiesInProgress.remove(hash)
@@ -1233,6 +1233,8 @@ final class TransmissionStore {
 
     /// Finished files can be renamed, moved or deleted in the Files app, which leaves nothing to seed.
     private func pauseTransfersWithMissingFiles() {
+        // The sample transfers have no files.
+        guard !isDemoMode else { return }
         for item in torrents where item.isComplete && (item.status == .seeding || item.status == .seedWait) {
             guard wantedFiles(of: item).count < files(for: item.id).filter(\.wanted).count else { continue }
             stopTorrent(item.id)

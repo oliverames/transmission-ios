@@ -12,7 +12,7 @@ final class TransmissionUITests: XCTestCase {
         app.launch()
 
         // Main Transfers screen
-        XCTAssertTrue(app.navigationBars["Transmission"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Transfers"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Ubuntu 26.04.1 LTS Desktop (ARM64)"].waitForExistence(timeout: 5))
 
         // Open Add Magnet sheet
@@ -25,10 +25,10 @@ final class TransmissionUITests: XCTestCase {
 
         // Navigate into Torrent Inspector
         app.staticTexts["Ubuntu 26.04.1 LTS Desktop (ARM64)"].tap()
-        XCTAssertTrue(app.staticTexts["Pieces Map"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Pieces Map"].waitForExistence(timeout: 5))
 
         // Verify all Inspector tabs render
-        for tabTitle in ["General", "Files", "Peers", "Trackers", "Options"] {
+        for tabTitle in ["Files", "Peers", "Trackers", "Options"] {
             let tabButton = app.buttons[tabTitle]
             if tabButton.waitForExistence(timeout: 2) {
                 tabButton.tap()
@@ -37,7 +37,7 @@ final class TransmissionUITests: XCTestCase {
 
         // Back returns to the list and clears the open transfer
         app.buttons["BackButton"].firstMatch.tap()
-        XCTAssertTrue(app.navigationBars["Transmission"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.navigationBars["Transfers"].waitForExistence(timeout: 3))
 
         // Verify Quick Limits popover from global speed accessory bar
         let quickLimits = app.buttons["Global Speed and Seeding Limits"]

@@ -150,12 +150,12 @@ struct TransferRowView: View {
         .padding(.vertical, isCompact ? 10 : 13)
         .background {
             RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(isSelected ? TransmissionTheme.accentRed.opacity(0.11) : Color(.secondarySystemGroupedBackground))
+                .fill(Color(.secondarySystemGroupedBackground))
                 .overlay {
                     RoundedRectangle(cornerRadius: 18, style: .continuous)
                         .strokeBorder(
-                            isSelected ? TransmissionTheme.accentRed.opacity(0.45) : Color.primary.opacity(0.06),
-                            lineWidth: isSelected ? 1.5 : 0.75
+                            Color.primary.opacity(isSelected ? 0.38 : 0.06),
+                            lineWidth: isSelected ? 2 : 0.75
                         )
                 }
         }
@@ -223,7 +223,7 @@ struct TransmissionProgressBar: View {
     }
 }
 
-private struct CompactSpeedLabelStyle: LabelStyle {
+struct CompactSpeedLabelStyle: LabelStyle {
     func makeBody(configuration: Configuration) -> some View {
         HStack(spacing: 2) {
             configuration.icon

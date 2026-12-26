@@ -54,18 +54,12 @@ struct PiecesMapView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("Pieces Map")
-                    .font(.subheadline.weight(.semibold))
-                Spacer()
-                Picker("Pieces Mode", selection: $mode) {
-                    ForEach(PiecesDisplayMode.allCases) { m in
-                        Text(m.rawValue).tag(m)
-                    }
+            Picker("Pieces Mode", selection: $mode) {
+                ForEach(PiecesDisplayMode.allCases) { m in
+                    Text(m.rawValue).tag(m)
                 }
-                .pickerStyle(.segmented)
-                .frame(maxWidth: 210)
             }
+            .pickerStyle(.segmented)
 
             let cellCount = min(max(1, pieceCount), maxAcross * maxAcross)
             let across = max(1, Int(ceil(sqrt(Double(cellCount)))))

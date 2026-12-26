@@ -89,7 +89,7 @@ struct TransmissionApp: App {
         WindowGroup {
             RootView()
                 .environment(store)
-                .tint(TransmissionTheme.accentTint)
+                .tint(TransmissionTheme.actionTint)
                 .onOpenURL { url in
                     store.handleIncomingURL(url)
                 }

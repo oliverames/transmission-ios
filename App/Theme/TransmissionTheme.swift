@@ -5,11 +5,12 @@ enum TransmissionTheme {
     /// Signature Transmission gearshift crimson accent.
     static let accentRed = Color(red: 0.78, green: 0.16, blue: 0.17)
     static let accentRedBright = Color(red: 0.90, green: 0.24, blue: 0.25)
-    /// For red text and symbols: the signature red is too dim to read on a dark background.
-    static let accentTint = Color(uiColor: UIColor { traits in
-        UIColor(traits.userInterfaceStyle == .dark ? accentRedDarkText : accentRed)
+    /// For links, switches and other actions. Red is kept for the brand and for adding a transfer.
+    static let actionTint = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 0.38, green: 0.67, blue: 1.0, alpha: 1)
+            : UIColor(red: 0.02, green: 0.40, blue: 0.84, alpha: 1)
     })
-    private static let accentRedDarkText = Color(red: 1.0, green: 0.36, blue: 0.36)
 
     /// Classic Transmission progress bar colors (matching macosx/ProgressGradients.mm).
     static let downloadingBlue = Color(red: 0.22, green: 0.56, blue: 0.96)

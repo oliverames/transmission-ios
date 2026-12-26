@@ -57,7 +57,7 @@ struct TransferFilesButtons: View {
 
     var body: some View {
         if item.isComplete {
-            Button("Save to Files…", systemImage: "square.and.arrow.down") {
+            Button("Save a Copy…", systemImage: "square.and.arrow.down") {
                 store.saveToFiles(item)
             }
         }

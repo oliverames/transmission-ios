@@ -41,32 +41,39 @@ struct RootView: View {
         TabView(selection: $selectedTab) {
             Tab(AppTab.transfers.title, systemImage: AppTab.transfers.symbolName, value: AppTab.transfers) {
                 TransfersContainerView()
+                    .tint(TransmissionTheme.actionTint)
             }
-            .badge(store.activeTorrentCount)
+            // Only problems ask for attention. Running transfers show in the list and the speed bar.
+            .badge(store.errorTorrentCount)
 
             Tab(AppTab.activity.title, systemImage: AppTab.activity.symbolName, value: AppTab.activity) {
                 NavigationStack {
                     ActivityView()
                 }
+                .tint(TransmissionTheme.actionTint)
             }
 
             Tab(AppTab.log.title, systemImage: AppTab.log.symbolName, value: AppTab.log) {
                 NavigationStack {
                     MessageLogView()
                 }
+                .tint(TransmissionTheme.actionTint)
             }
 
             Tab(AppTab.settings.title, systemImage: AppTab.settings.symbolName, value: AppTab.settings) {
                 NavigationStack {
                     SettingsView()
                 }
+                .tint(TransmissionTheme.actionTint)
             }
         }
         .tabViewStyle(.sidebarAdaptable)
         .tabBarMinimizeBehavior(.onScrollDown)
-        .tabViewBottomAccessory {
+        .tabViewBottomAccessory(isEnabled: showsSpeedAccessory) {
             GlobalSpeedAccessoryBar()
         }
+        // The selected tab is neutral.
+        .tint(.primary)
         .sheet(item: $store.pendingAdd, onDismiss: store.presentNextQueuedAdd) { pending in
             AddTorrentOptionsSheet(pending: pending)
         }
@@ -111,6 +118,13 @@ struct RootView: View {
             applyDebugReviewLaunchArgument()
         }
         #endif
+    }
+
+    /// Side by side, the speed bar sits under the list instead. An open transfer shows its own speeds.
+    private var showsSpeedAccessory: Bool {
+        horizontalSizeClass != .regular
+            && !store.torrents.isEmpty
+            && !(selectedTab == .transfers && store.selectedTorrentID != nil)
     }
 
     #if DEBUG
@@ -205,6 +219,17 @@ private struct TransfersContainerView: View {
     }
 
     var body: some View {
+        // With nothing to list, one screen explains how to start instead of two empty columns.
+        if store.torrents.isEmpty {
+            NavigationStack {
+                TransfersView(highlightsSelection: false)
+            }
+        } else {
+            splitView
+        }
+    }
+
+    private var splitView: some View {
         NavigationSplitView(columnVisibility: userColumnVisibility, preferredCompactColumn: compactColumn) {
             TransfersView(highlightsSelection: horizontalSizeClass == .regular)
                 .navigationSplitViewColumnWidth(min: 340, ideal: 410, max: 520)
@@ -218,8 +243,10 @@ private struct TransfersContainerView: View {
                 ContentUnavailableView {
                     Label("Select a Transfer", systemImage: "arrow.up.arrow.down.circle")
                 } description: {
-                    Text("Choose a torrent from the list to inspect its pieces, files, peers, trackers, and options.")
+                    Text("Its progress, files, peers, and trackers show here.")
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color(.systemGroupedBackground))
             }
         }
         .navigationSplitViewStyle(.balanced)
@@ -230,7 +257,7 @@ private struct TransfersContainerView: View {
         .task {
             if let arg = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix("--review-screen=inspector-") }),
                store.selectedTorrentID == nil {
-                store.inspectorTab = InspectorTab.allCases.first { arg.hasSuffix($0.rawValue.lowercased()) } ?? .activity
+                store.inspectorTab = InspectorTab.allCases.first { arg.hasSuffix($0.rawValue.lowercased()) } ?? .overview
                 store.selectedTorrentID = store.inspectorTab == .files ? 2 : 1
             }
         }
@@ -238,9 +265,9 @@ private struct TransfersContainerView: View {
     }
 }
 
-/// Floating Liquid Glass bottom accessory bar displaying aggregate ↓ / ↑ speeds and Turtle Mode toggle.
+/// Liquid Glass bar displaying aggregate ↓ / ↑ speeds and Turtle Mode toggle.
 /// Tapping the speed summary opens the Quick Bandwidth & Limits sheet (Mac GlobalOptionsPopover parity).
-private struct GlobalSpeedAccessoryBar: View {
+struct GlobalSpeedAccessoryBar: View {
     @Environment(TransmissionStore.self) private var store
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var isShowingQuickLimits = false

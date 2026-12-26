@@ -6,7 +6,7 @@ struct TransfersView: View {
     let highlightsSelection: Bool
 
     @Environment(TransmissionStore.self) private var store
-    @Namespace private var filterGlassNamespace
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var isShowingFileImporter = false
     @State private var isShowingMagnetSheet = false
     @State private var isShowingURLSheet = false
@@ -39,19 +39,15 @@ struct TransfersView: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
-        .navigationTitle("Transmission")
-        .navigationSubtitle(subtitleText)
+        .navigationTitle("Transfers")
+        // Beside the open transfer there is no room for it, and the speed bar has the count.
+        .navigationSubtitle(highlightsSelection ? "" : subtitleText)
         .searchable(text: $store.searchText, prompt: "Search transfers, hashes, trackers")
         .searchToolbarBehavior(.minimize)
         .toolbar {
-            if !store.torrents.isEmpty {
+            if isSelecting {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button(isSelecting ? "Done" : "Select") {
-                        withAnimation(.snappy) {
-                            isSelecting.toggle()
-                            if !isSelecting { selectedIDs.removeAll() }
-                        }
-                    }
+                    Button("Done") { setSelecting(false) }
                 }
             }
 
@@ -59,6 +55,10 @@ struct TransfersView: View {
             if !store.torrents.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
+                        Section("Show") {
+                            filterChoices
+                        }
+
                         Section("Sort By") {
                             ForEach(TransferSort.allCases) { option in
                                 MenuChoice(
@@ -90,8 +90,9 @@ struct TransfersView: View {
                         }
                     } label: {
                         // The title shows when the menu moves into the overflow menu.
-                        Label("Sort and Filter", systemImage: "arrow.up.arrow.down")
+                        Label("Sort and Filter", systemImage: "line.3.horizontal.decrease")
                     }
+                    .tint(.primary)
                 }
                 .visibilityPriority(.high)
             }
@@ -133,9 +134,21 @@ struct TransfersView: View {
                     Label("Add Transfer", systemImage: "plus")
                         .fontWeight(.semibold)
                 }
+                .buttonStyle(.glassProminent)
+                .tint(TransmissionTheme.accentRed)
             }
 
             ToolbarOverflowMenu {
+                if !store.torrents.isEmpty {
+                    Button {
+                        setSelecting(true)
+                    } label: {
+                        Label("Select Transfers", systemImage: "checkmark.circle")
+                    }
+
+                    Divider()
+                }
+
                 Button {
                     store.startAll()
                 } label: {
@@ -306,53 +319,63 @@ struct TransfersView: View {
         return parts.joined(separator: " • ")
     }
 
-    private var filterStrip: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            GlassEffectContainer(spacing: 8) {
-                HStack(spacing: 8) {
-                    ForEach(TransferFilter.allCases) { filter in
-                        let isSelected = store.selectedFilter == filter
-                        let count = filterCount(for: filter)
-                        Button {
-                            withAnimation(.snappy) {
-                                store.selectedFilter = filter
-                            }
-                        } label: {
-                            HStack(spacing: 5) {
-                                Text(filter.rawValue)
-                                    .font(.subheadline.weight(isSelected ? .semibold : .medium))
-                                if count > 0 || filter == .all {
-                                    Text("\(count)")
-                                        .font(.caption2.monospacedDigit().weight(.semibold))
-                                        .foregroundStyle(isSelected ? .white.opacity(0.9) : .secondary)
-                                }
-                            }
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 7)
-                            .foregroundStyle(isSelected ? .white : .primary)
-                            .glassEffect(
-                                isSelected
-                                    ? .regular.tint(TransmissionTheme.accentRed).interactive()
-                                    : .regular.interactive(),
-                                in: .capsule
-                            )
-                            .glassEffectID(filter.id, in: filterGlassNamespace)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(.vertical, 6)
+    private func setSelecting(_ selecting: Bool) {
+        withAnimation(.snappy) {
+            isSelecting = selecting
+            if !selecting { selectedIDs.removeAll() }
+        }
+    }
+
+    /// The most used filters. The filter menu has them all.
+    private static let mainFilters: [TransferFilter] = [.all, .downloading, .seeding, .paused]
+
+    @ViewBuilder
+    private var filterBar: some View {
+        @Bindable var store = store
+
+        // The control gives way to a menu when its words would be cut off.
+        if dynamicTypeSize.isAccessibilitySize || !Self.mainFilters.contains(store.selectedFilter) {
+            filterMenu
+        } else {
+            ViewThatFits(in: .horizontal) {
+                SegmentedChoice(
+                    label: "Show",
+                    options: Self.mainFilters,
+                    title: \.rawValue,
+                    selection: $store.selectedFilter.animation(.snappy)
+                )
+
+                filterMenu
             }
         }
-        .contentMargins(.horizontal, 16, for: .scrollContent)
-        // Chips fade out at both edges, which also keeps them out from under the toolbar beside iPhone Duo's cover display.
-        .mask {
-            HStack(spacing: 0) {
-                LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing)
-                    .frame(width: 16)
-                Color.black
-                LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
-                    .frame(width: 24)
+    }
+
+    private var filterMenu: some View {
+        HStack {
+            Menu {
+                filterChoices
+            } label: {
+                Label(store.selectedFilter.rawValue, systemImage: store.selectedFilter.symbolName)
+            }
+            .buttonStyle(.glass)
+
+            Spacer()
+
+            if store.selectedFilter != .all {
+                Button("Show All") {
+                    withAnimation(.snappy) { store.selectedFilter = .all }
+                }
+            }
+        }
+    }
+
+    private var filterChoices: some View {
+        ForEach(TransferFilter.allCases) { filter in
+            MenuChoice(
+                "\(filter.rawValue) (\(filterCount(for: filter)))",
+                isSelected: store.selectedFilter == filter
+            ) {
+                store.selectedFilter = filter
             }
         }
     }
@@ -375,7 +398,9 @@ struct TransfersView: View {
 
         return ScrollView {
             VStack(spacing: 10) {
-                filterStrip
+                filterBar
+                    .padding(.horizontal, 16)
+                    .padding(.top, 6)
 
                 if let groupID = store.selectedGroupFilter,
                    let group = store.groups.first(where: { $0.id == groupID }) {
@@ -458,6 +483,18 @@ struct TransfersView: View {
                 }
             }
         }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            // Beside an open transfer, the speeds belong to the list. The selection's actions take their place.
+            if highlightsSelection && !isSelecting {
+                GlobalSpeedAccessoryBar()
+                    .frame(height: 48)
+                    .glassEffect(.regular, in: .capsule)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
+                    // Cards end above the bar, so their text never mixes with the speeds.
+                    .background(Color(.systemGroupedBackground))
+            }
+        }
         .background(Color(.systemGroupedBackground))
         .swipeActionsContainer()
     }
@@ -478,7 +515,7 @@ struct TransfersView: View {
                 HStack(spacing: 12) {
                     Image(systemName: isMultiSelected ? "checkmark.circle.fill" : "circle")
                         .font(.title3)
-                        .foregroundStyle(isMultiSelected ? TransmissionTheme.accentRed : .secondary)
+                        .foregroundStyle(isMultiSelected ? Color.primary : .secondary)
                     TransferRowView(item: item, isSelected: isMultiSelected)
                 }
             }
@@ -634,44 +671,65 @@ struct TransfersView: View {
     }
 
     private var emptyStateView: some View {
-        ContentUnavailableView {
-            VStack(spacing: 14) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 24, style: .continuous)
-                        .fill(TransmissionTheme.accentRed.gradient)
-                        .frame(width: 76, height: 76)
-                        .shadow(color: TransmissionTheme.accentRed.opacity(0.32), radius: 14, y: 6)
-                    Image(systemName: "arrow.up.arrow.down")
-                        .font(.system(size: 32, weight: .bold))
-                        .foregroundStyle(.white)
-                }
-                Text("No Transfers")
-                    .font(.title2.bold())
-            }
-        } description: {
-            Text("Add a magnet link, open a .torrent file from Files or Safari, or create a new torrent to start transferring with Transmission.")
-        } actions: {
-            GlassEffectContainer(spacing: 12) {
-                HStack(spacing: 12) {
-                    Button {
-                        isShowingMagnetSheet = true
-                    } label: {
-                        Label("Magnet Link", systemImage: "link")
-                            .fontWeight(.semibold)
-                    }
-                    .buttonStyle(.glassProminent)
-                    .tint(TransmissionTheme.accentRed)
-
-                    Button {
-                        isShowingFileImporter = true
-                    } label: {
-                        Label("Open File", systemImage: "doc.badge.plus")
-                    }
-                    .buttonStyle(.glass)
-                }
+        // Scrolls where a half-open iPhone Duo or large text leaves too little height.
+        ViewThatFits(in: .vertical) {
+            emptyStateContent
+            ScrollView {
+                emptyStateContent
             }
         }
-        .padding()
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(.systemGroupedBackground))
+    }
+
+    private var emptyStateContent: some View {
+        VStack(spacing: 14) {
+            Image(systemName: "arrow.up.arrow.down")
+                .font(.system(size: 32, weight: .bold))
+                .foregroundStyle(.white)
+                .frame(width: 76, height: 76)
+                .background(TransmissionTheme.accentRed.gradient, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                .accessibilityHidden(true)
+
+            Text("No Transfers")
+                .font(.title2.bold())
+
+            Text("Add a magnet link or open a .torrent file to start.")
+                .foregroundStyle(.secondary)
+
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) { emptyStateButtons }
+                VStack(spacing: 12) { emptyStateButtons }
+            }
+            .controlSize(.large)
+            .padding(.top, 4)
+
+            Button("Create a Torrent") {
+                isShowingCreatorSheet = true
+            }
+            .frame(minHeight: 44)
+        }
+        .multilineTextAlignment(.center)
+        .padding(24)
+    }
+
+    @ViewBuilder
+    private var emptyStateButtons: some View {
+        Button {
+            isShowingMagnetSheet = true
+        } label: {
+            Label("Add Magnet Link", systemImage: "link")
+                .fontWeight(.semibold)
+        }
+        .buttonStyle(.glassProminent)
+        .tint(TransmissionTheme.accentRed)
+
+        Button {
+            isShowingFileImporter = true
+        } label: {
+            Label("Open File", systemImage: "folder")
+        }
+        .buttonStyle(.glass)
     }
 
     private func applyReorder(

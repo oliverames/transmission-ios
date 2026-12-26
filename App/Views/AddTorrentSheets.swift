@@ -99,7 +99,7 @@ struct AddTorrentOptionsSheet: View {
                             } label: {
                                 HStack(spacing: 10) {
                                     Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                                        .foregroundStyle(selected ? TransmissionTheme.accentRed : .secondary)
+                                        .foregroundStyle(selected ? TransmissionTheme.actionTint : .secondary)
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(file.path)
                                             .font(.subheadline)
