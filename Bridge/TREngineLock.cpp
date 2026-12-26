@@ -1,5 +1,9 @@
 #include "TREngineLock.h"
 
+#include <chrono>
+#include <future>
+#include <memory>
+
 // session.h is internal to libtransmission, which has no public way to hold this lock across several calls.
 // The header comes from the same build as the library, so both sides agree on the layout of tr_session.
 #define __TRANSMISSION__
@@ -8,4 +12,17 @@
 std::unique_lock<std::recursive_mutex> TRLockEngine(tr_session const* session)
 {
     return session != nullptr ? session->unique_lock() : std::unique_lock<std::recursive_mutex>{};
+}
+
+void TRWaitForEngine(tr_session* session)
+{
+    if (session == nullptr || session->am_in_session_thread())
+    {
+        return;
+    }
+
+    auto done = std::make_shared<std::promise<void>>();
+    auto finished = done->get_future();
+    session->run_in_session_thread([done]() { done->set_value(); });
+    finished.wait_for(std::chrono::seconds{ 2 });
 }

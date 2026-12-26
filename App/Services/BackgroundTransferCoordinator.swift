@@ -34,9 +34,13 @@ final class BackgroundTransferCoordinator {
         self.store = store
     }
 
+    /// The handlers belong to the main actor, so they must be delivered on the main queue: on any other
+    /// queue Swift stops the app when iOS calls them. Expiration handlers can arrive on any thread and are
+    /// `@Sendable` for the same reason.
+    ///
     /// Must be called during application launch before `didFinishLaunchingWithOptions` returns.
     func registerBackgroundTasks() {
-        BGTaskScheduler.shared.register(forTaskWithIdentifier: Self.refreshTaskIdentifier, using: nil) { task in
+        BGTaskScheduler.shared.register(forTaskWithIdentifier: Self.refreshTaskIdentifier, using: .main) { task in
             guard let refreshTask = task as? BGAppRefreshTask else {
                 task.setTaskCompleted(success: false)
                 return
@@ -46,7 +50,7 @@ final class BackgroundTransferCoordinator {
             }
         }
 
-        BGTaskScheduler.shared.register(forTaskWithIdentifier: Self.processingTaskIdentifier, using: nil) { task in
+        BGTaskScheduler.shared.register(forTaskWithIdentifier: Self.processingTaskIdentifier, using: .main) { task in
             guard let processingTask = task as? BGProcessingTask else {
                 task.setTaskCompleted(success: false)
                 return
@@ -82,7 +86,7 @@ final class BackgroundTransferCoordinator {
         let requestedIDs = Set(activeDownloads.map(\.id))
 
         let taskID = "\(Self.continuedTaskPrefix).\(UUID().uuidString.prefix(8))"
-        let registered = BGTaskScheduler.shared.register(forTaskWithIdentifier: taskID, using: nil) { task in
+        let registered = BGTaskScheduler.shared.register(forTaskWithIdentifier: taskID, using: .main) { task in
             guard let continuedTask = task as? BGContinuedProcessingTask else {
                 task.setTaskCompleted(success: false)
                 return
@@ -176,7 +180,7 @@ final class BackgroundTransferCoordinator {
         isContinuedTaskRunning = true
         backgroundStatusSummary = "Running in background"
 
-        task.expirationHandler = { [weak self] in
+        task.expirationHandler = { @Sendable [weak self] in
             Task { @MainActor in
                 guard let self else { return }
                 self.store?.saveSessionState()
@@ -252,7 +256,7 @@ final class BackgroundTransferCoordinator {
             self?.store?.refreshSnapshot()
             self?.store?.saveSessionState()
         }
-        task.expirationHandler = { work.cancel() }
+        task.expirationHandler = { @Sendable in work.cancel() }
         await work.value
         task.setTaskCompleted(success: !work.isCancelled)
     }
@@ -269,7 +273,7 @@ final class BackgroundTransferCoordinator {
                 try? await Task.sleep(for: .seconds(2))
             }
         }
-        task.expirationHandler = { work.cancel() }
+        task.expirationHandler = { @Sendable in work.cancel() }
         await work.value
 
         store?.saveSessionState()

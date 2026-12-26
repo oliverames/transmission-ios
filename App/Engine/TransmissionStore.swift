@@ -394,7 +394,12 @@ final class TransmissionStore {
 
         sessionBridge.onRPCChanged = { [weak self] in
             Task { @MainActor [weak self] in
-                self?.refreshSnapshot()
+                guard let self else { return }
+                // The web client may have changed a setting, and the next edit here writes all of them.
+                if let bridge = self.bridge {
+                    self.settings = SessionSettingsModel(snapshot: bridge.sessionSettings())
+                }
+                self.refreshSnapshot()
             }
         }
 

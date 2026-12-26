@@ -1818,6 +1818,8 @@ NSError* TRError(NSInteger code, NSString* message)
     tr_sessionSetCompleteVerifyEnabled(_session, s.verifyOnCompletion ? true : false);
     if (s.defaultTrackers != nil)
     {
+        // Rebuilds the trackers of every public torrent, which the engine also uses on its own thread.
+        auto const engineLock = TRLockEngine(_session);
         tr_sessionSetDefaultTrackers(_session, s.defaultTrackers.UTF8String);
     }
 
@@ -1846,19 +1848,11 @@ NSError* TRError(NSInteger code, NSString* message)
     tr_sessionSetQueueStalledEnabled(_session, s.queueStalledEnabled ? true : false);
     tr_sessionSetQueueStalledMinutes(_session, static_cast<size_t>(s.queueStalledMinutes));
 
-    if (s.peerPort > 0)
-    {
-        tr_sessionSetPeerPort(_session, s.peerPort);
-    }
     tr_sessionSetPeerPortRandomOnStart(_session, s.peerPortRandomOnStart ? true : false);
-    tr_sessionSetPortForwardingEnabled(_session, s.portForwardingEnabled ? true : false);
     tr_sessionSetEncryption(_session, static_cast<tr_encryption_mode>(s.encryptionMode));
     tr_sessionSetPeerLimit(_session, static_cast<uint16_t>(std::min<NSUInteger>(s.peerLimitGlobal, UINT16_MAX)));
     tr_sessionSetPeerLimitPerTorrent(_session, static_cast<uint16_t>(std::min<NSUInteger>(s.peerLimitPerTorrent, UINT16_MAX)));
-    tr_sessionSetDHTEnabled(_session, s.dhtEnabled ? true : false);
     tr_sessionSetPexEnabled(_session, s.pexEnabled ? true : false);
-    tr_sessionSetLPDEnabled(_session, s.lpdEnabled ? true : false);
-    tr_sessionSetUTPEnabled(_session, s.utpEnabled ? true : false);
 
     tr_blocklistSetEnabled(_session, s.blocklistEnabled ? true : false);
     if (s.blocklistURL != nil)
@@ -1885,6 +1879,18 @@ NSError* TRError(NSInteger code, NSString* message)
     {
         tr_sessionSetRPCWhitelist(_session, s.rpcWhitelist.UTF8String);
     }
+
+    // The engine applies these on its session thread, each time from a copy of all settings. They come last,
+    // and we wait for them, so that no other change is lost and the saved values are the new ones.
+    if (s.peerPort > 0)
+    {
+        tr_sessionSetPeerPort(_session, s.peerPort);
+    }
+    tr_sessionSetPortForwardingEnabled(_session, s.portForwardingEnabled ? true : false);
+    tr_sessionSetDHTEnabled(_session, s.dhtEnabled ? true : false);
+    tr_sessionSetLPDEnabled(_session, s.lpdEnabled ? true : false);
+    tr_sessionSetUTPEnabled(_session, s.utpEnabled ? true : false);
+    TRWaitForEngine(_session);
 
     auto saved = tr_sessionGetSettings(_session);
     tr_sessionSaveSettings(_session, _configDir.UTF8String, saved);

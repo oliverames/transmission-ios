@@ -270,6 +270,31 @@ final class TransmissionBridgeTests: XCTestCase {
 
         let reused = try await SeedSource.prepare(existing, in: downloads)
         XCTAssertEqual(reused, existing)
+
+        do {
+            _ = try await SeedSource.prepare(tempRoot, in: downloads)
+            XCTFail("A folder must not be copied into itself")
+        } catch is SeedSource.ContainsDownloads {}
+    }
+
+    /// The engine applies these on its own thread, so reading them back at once used to return the old values.
+    func testNetworkSettingsAreCurrentRightAfterApplying() {
+        for enabled in [false, true, false] {
+            let settings = bridge.sessionSettings()
+            settings.dhtEnabled = enabled
+            settings.lpdEnabled = enabled
+            settings.portForwardingEnabled = enabled
+            settings.peerPort = enabled ? 51413 : 51414
+            settings.downloadQueueSize = enabled ? 3 : 4
+            bridge.applySessionSettings(settings)
+
+            let reloaded = bridge.sessionSettings()
+            XCTAssertEqual(reloaded.dhtEnabled, enabled)
+            XCTAssertEqual(reloaded.lpdEnabled, enabled)
+            XCTAssertEqual(reloaded.portForwardingEnabled, enabled)
+            XCTAssertEqual(reloaded.peerPort, enabled ? 51413 : 51414)
+            XCTAssertEqual(reloaded.downloadQueueSize, enabled ? 3 : 4)
+        }
     }
 
     @MainActor
