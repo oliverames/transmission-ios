@@ -325,6 +325,8 @@ typedef NS_ENUM(NSInteger, TRCompleteness) { TRCompletenessLeech = 0, TRComplete
 - (void)saveSettings;
 /// Saves the progress of every transfer, so it survives iOS ending the app.
 - (void)saveTransfers;
+/// Returns once the engine has carried out what it was asked so far, such as pausing. Waits two seconds at most.
+- (void)waitForQueuedWork;
 
 // Inspecting before adding
 + (nullable TRMetainfoPreview*)inspectTorrentData:(NSData*)data error:(NSError* _Nullable* _Nullable)error;

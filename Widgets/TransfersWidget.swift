@@ -4,7 +4,7 @@ import WidgetKit
 
 private struct TransfersEntry: TimelineEntry {
     let date: Date
-    let snapshot: TransfersSnapshot
+    let snapshot: TransfersSnapshot?
 }
 
 private struct TransfersProvider: TimelineProvider {
@@ -27,7 +27,7 @@ struct TransfersWidget: Widget {
 
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: Self.kind, provider: TransfersProvider()) { entry in
-            TransfersWidgetView(snapshot: entry.snapshot)
+            TransfersWidgetView(snapshot: entry.snapshot ?? TransfersSnapshot(), isAvailable: entry.snapshot != nil)
                 .containerBackground(.background, for: .widget)
         }
         .configurationDisplayName("Transfers")
@@ -38,11 +38,13 @@ struct TransfersWidget: Widget {
 
 private struct TransfersWidgetView: View {
     let snapshot: TransfersSnapshot
+    let isAvailable: Bool
     @Environment(\.widgetFamily) private var family
 
     private var lead: TransfersSnapshot.Transfer? { snapshot.transfers.first }
 
     private var summary: String {
+        guard isAvailable else { return "Transmission" }
         if snapshot.downloadingCount > 0 { return "\(snapshot.downloadingCount) downloading" }
         if snapshot.seedingCount > 0 { return "\(snapshot.seedingCount) seeding" }
         return snapshot.totalCount == 0 ? "No transfers" : "All paused"
@@ -120,7 +122,7 @@ private struct TransfersWidgetView: View {
     }
 
     private var emptyMessage: some View {
-        Text("Add a magnet link or torrent file to get started.")
+        Text(isAvailable ? "Add a magnet link or torrent file to get started." : "Open Transmission to see your transfers here.")
             .font(.caption)
             .foregroundStyle(.secondary)
     }
@@ -184,7 +186,8 @@ struct SpeedLimitControl: ControlWidget {
         let previewValue = false
 
         func currentValue() async throws -> Bool {
-            TransfersSnapshot.load().speedLimitsEnabled
+            guard let snapshot = TransfersSnapshot.load() else { throw TransferIntentError.appUnavailable }
+            return snapshot.speedLimitsEnabled
         }
     }
 }

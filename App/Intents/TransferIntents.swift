@@ -54,7 +54,7 @@ struct PauseTransferIntent: AppIntent {
         let store = TransmissionStore.shared
         guard let item = store.transfer(hash: transfer.id) else { throw TransferIntentError.transferNotFound }
         store.stopTorrent(item.id)
-        store.saveSessionState()
+        await store.finishSystemRequest()
         return .result(dialog: "Paused \(item.name).")
     }
 }

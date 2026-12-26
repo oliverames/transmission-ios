@@ -50,7 +50,11 @@ struct TransferEntityQuery: EntityStringQuery, IndexedEntityQuery {
     }
 
     func reindexEntities(for identifiers: [String], indexDescription: CSSearchableIndexDescription) async throws {
-        try await CSSearchableIndex.default().indexAppEntities(entities(for: identifiers))
+        let found = try await entities(for: identifiers)
+        let missing = Set(identifiers).subtracting(found.map(\.id))
+        let index = CSSearchableIndex.default()
+        try await index.deleteAppEntities(identifiedBy: Array(missing), ofType: TransferEntity.self)
+        try await index.indexAppEntities(found)
     }
 
     func reindexAllEntities(indexDescription: CSSearchableIndexDescription) async throws {
@@ -58,28 +62,39 @@ struct TransferEntityQuery: EntityStringQuery, IndexedEntityQuery {
     }
 }
 
-/// Keeps Spotlight in step with the transfer list.
+/// Keeps Spotlight and the names Siri knows in step with the transfer list.
 @MainActor
 final class TransferSpotlightIndex {
     private var indexed: [String: String]?
+    private var isUpdating = false
+    private var nextAttempt = Date.distantPast
 
+    /// Called every second, so a change that arrives during an update, or a failed update, is picked up later.
     func sync(_ torrents: [TorrentItem]) {
         let current = Dictionary(torrents.map { ($0.hashString, $0.name) }, uniquingKeysWith: { first, _ in first })
-        guard current != indexed else { return }
-        let isFirstSync = indexed == nil
-        let removed = Set((indexed ?? [:]).keys).subtracting(current.keys)
-        indexed = current
+        guard current != indexed, !isUpdating, Date() >= nextAttempt else { return }
+        isUpdating = true
+        let removed = indexed.map { Set($0.keys).subtracting(current.keys) }
         let entities = torrents.map(TransferEntity.init)
         Task {
-            let index = CSSearchableIndex.default()
-            if isFirstSync {
-                // Transfers may have been removed since the index was last written.
-                try? await index.deleteAppEntities(ofType: TransferEntity.self)
-            } else if !removed.isEmpty {
-                try? await index.deleteAppEntities(identifiedBy: Array(removed), ofType: TransferEntity.self)
-            }
-            if !entities.isEmpty {
-                try? await index.indexAppEntities(entities)
+            defer { isUpdating = false }
+            do {
+                let index = CSSearchableIndex.default()
+                if let removed {
+                    if !removed.isEmpty {
+                        try await index.deleteAppEntities(identifiedBy: Array(removed), ofType: TransferEntity.self)
+                    }
+                } else {
+                    // Transfers may have been removed since the index was last written.
+                    try await index.deleteAppEntities(ofType: TransferEntity.self)
+                }
+                if !entities.isEmpty {
+                    try await index.indexAppEntities(entities)
+                }
+                indexed = current
+                TransmissionShortcuts.updateAppShortcutParameters()
+            } catch {
+                nextAttempt = Date().addingTimeInterval(60)
             }
         }
     }

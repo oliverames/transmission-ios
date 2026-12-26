@@ -47,6 +47,8 @@ final class TransmissionStore {
     var selectsAddedTorrents = false
     /// Set by a menu command, keyboard shortcut or Home Screen quick action to open one of the add screens.
     var requestedAdd: AddRequest? = nil
+    /// Goes up when Siri, Spotlight or a notification opens a transfer, even one that is already selected.
+    private(set) var openedTransferCount = 0
 
     // MARK: - Presentation State
 
@@ -77,7 +79,8 @@ final class TransmissionStore {
     var liveActivitiesEnabled: Bool = true {
         didSet {
             UserDefaults.standard.set(liveActivitiesEnabled, forKey: Keys.liveActivities)
-            syncSystemIntegrations()
+            // While loading there are no transfers yet, and that would end an activity that is still on screen.
+            if hasLoadedPreferences { syncSystemIntegrations() }
         }
     }
     var completionNotificationsEnabled: Bool = true {
@@ -133,7 +136,8 @@ final class TransmissionStore {
 
     let liveActivity = LiveActivityCoordinator()
     private let spotlight = TransferSpotlightIndex()
-    private var publishedSnapshot = TransfersSnapshot()
+    private var publishedSnapshot: TransfersSnapshot?
+    @ObservationIgnored private var hasLoadedPreferences = false
     let backgroundCoordinator = BackgroundTransferCoordinator.shared
 
     // MARK: - Internals
@@ -286,6 +290,7 @@ final class TransmissionStore {
     init(demoMode: Bool = ProcessInfo.processInfo.arguments.contains("--ui-testing-demo")) {
         self.isDemoMode = demoMode
         loadPreferences()
+        hasLoadedPreferences = true
         backgroundCoordinator.attach(store: self)
 
         if demoMode {
@@ -556,12 +561,17 @@ final class TransmissionStore {
             case .pauseAll: pauseAll()
             case .setSpeedLimits(let isOn): setSpeedLimitMode(isOn)
             }
-            // iOS may end the app right after an intent.
-            saveSessionState()
-            refreshSnapshot()
-            publishSnapshot(force: true)
-            await liveActivity.waitForUpdates()
+            await finishSystemRequest()
         }
+    }
+
+    /// Saves and shows what an intent changed before the intent returns, because iOS may end the app right after it.
+    func finishSystemRequest() async {
+        bridge?.waitForQueuedWork()
+        saveSessionState()
+        refreshSnapshot()
+        publishSnapshot(force: true)
+        await liveActivity.waitForUpdates()
     }
 
     func transfer(hash: String) -> TorrentItem? {
@@ -573,6 +583,7 @@ final class TransmissionStore {
     func openTransfer(hash: String) -> Bool {
         guard let item = transfer(hash: hash) else { return false }
         selectedTorrentID = item.id
+        openedTransferCount += 1
         return true
     }
 
@@ -615,26 +626,34 @@ final class TransmissionStore {
         )
     }
 
-    /// Updates the widgets when a transfer or its state changes, and at most every 30 seconds for progress alone.
+    /// Updates the widgets when a transfer or its state changes, and less often for progress alone.
     private func publishSnapshot(force: Bool = false) {
+        // The demo library must not replace what the widgets say about real transfers.
+        guard !isDemoMode else { return }
         let new = makeSnapshot()
-        let old = publishedSnapshot
+        guard let old = publishedSnapshot else {
+            publish(new, updatesControls: true)
+            return
+        }
         let stateChanged = new.transfers.map(\.id) != old.transfers.map(\.id)
             || new.transfers.map(\.name) != old.transfers.map(\.name)
             || new.downloadingCount != old.downloadingCount
             || new.seedingCount != old.seedingCount
             || new.totalCount != old.totalCount
             || new.speedLimitsEnabled != old.speedLimitsEnabled
-        let progressIsDue = new.transfers != old.transfers && new.updatedAt.timeIntervalSince(old.updatedAt) >= 30
+        // iOS allows a widget only a few dozen updates a day while the app is in the background.
+        let interval: TimeInterval = UIApplication.shared.applicationState == .active ? 30 : 30 * 60
+        let progressIsDue = new.transfers != old.transfers && new.updatedAt.timeIntervalSince(old.updatedAt) >= interval
         guard force || stateChanged || progressIsDue else { return }
-        publishedSnapshot = new
-        new.save()
+        publish(new, updatesControls: force || new.speedLimitsEnabled != old.speedLimitsEnabled)
+    }
+
+    private func publish(_ snapshot: TransfersSnapshot, updatesControls: Bool) {
+        publishedSnapshot = snapshot
+        snapshot.save()
         WidgetCenter.shared.reloadAllTimelines()
-        if force || new.speedLimitsEnabled != old.speedLimitsEnabled {
+        if updatesControls {
             ControlCenter.shared.reloadAllControls()
-        }
-        if new.totalCount != old.totalCount {
-            TransmissionShortcuts.updateAppShortcutParameters()
         }
     }
 

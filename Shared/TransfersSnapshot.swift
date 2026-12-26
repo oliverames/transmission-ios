@@ -29,9 +29,10 @@ struct TransfersSnapshot: Codable, Equatable, Sendable {
             .appending(path: "transfers.json")
     }
 
-    static func load() -> TransfersSnapshot {
-        guard let fileURL, let data = try? Data(contentsOf: fileURL) else { return TransfersSnapshot() }
-        return (try? JSONDecoder().decode(TransfersSnapshot.self, from: data)) ?? TransfersSnapshot()
+    /// Nil until the app has run once, or when it was signed without its app group.
+    static func load() -> TransfersSnapshot? {
+        guard let fileURL, let data = try? Data(contentsOf: fileURL) else { return nil }
+        return try? JSONDecoder().decode(TransfersSnapshot.self, from: data)
     }
 
     func save() {

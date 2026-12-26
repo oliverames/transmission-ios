@@ -627,6 +627,12 @@ NSError* TRError(NSInteger code, NSString* message)
     TRSaveTransfers(_session);
 }
 
+- (void)waitForQueuedWork
+{
+    auto const lock = std::lock_guard{ _sessionMutex };
+    TRWaitForEngine(_session);
+}
+
 // MARK: - Metainfo Inspection
 
 + (nullable TRMetainfoPreview*)inspectTorrentData:(NSData*)data error:(NSError* _Nullable* _Nullable)error

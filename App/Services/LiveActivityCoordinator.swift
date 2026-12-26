@@ -13,6 +13,8 @@ final class LiveActivityCoordinator {
     private let minimumUpdateInterval: TimeInterval = 1.5
     private var shownState: TransmissionActivityAttributes.ContentState?
     private var pendingWork: Task<Void, Never>?
+    /// Activities being ended stay listed for a moment and must not be picked up again.
+    private var endedIDs: Set<String> = []
 
     /// Returns once iOS has every change made so far. A button's intent waits for this, because iOS can suspend the app
     /// as soon as the intent ends.
@@ -87,7 +89,7 @@ final class LiveActivityCoordinator {
             isPaused: false
         )
 
-        if let existingID = currentActivityID ?? Activity<TransmissionActivityAttributes>.activities.first?.id {
+        if let existingID = currentActivityID ?? Activity<TransmissionActivityAttributes>.activities.first(where: { !endedIDs.contains($0.id) })?.id {
             currentActivityID = existingID
             isActivityActive = true
             let now = Date()
@@ -122,7 +124,8 @@ final class LiveActivityCoordinator {
     }
 
     func endActivity() {
-        let targetIDs = Activity<TransmissionActivityAttributes>.activities.map(\.id)
+        let targetIDs = Activity<TransmissionActivityAttributes>.activities.map(\.id).filter { !endedIDs.contains($0) }
+        endedIDs.formUnion(targetIDs)
         currentActivityID = nil
         isActivityActive = false
         lastStatusNote = "Ended"
