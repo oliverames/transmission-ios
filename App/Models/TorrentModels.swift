@@ -362,8 +362,10 @@ struct TorrentItem: Identifiable, Hashable, Sendable {
         source = s.source
         downloadDir = s.downloadDir
         currentDir = s.currentDir
-        // The engine names its own command, which this app calls something else.
-        errorString = s.errorString.replacingOccurrences(of: "Set Location", with: "Move Data File…")
+        // The engine's advice is for a desktop: it mentions drives and a command this app does not have.
+        errorString = s.errorString.hasPrefix("No data found!")
+            ? "The files are missing. Put them back in the Files app, or use Verify Local Data and then resume to download them again."
+            : s.errorString
         status = TorrentStatusKind(rawValue: s.activity.rawValue) ?? .stopped
         errorType = s.errorType.rawValue
         priority = TorrentPriorityLevel(rawValue: s.priority.rawValue) ?? .normal

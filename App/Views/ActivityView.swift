@@ -131,7 +131,7 @@ struct ActivityView: View {
                                 endPoint: .bottom
                             )
                         )
-                        .interpolationMethod(.catmullRom)
+                        .interpolationMethod(.monotone)
 
                         LineMark(
                             x: .value("Time", sample.timestamp),
@@ -140,7 +140,7 @@ struct ActivityView: View {
                         )
                         .foregroundStyle(TransmissionTheme.downloadingBlue)
                         .lineStyle(StrokeStyle(lineWidth: 2.2, lineCap: .round))
-                        .interpolationMethod(.catmullRom)
+                        .interpolationMethod(.monotone)
 
                         AreaMark(
                             x: .value("Time", sample.timestamp),
@@ -155,7 +155,7 @@ struct ActivityView: View {
                                 endPoint: .bottom
                             )
                         )
-                        .interpolationMethod(.catmullRom)
+                        .interpolationMethod(.monotone)
 
                         LineMark(
                             x: .value("Time", sample.timestamp),
@@ -164,7 +164,7 @@ struct ActivityView: View {
                         )
                         .foregroundStyle(TransmissionTheme.seedingGreen)
                         .lineStyle(StrokeStyle(lineWidth: 2.0, lineCap: .round))
-                        .interpolationMethod(.catmullRom)
+                        .interpolationMethod(.monotone)
                     }
                 }
                 .chartYAxisLabel("MB/s")

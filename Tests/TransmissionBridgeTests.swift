@@ -346,6 +346,24 @@ final class TransmissionBridgeTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: copy.path))
     }
 
+    func testCopiesOfFinishedFilesNeverReplaceAnything() async throws {
+        let source = tempRoot.appending(path: "Album/Disc 1/01.flac")
+        try FileManager.default.createDirectory(at: source.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("song".utf8).write(to: source)
+        let target = tempRoot.appending(path: "Picked", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
+        let folder = try JSONDecoder().decode(CopyFolder.self, from: JSONEncoder().encode(CopyFolder(url: target)))
+
+        let first = try await folder.copy([(source, "Album/Disc 1/01.flac")], id: "a")
+        try Data("edited".utf8).write(to: first.appending(path: "Disc 1/01.flac"))
+        let second = try await folder.copy([(source, "Album/Disc 1/01.flac")], id: "a")
+
+        XCTAssertEqual(try String(contentsOf: first.appending(path: "Disc 1/01.flac"), encoding: .utf8), "edited")
+        XCTAssertEqual(second.lastPathComponent, "Album 2")
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: target.path).sorted(), ["Album", "Album 2"])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: source.path))
+    }
+
     private func reopenFromWhatIsOnDisk() throws {
         let onDisk = tempRoot.appendingPathComponent("ended", isDirectory: true)
         try FileManager.default.copyItem(at: URL(fileURLWithPath: bridge.configDir), to: onDisk)

@@ -40,6 +40,7 @@
 		A0ADAB35B880F9B81D531094 /* BackgroundTransferCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C1181DDF46DA2CC5A46FBAF /* BackgroundTransferCoordinator.swift */; };
 		A3BD712E4D7CEB96FD83D710 /* TransferIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 08B5CCEE05EC471981D5DA5B /* TransferIntents.swift */; };
 		A6B0B542D53E8922AEE59669 /* UIKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = C712E59728D34B07E165A8D9 /* UIKit.framework */; };
+		A880A465D8951F349B68ADB9 /* FilesAccess.swift in Sources */ = {isa = PBXBuildFile; fileRef = 08C9EBC15D4EB51091EFE79A /* FilesAccess.swift */; };
 		AF9A91228FD844D6D476CF87 /* QuickLook.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 2A4100084B42E4ACD860E989 /* QuickLook.framework */; };
 		B155DFE77C0A612122525DD7 /* LibTransmission.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = 5D45A4231BC76897AEEA2DF0 /* LibTransmission.xcframework */; };
 		B6E44E70327BDA0664A258F9 /* TransmissionActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5312D9030DBDCFAA64AF75F0 /* TransmissionActivityAttributes.swift */; };
@@ -51,6 +52,7 @@
 		CAF13EE7F590E7D125C923F1 /* TransmissionWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = ABD59304BE536FFBDE378414 /* TransmissionWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		CFD3D41FB9E0BC0CAB880C49 /* ActivityKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = C0D2CC2F9D573FBA80CE53B1 /* ActivityKit.framework */; };
 		D06CFA89C78E2020B212FF9B /* TransmissionLiveActivityView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C62DAEB49B98E187B1044926 /* TransmissionLiveActivityView.swift */; };
+		D3072017EB38178AAC55230E /* CopyFolder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F9E9ADB0FE2EFDA81D5AA1A /* CopyFolder.swift */; };
 		DB4FB531F2401067456B5CBB /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = F6760FAF890B0F55818A3DEB /* Foundation.framework */; };
 		E1911988CCEC859B6F3F0220 /* LiveActivityCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = FFDDD341E880186BB20A7308 /* LiveActivityCoordinator.swift */; };
 		EB18632C62E1F6BE2E28B89D /* TransmissionBridgeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 78CE4E8EA1C857344882FA6D /* TransmissionBridgeTests.swift */; };
@@ -102,6 +104,7 @@
 		03BC644A9A02A82EDAB23058 /* TorrentModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TorrentModels.swift; sourceTree = "<group>"; };
 		04A9E63071A51F10C1031F59 /* TransmissionTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransmissionTheme.swift; sourceTree = "<group>"; };
 		08B5CCEE05EC471981D5DA5B /* TransferIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransferIntents.swift; sourceTree = "<group>"; };
+		08C9EBC15D4EB51091EFE79A /* FilesAccess.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilesAccess.swift; sourceTree = "<group>"; };
 		0ADC4816E72F63C6F77624B4 /* TransfersView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransfersView.swift; sourceTree = "<group>"; };
 		0F1DC6D4128EC9A991656C99 /* TransmissionTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = TransmissionTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		1015AFEE1673C34BDD349DCD /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
@@ -121,6 +124,7 @@
 		5312D9030DBDCFAA64AF75F0 /* TransmissionActivityAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransmissionActivityAttributes.swift; sourceTree = "<group>"; };
 		5B376F64522532C144AA70E7 /* public_html */ = {isa = PBXFileReference; lastKnownFileType = folder; name = public_html; path = Vendor/transmission/web/public_html; sourceTree = SOURCE_ROOT; };
 		5D45A4231BC76897AEEA2DF0 /* LibTransmission.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = LibTransmission.xcframework; path = Vendor/LibTransmission.xcframework; sourceTree = "<group>"; };
+		6F9E9ADB0FE2EFDA81D5AA1A /* CopyFolder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CopyFolder.swift; sourceTree = "<group>"; };
 		71E2910BE176D60EE681047B /* libc++.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = "libc++.tbd"; path = "usr/lib/libc++.tbd"; sourceTree = SDKROOT; };
 		74F1637B5DB14751CFF3641D /* libiconv.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = libiconv.tbd; path = usr/lib/libiconv.tbd; sourceTree = SDKROOT; };
 		78CE4E8EA1C857344882FA6D /* TransmissionBridgeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransmissionBridgeTests.swift; sourceTree = "<group>"; };
@@ -209,6 +213,7 @@
 			children = (
 				8B4431848AE77464EE039179 /* ActivityView.swift */,
 				E1722C6E7BEAB41378EDB1F3 /* AddTorrentSheets.swift */,
+				08C9EBC15D4EB51091EFE79A /* FilesAccess.swift */,
 				4E94541B9891C2FED9020238 /* MenuChoice.swift */,
 				85F8815F37E40F591C79B5BE /* MessageLogView.swift */,
 				9C6BDAAFEFBF06F63A468014 /* PiecesMapView.swift */,
@@ -282,6 +287,7 @@
 			isa = PBXGroup;
 			children = (
 				2C1181DDF46DA2CC5A46FBAF /* BackgroundTransferCoordinator.swift */,
+				6F9E9ADB0FE2EFDA81D5AA1A /* CopyFolder.swift */,
 				FFDDD341E880186BB20A7308 /* LiveActivityCoordinator.swift */,
 			);
 			path = Services;
@@ -521,6 +527,8 @@
 				F6A6150BACF0FE4F806ACBC1 /* ActivityView.swift in Sources */,
 				3140CD0C48EAD8A545229053 /* AddTorrentSheets.swift in Sources */,
 				A0ADAB35B880F9B81D531094 /* BackgroundTransferCoordinator.swift in Sources */,
+				D3072017EB38178AAC55230E /* CopyFolder.swift in Sources */,
+				A880A465D8951F349B68ADB9 /* FilesAccess.swift in Sources */,
 				E1911988CCEC859B6F3F0220 /* LiveActivityCoordinator.swift in Sources */,
 				067DE43DFB2DED2A906505DB /* MenuChoice.swift in Sources */,
 				85AD79B53C1872471C9C1AAC /* MessageLogView.swift in Sources */,

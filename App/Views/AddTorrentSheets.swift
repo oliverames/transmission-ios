@@ -14,6 +14,7 @@ struct AddTorrentOptionsSheet: View {
     @State private var priority: TorrentPriorityLevel = .normal
     @State private var startImmediately: Bool = true
     @State private var trashSource: Bool = false
+    @State private var copyFolder: CopyFolder?
 
     var body: some View {
         NavigationStack {
@@ -62,6 +63,8 @@ struct AddTorrentOptionsSheet: View {
                         Text((path as NSString).lastPathComponent)
                             .foregroundStyle(.secondary)
                     }
+
+                    CopyFolderMenu(folder: $copyFolder)
 
                     if pending.sourceFileURL != nil {
                         Toggle("Delete .torrent File After Adding", isOn: $trashSource)
@@ -132,6 +135,7 @@ struct AddTorrentOptionsSheet: View {
                             groupID: selectedGroupID,
                             priority: priority,
                             startImmediately: startImmediately,
+                            copyFolder: copyFolder,
                             trashSourceFile: trashSource
                         )
                         dismiss()
@@ -142,6 +146,7 @@ struct AddTorrentOptionsSheet: View {
             .onAppear {
                 startImmediately = store.settings.startAddedTorrents
                 trashSource = store.trashSourceTorrentAfterAdd
+                copyFolder = store.defaultCopyFolder
                 selectedGroupID = store.autoAssignedGroup(name: pending.name, trackers: pending.trackers)?.id
             }
         }

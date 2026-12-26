@@ -70,12 +70,18 @@ struct RootView: View {
         .sheet(item: $store.pendingAdd, onDismiss: store.presentNextQueuedAdd) { pending in
             AddTorrentOptionsSheet(pending: pending)
         }
+        .sheet(item: $store.filesToExport) { export in
+            SaveToFilesView(urls: export.urls)
+                .ignoresSafeArea()
+        }
         #if DEBUG
         .sheet(item: $debugPresentedSheet) { screen in
             switch screen {
             case .quickLimits:
                 GlobalQuickOptionsSheet()
                     .presentationDetents([.medium, .large])
+                    // Clear glass over the blue pieces map makes switches that are off look on.
+                    .presentationBackground(.thickMaterial)
             case .addMagnet:
                 AddMagnetSheet()
             case .createTorrent:
@@ -283,6 +289,8 @@ private struct GlobalSpeedAccessoryBar: View {
         .sheet(isPresented: $isShowingQuickLimits) {
             GlobalQuickOptionsSheet()
                 .presentationDetents([.medium, .large])
+                // Clear glass over the blue pieces map makes switches that are off look on.
+                .presentationBackground(.thickMaterial)
         }
     }
 

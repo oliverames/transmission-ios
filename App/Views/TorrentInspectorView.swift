@@ -140,8 +140,10 @@ struct TorrentInspectorView: View {
                             moveSubfolder = ""
                             isShowingMoveAlert = true
                         } label: {
-                            Label("Move Data Folder…", systemImage: "folder")
+                            Label("Move Data File…", systemImage: "folder")
                         }
+
+                        TransferFilesButtons(item: item)
 
                         Divider()
 
@@ -222,7 +224,7 @@ struct TorrentInspectorView: View {
             } message: {
                 Text("Rename \"\(renameTargetPath)\".")
             }
-            .alert("Move Data Folder", isPresented: $isShowingMoveAlert) {
+            .alert("Move Data File", isPresented: $isShowingMoveAlert) {
                 TextField("Subfolder inside Downloads", text: $moveSubfolder)
                 Button("Move") {
                     store.moveTorrent(item.id, toSubfolder: moveSubfolder, moveData: true)
@@ -426,7 +428,7 @@ struct TorrentInspectorView: View {
                                     endPoint: .bottom
                                 )
                             )
-                            .interpolationMethod(.catmullRom)
+                            .interpolationMethod(.monotone)
 
                             LineMark(
                                 x: .value("Time", s.timestamp),
@@ -435,7 +437,7 @@ struct TorrentInspectorView: View {
                             )
                             .foregroundStyle(TransmissionTheme.downloadingBlue)
                             .lineStyle(StrokeStyle(lineWidth: 2.2, lineCap: .round))
-                            .interpolationMethod(.catmullRom)
+                            .interpolationMethod(.monotone)
 
                             AreaMark(
                                 x: .value("Time", s.timestamp),
@@ -450,7 +452,7 @@ struct TorrentInspectorView: View {
                                     endPoint: .bottom
                                 )
                             )
-                            .interpolationMethod(.catmullRom)
+                            .interpolationMethod(.monotone)
 
                             LineMark(
                                 x: .value("Time", s.timestamp),
@@ -459,7 +461,7 @@ struct TorrentInspectorView: View {
                             )
                             .foregroundStyle(TransmissionTheme.seedingGreen)
                             .lineStyle(StrokeStyle(lineWidth: 2.0, lineCap: .round))
-                            .interpolationMethod(.catmullRom)
+                            .interpolationMethod(.monotone)
                         }
                     }
                     .chartYAxisLabel("MB/s")

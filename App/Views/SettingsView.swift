@@ -22,6 +22,8 @@ struct SettingsView: View {
                         .multilineTextAlignment(.trailing)
                 }
 
+                CopyFolderMenu(folder: $store.defaultCopyFolder)
+
                 NavigationLink {
                     TransferGroupsSettingsView()
                 } label: {
@@ -30,7 +32,7 @@ struct SettingsView: View {
             } header: {
                 Text("Transfers")
             } footer: {
-                Text("Downloaded files are exposed directly in Apple's Files app under Transmission → Downloads.")
+                Text("Find downloads in the Files app under On My iPhone → Transmission → Downloads. Transmission downloads to and seeds from that folder. If you choose another one, it gets a copy when a transfer finishes.")
             }
 
             Section("Queues & Seeding") {
@@ -467,7 +469,7 @@ struct TransferGroupsSettingsView: View {
             }
         }
         .sheet(item: $editingGroup) { group in
-            GroupEditorSheet(group: group) { saved in
+            GroupEditorSheet(group: group, isNew: !store.groups.contains { $0.id == group.id }) { saved in
                 if let idx = store.groups.firstIndex(where: { $0.id == saved.id }) {
                     store.groups[idx] = saved
                 } else {
@@ -491,6 +493,7 @@ struct TransferGroupsSettingsView: View {
 
 private struct GroupEditorSheet: View {
     @State var group: TransferGroup
+    let isNew: Bool
     let onSave: (TransferGroup) -> Void
     @Environment(\.dismiss) private var dismiss
 
@@ -506,6 +509,8 @@ private struct GroupEditorSheet: View {
                                 .tag(preset)
                         }
                     }
+                    // The menu button draws its label in the picker's tint.
+                    .tint(group.colorPreset.color)
                 }
 
                 Section("Download Location") {
@@ -555,7 +560,7 @@ private struct GroupEditorSheet: View {
                     Text("Auto-Assign Rules")
                 }
             }
-            .navigationTitle("Edit Group")
+            .navigationTitle(isNew ? "New Group" : "Edit Group")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

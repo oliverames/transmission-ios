@@ -55,43 +55,46 @@ struct TransfersView: View {
                 }
             }
 
-            ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Section("Sort By") {
-                        ForEach(TransferSort.allCases) { option in
-                            MenuChoice(
-                                option.rawValue,
-                                subtitle: store.sortOption == option ? (store.sortAscending ? "Ascending" : "Descending") : nil,
-                                isSelected: store.sortOption == option
-                            ) {
-                                if store.sortOption == option {
-                                    store.sortAscending.toggle()
-                                } else {
-                                    store.sortOption = option
-                                    store.sortAscending = true
+            // With nothing to sort, the room goes to the title.
+            if !store.torrents.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Section("Sort By") {
+                            ForEach(TransferSort.allCases) { option in
+                                MenuChoice(
+                                    option.rawValue,
+                                    subtitle: store.sortOption == option ? (store.sortAscending ? "Ascending" : "Descending") : nil,
+                                    isSelected: store.sortOption == option
+                                ) {
+                                    if store.sortOption == option {
+                                        store.sortAscending.toggle()
+                                    } else {
+                                        store.sortOption = option
+                                        store.sortAscending = true
+                                    }
                                 }
                             }
                         }
-                    }
 
-                    if !store.groups.isEmpty {
-                        Section("Group Filter") {
-                            MenuChoice("All Groups", isSelected: store.selectedGroupFilter == nil) {
-                                store.selectedGroupFilter = nil
-                            }
-                            ForEach(store.groups) { group in
-                                MenuChoice(group.name, color: group.colorPreset.color, isSelected: store.selectedGroupFilter == group.id) {
-                                    store.selectedGroupFilter = group.id
+                        if !store.groups.isEmpty {
+                            Section("Group Filter") {
+                                MenuChoice("All Groups", isSelected: store.selectedGroupFilter == nil) {
+                                    store.selectedGroupFilter = nil
+                                }
+                                ForEach(store.groups) { group in
+                                    MenuChoice(group.name, color: group.colorPreset.color, isSelected: store.selectedGroupFilter == group.id) {
+                                        store.selectedGroupFilter = group.id
+                                    }
                                 }
                             }
                         }
+                    } label: {
+                        // The title shows when the menu moves into the overflow menu.
+                        Label("Sort and Filter", systemImage: "arrow.up.arrow.down")
                     }
-                } label: {
-                    // The title shows when the menu moves into the overflow menu.
-                    Label("Sort and Filter", systemImage: "arrow.up.arrow.down")
                 }
+                .visibilityPriority(.high)
             }
-            .visibilityPriority(.high)
 
             ToolbarItem(placement: .topBarPinnedTrailing) {
                 Menu {
@@ -240,7 +243,7 @@ struct TransfersView: View {
         } message: { item in
             Text("Rename \"\(item.name)\" and its top-level data path.")
         }
-        .alert("Move Data Folder", item: $torrentPendingMove) { item in
+        .alert("Move Data File", item: $torrentPendingMove) { item in
             TextField("Subfolder inside Downloads (blank for root)", text: $moveSubfolderText)
             Button("Move") {
                 store.moveTorrent(item.id, toSubfolder: moveSubfolderText, moveData: true)
@@ -390,8 +393,17 @@ struct TransfersView: View {
                 }
 
                 if items.isEmpty {
-                    ContentUnavailableView.search(text: store.searchText.isEmpty ? store.selectedFilter.rawValue : store.searchText)
-                        .padding(.top, 48)
+                    Group {
+                        if store.searchText.isEmpty {
+                            ContentUnavailableView(
+                                store.selectedFilter == .errors ? "No Errors" : "No \(store.selectedFilter.rawValue) Transfers",
+                                systemImage: "line.3.horizontal.decrease.circle"
+                            )
+                        } else {
+                            ContentUnavailableView.search(text: store.searchText)
+                        }
+                    }
+                    .padding(.top, 48)
                 } else {
                     LazyVStack(spacing: 10) {
                         ForEach(items) { item in
@@ -556,6 +568,8 @@ struct TransfersView: View {
         } label: {
             Label("Move Data File…", systemImage: "folder")
         }
+
+        TransferFilesButtons(item: item)
 
         Divider()
 
