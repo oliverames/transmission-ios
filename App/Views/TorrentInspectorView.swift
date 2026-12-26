@@ -88,9 +88,8 @@ struct TorrentInspectorView: View {
                             store.togglePlayPause(item)
                         }
                     } label: {
-                        Image(systemName: item.status.isActive ? "pause.fill" : "play.fill")
+                        Label(item.status.isActive ? "Pause" : "Resume", systemImage: item.status.isActive ? "pause.fill" : "play.fill")
                     }
-                    .accessibilityLabel(item.status.isActive ? "Pause" : "Resume")
 
                     Menu {
                         if item.status == .downloadWait || item.status == .seedWait || item.status == .stopped {
@@ -152,9 +151,8 @@ struct TorrentInspectorView: View {
                             Label("Remove Transfer…", systemImage: "trash")
                         }
                     } label: {
-                        Image(systemName: "ellipsis")
+                        Label("More Actions", systemImage: "ellipsis")
                     }
-                    .accessibilityLabel("More Actions")
                 }
             }
             .confirmationDialog("Remove Transfer?", isPresented: $isConfirmingRemove, titleVisibility: .visible) {

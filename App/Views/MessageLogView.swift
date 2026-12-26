@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct MessageLogView: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(TransmissionStore.self) private var store
     @State private var searchText = ""
     @State private var filterSeverity: LogSeverity? = nil
@@ -40,7 +41,7 @@ struct MessageLogView: View {
                                 .padding(.vertical, 2)
                                 .background(entry.level.color.opacity(0.14), in: Capsule())
 
-                            if !entry.name.isEmpty {
+                            if !entry.name.isEmpty, !dynamicTypeSize.isAccessibilitySize {
                                 Text(entry.name)
                                     .font(.caption.weight(.semibold))
                                     .lineLimit(1)
@@ -53,6 +54,11 @@ struct MessageLogView: View {
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
                                 .fixedSize()
+                        }
+
+                        if !entry.name.isEmpty, dynamicTypeSize.isAccessibilitySize {
+                            Text(entry.name)
+                                .font(.caption.weight(.semibold))
                         }
 
                         Text(entry.message)
@@ -88,22 +94,19 @@ struct MessageLogView: View {
                         }
                     }
                 } label: {
-                    Image(systemName: "line.3.horizontal.decrease")
+                    Label("Log Level and Filter", systemImage: "line.3.horizontal.decrease")
                 }
-                .accessibilityLabel("Log Level and Filter")
 
                 ShareLink(item: exportedLogText) {
-                    Image(systemName: "square.and.arrow.up")
+                    Label("Share Log", systemImage: "square.and.arrow.up")
                 }
-                .accessibilityLabel("Share Log")
                 .disabled(store.logEntries.isEmpty)
 
                 Button(role: .destructive) {
                     store.clearLogs()
                 } label: {
-                    Image(systemName: "trash")
+                    Label("Clear Log", systemImage: "trash")
                 }
-                .accessibilityLabel("Clear Log")
                 .disabled(store.logEntries.isEmpty)
             }
         }

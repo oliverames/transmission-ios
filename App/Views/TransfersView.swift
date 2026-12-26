@@ -87,9 +87,9 @@ struct TransfersView: View {
                         }
                     }
                 } label: {
-                    Image(systemName: "arrow.up.arrow.down")
+                    // The title shows when the menu moves into the overflow menu.
+                    Label("Sort and Filter", systemImage: "arrow.up.arrow.down")
                 }
-                .accessibilityLabel("Sort and Filter")
             }
             .visibilityPriority(.high)
 
@@ -127,10 +127,9 @@ struct TransfersView: View {
                         Label("Create .torrent File…", systemImage: "plus.square.on.square")
                     }
                 } label: {
-                    Image(systemName: "plus")
+                    Label("Add Transfer", systemImage: "plus")
                         .fontWeight(.semibold)
                 }
-                .accessibilityLabel("Add Transfer")
             }
 
             ToolbarOverflowMenu {

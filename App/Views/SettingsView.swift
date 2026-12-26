@@ -462,9 +462,8 @@ struct TransferGroupsSettingsView: View {
                 Button {
                     editingGroup = TransferGroup(name: "New Group", colorPreset: .blue)
                 } label: {
-                    Image(systemName: "plus")
+                    Label("Add Group", systemImage: "plus")
                 }
-                .accessibilityLabel("Add Group")
             }
         }
         .sheet(item: $editingGroup) { group in
