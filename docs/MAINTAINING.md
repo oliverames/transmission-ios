@@ -32,9 +32,8 @@ What the code and the README do not say. Open work is in the [issues](https://gi
 
 **Next:**
 
-1. Review and merge the branch `list-on-return` ([#13](https://github.com/oliverames/transmission-ios/issues/13)).
-2. Work through the device checks in [#5](https://github.com/oliverames/transmission-ios/issues/5).
-3. Fix the title that disappears after a text size change ([#9](https://github.com/oliverames/transmission-ios/issues/9)).
+1. Work through the device checks in [#5](https://github.com/oliverames/transmission-ios/issues/5).
+2. Fix the title that disappears after a text size change ([#9](https://github.com/oliverames/transmission-ios/issues/9)).
 
 ## Things that cost time
 
@@ -53,9 +52,12 @@ What the code and the README do not say. Open work is in the [issues](https://gi
 
 **Engine**
 - Take the bridge's `_sessionMutex` before the engine's lock. Never wait for the engine while holding its lock.
-- Save the engine's state after a rename, a move or a removal, or a restart loses it. The bridge also drops missing transfers before the engine loads ([#16](https://github.com/oliverames/transmission-ios/issues/16)).
+- Save the engine's state after adding, starting, renaming, moving or removing, or a restart loses it. The engine itself saves every six minutes and at a clean stop, and iOS rarely gives it one. A new transfer without its resume file comes back in the default folder. The bridge also drops missing transfers before the engine loads ([#16](https://github.com/oliverames/transmission-ios/issues/16)).
+- The engine accepts peers on 127.0.0.1 only when they connect to it, never from a tracker, and turns them away until the transfer has started. `MetadataPeer` in the tests works that way.
 - The `NSURLSession` backend has to apply speed limits and check for status 206 itself, as `libcurl` did.
 
 **Files**
 - Downloads stay in the app's own folder. A folder that iCloud Drive or another app manages is not reliable in the background, so finished files are copied to the chosen folder.
-- As on the desktop, a transfer whose name matches files already in Downloads reuses or overwrites them.
+- Nothing may write over files that were there before a download, unless the person chose it after a full check. `Bridge/TRExistingFiles.h` holds the rules, and every way of adding goes through it. A magnet link is checked when the engine reports its details, before it opens any file.
+- After a check, the engine adds ".part" to files that do not match. `TRCheckExistingFiles` gives them their names back.
+- Renaming and changing the location through Remote Access bypass this ([#17](https://github.com/oliverames/transmission-ios/issues/17)).
