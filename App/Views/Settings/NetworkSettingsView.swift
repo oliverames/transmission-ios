@@ -52,16 +52,22 @@ struct NetworkSettingsView: View {
                 Text("Checking…")
             }
         case .open:
-            Label("Port Open", systemImage: "checkmark.circle.fill")
-                .foregroundStyle(TransmissionTheme.seedingGreen)
+            portResult("Port Open", icon: "checkmark.circle.fill", color: TransmissionTheme.seedingGreen)
         case .closed:
-            Label("Port Closed", systemImage: "xmark.circle.fill")
-                .foregroundStyle(TransmissionTheme.errorRed)
+            portResult("Port Closed", icon: "xmark.circle.fill", color: TransmissionTheme.errorRed)
         case .error:
-            Label("Check Failed", systemImage: "exclamationmark.triangle.fill")
-                .foregroundStyle(TransmissionTheme.checkingYellow)
+            portResult("Check Failed", icon: "exclamationmark.triangle.fill", color: TransmissionTheme.checkingYellow)
         case .unknown:
             EmptyView()
         }
+    }
+
+    /// Not a Label, which takes its size from a form's rows and stretches this one.
+    private func portResult(_ text: LocalizedStringKey, icon: String, color: Color) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: icon).accessibilityHidden(true)
+            Text(text)
+        }
+        .foregroundStyle(color)
     }
 }
