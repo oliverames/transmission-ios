@@ -207,6 +207,9 @@ struct TorrentInspectorView: View {
                 if isUploading {
                     metric("Size", TRFormat.bytes(item.sizeWhenDone))
                     metric("Uploaded", TRFormat.bytes(item.uploadedEver))
+                } else if !item.hasMetadata {
+                    metric("Size", "Not known yet")
+                    metric("Upload", TRFormat.compactSpeed(item.uploadSpeed))
                 } else {
                     metric("Downloaded", "\(TRFormat.bytes(item.sizeWhenDone - min(item.leftUntilDone, item.sizeWhenDone))) of \(TRFormat.bytes(item.sizeWhenDone))")
                     metric("Upload", TRFormat.compactSpeed(item.uploadSpeed))
