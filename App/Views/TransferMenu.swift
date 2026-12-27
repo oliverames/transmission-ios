@@ -143,7 +143,7 @@ struct RemovalRequest: Identifiable, Equatable {
     var deleteTitle: String {
         copiedTo == nil
             ? "Remove and Delete \(files) (\(TRFormat.bytes(bytes)))"
-            : "Remove and Delete Transmission's \(files) (\(TRFormat.bytes(bytes)))"
+            : "Delete Transmission's \(files) (\(TRFormat.bytes(bytes)))"
     }
 
     var keepTitle: String { bytes > 0 ? "Remove From List, Keep \(files)" : "Remove From List" }
