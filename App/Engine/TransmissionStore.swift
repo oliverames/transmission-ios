@@ -234,15 +234,19 @@ final class TransmissionStore {
 
     /// What the transfers are doing, for when no data moves.
     var activitySummary: String {
-        guard !torrents.isEmpty else { return "No transfers" }
         let paused = pausedTorrentCount
+        return paused > 0 && activeTorrentCount > 0 ? "\(activityState) • \(paused) paused" : activityState
+    }
+
+    /// The same without the paused count, for when space is short.
+    var activityState: String {
+        guard !torrents.isEmpty else { return "No transfers" }
         guard activeTorrentCount > 0 else { return "All paused" }
         // The most promising download speaks for the rest.
         let order: [TransferPhase] = [.finishing, .connecting, .gettingDetails, .nothingArriving, .tryingPeers, .findingPeers, .trackersUnreachable, .noPeersFound, .offline, .checking, .waiting]
         let phases = Set(torrents.map(\.phase))
         let state = order.first(where: phases.contains)?.label ?? (seedingTorrentCount > 0 ? "Seeding" : "Idle")
-        let short = state == TransferPhase.noPeersFound.label ? "No peers found" : state
-        return paused > 0 ? "\(short) • \(paused) paused" : short
+        return state == TransferPhase.noPeersFound.label ? "No peers found" : state
     }
 
     /// How many transfers run, with the paused ones counted apart.

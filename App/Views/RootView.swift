@@ -429,7 +429,7 @@ struct GlobalSpeedAccessoryBar: View {
                         .fixedSize()
                 }
             } else {
-                Text(store.activitySummary)
+                Text(showsCount ? store.activitySummary : store.activityState)
                     .font(.caption.weight(.semibold))
                     .lineLimit(1)
             }
