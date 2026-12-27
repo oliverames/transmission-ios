@@ -39,7 +39,7 @@ What the code and the README do not say. Open work is in the [issues](https://gi
 - iOS ends a continued task whose progress stands still and shows "Task failed", whatever the app reports. On an iPhone Duo with iOS 27 this took 33 to 34 seconds in eight of nine timed runs, and 67 in the other. The limit is not documented.
 - If the app sets a title and calls `setTaskCompleted(success: true)` first, iOS shows the app's own words. `BackgroundDownload.swift` does this after 25 seconds without data. It also counts bytes and keeps finished downloads in the total, so progress never goes back.
 - A "Task failed" tile stays, listed above newer ones, until the app is closed. Close the app between tests, or an old tile looks like a new failure.
-- iOS closes an app that keeps `beginBackgroundTask` time too long, so hand it back early.
+- iOS closes an app that keeps `beginBackgroundTask` time too long, so hand it back early. RunningBoard then logs code `0x2182BAD2`, and there is no crash report. On an overloaded Mac the simulator gives a background app almost no processor time, so this can happen there even when the code is right ([#14](https://github.com/oliverames/transmission-ios/issues/14)).
 - A closure from a main-actor class that iOS calls on another queue crashes the app on a device, even if it works in the simulator.
 
 **iPhone Duo**
