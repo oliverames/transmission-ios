@@ -267,6 +267,54 @@ final class TransmissionBridgeTests: XCTestCase {
         XCTAssertEqual(bridge.allTorrents().map(\.isSequentialDownload), [true])
     }
 
+    /// Otherwise the engine looks for the removed transfer's file, and logs an error, at every later launch.
+    func testRemovedTransferIsForgottenWhenTheAppIsEnded() throws {
+        let id = addPausedMagnet(downloadDir: nil)
+        bridge.saveTransfers()
+        XCTAssertEqual(try savedQueue().count, 1)
+
+        bridge.removeTorrent(id, deleteLocalData: false)
+        // Applying settings returns once the engine has finished the work queued before it.
+        bridge.applySessionSettings(bridge.sessionSettings())
+        XCTAssertEqual(try savedQueue(), [])
+
+        try reopenFromWhatIsOnDisk()
+        XCTAssertTrue(bridge.allTorrents().isEmpty)
+    }
+
+    func testMissingTransfersAreForgottenButUnreadableOnesAreReported() throws {
+        _ = addPausedMagnet(downloadDir: nil)
+        bridge.saveTransfers()
+        let kept = try savedQueue()
+        let configDir = URL(fileURLWithPath: bridge.configDir)
+        bridge.stop(withTimeout: 1.0)
+
+        // A folder can't be read as a torrent file.
+        let unreadable = try XCTUnwrap(folder(holding: XCTUnwrap(kept.first), in: configDir)).appendingPathComponent("unreadable.torrent")
+        try FileManager.default.createDirectory(at: unreadable, withIntermediateDirectories: true)
+        try JSONEncoder().encode(["missing.torrent", "unreadable.torrent"] + kept)
+            .write(to: configDir.appendingPathComponent("queue.json"))
+
+        bridge = TRSessionBridge(configDir: configDir.path, downloadDir: tempRoot.appendingPathComponent("downloads").path)
+        _ = bridge.drainLogMessages()
+        XCTAssertTrue(bridge.start())
+        XCTAssertEqual(bridge.allTorrents().count, 1)
+        XCTAssertFalse(try savedQueue().contains("missing.torrent"))
+        let errors = bridge.drainLogMessages().filter { $0.level == .error }.map(\.message)
+        XCTAssertFalse(errors.contains { $0.contains("missing.torrent") }, "\(errors)")
+        XCTAssertTrue(errors.contains { $0.contains("unreadable.torrent") }, "\(errors)")
+    }
+
+    private func savedQueue() throws -> [String] {
+        let file = URL(fileURLWithPath: bridge.configDir).appendingPathComponent("queue.json")
+        return try JSONDecoder().decode([String].self, from: Data(contentsOf: file))
+    }
+
+    private func folder(holding name: String, in directory: URL) throws -> URL? {
+        try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+            .first { FileManager.default.fileExists(atPath: $0.appendingPathComponent(name).path) }
+    }
+
     /// Losing either change would leave the transfer looking for its files in the wrong place.
     func testRenamingAndMovingSurviveTheAppBeingEnded() async throws {
         let contents = Data("hello".utf8)

@@ -5,7 +5,10 @@
 #import "TRSessionBridge.h"
 #import "TREngineLock.h"
 
+#include <sys/stat.h>
+
 #include <atomic>
+#include <cerrno>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -378,6 +381,34 @@ NSError* TRError(NSInteger code, NSString* message)
 
 @end
 
+/// Takes transfers whose file no longer exists out of the saved list. The engine would report each one as an error at
+/// every launch and never drop it. Files that exist but can't be read stay, so the engine still reports those.
+static void TRForgetMissingTransfers(NSString* configDir, NSString* torrentFolder)
+{
+    NSString* path = [configDir stringByAppendingPathComponent:@"queue.json"];
+    NSData* data = [NSData dataWithContentsOfFile:path];
+    NSArray* saved = data != nil ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+    if (![saved isKindOfClass:NSArray.class])
+    {
+        return;
+    }
+
+    NSIndexSet* kept = [saved indexesOfObjectsPassingTest:^BOOL(id name, NSUInteger, BOOL*) {
+        if (![name isKindOfClass:NSString.class])
+        {
+            return YES;
+        }
+        struct stat info;
+        char const* const file = [torrentFolder stringByAppendingPathComponent:name].fileSystemRepresentation;
+        return stat(file, &info) == 0 || errno != ENOENT;
+    }];
+    if (kept.count < saved.count)
+    {
+        NSData* json = [NSJSONSerialization dataWithJSONObject:[saved objectsAtIndexes:kept] options:0 error:nil];
+        [json writeToFile:path options:NSDataWritingAtomic error:nil];
+    }
+}
+
 // MARK: - TRSessionBridge
 
 @implementation TRSessionBridge
@@ -500,6 +531,7 @@ NSError* TRError(NSInteger code, NSString* message)
     }
 
     // Load previously saved torrents
+    TRForgetMissingTransfers(_configDir, TRNSStringFromStd(TRTorrentFolder(_session)));
     tr_ctor* ctor = tr_ctorNew(_session);
     tr_sessionLoadTorrents(_session, ctor);
     tr_ctorFree(ctor);
@@ -1527,6 +1559,8 @@ NSError* TRError(NSInteger code, NSString* message)
     if (auto* tor = _session ? tr_torrentFindFromId(_session, static_cast<tr_torrent_id_t>(torrentId)) : nullptr)
     {
         tr_torrentRemove(tor, deleteLocalData ? true : false);
+        // An app that ends before the engine's next save would look for the removed transfer again.
+        TRSaveTransfersAfterQueuedWork(_session);
     }
 }
 

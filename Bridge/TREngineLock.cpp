@@ -40,6 +40,7 @@ void TRSaveTransfers(tr_session* session)
     {
         torrent->save_resume_file();
     }
+    session->torrent_queue().to_file();
 }
 
 void TRSaveTransfersAfterQueuedWork(tr_session* session)
@@ -48,4 +49,9 @@ void TRSaveTransfersAfterQueuedWork(tr_session* session)
     {
         session->run_in_session_thread([session]() { TRSaveTransfers(session); });
     }
+}
+
+std::string TRTorrentFolder(tr_session const* session)
+{
+    return std::string{ session->torrentDir() };
 }
