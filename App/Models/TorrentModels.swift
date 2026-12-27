@@ -79,7 +79,7 @@ enum TransferFilter: String, CaseIterable, Identifiable, Sendable {
     /// Shown when nothing matches.
     var emptyTitle: String {
         switch self {
-        case .all: String(localized: "No All Transfers")
+        case .all: String(localized: "No Transfers")
         case .active: String(localized: "No Active Transfers")
         case .downloading: String(localized: "No Downloading Transfers")
         case .seeding: String(localized: "No Seeding Transfers")
