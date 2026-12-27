@@ -163,9 +163,9 @@ struct SpeedField: View {
                     .accessibilityHidden(true)
             }
             if isTyping {
-                // As wide as the stepper, so the number stays where it is.
+                // The size of the stepper, so nothing moves.
                 DoneTypingButton(isTyping: $isTyping)
-                    .frame(minWidth: 94)
+                    .frame(minWidth: 94, minHeight: 32)
             } else {
                 Stepper(title, value: $speed, in: range, step: step)
                     .labelsHidden()
