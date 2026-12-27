@@ -301,6 +301,13 @@ typedef NS_ENUM(NSInteger, TRCompleteness) { TRCompletenessLeech = 0, TRComplete
 @property(nonatomic, copy) NSString* rpcWhitelist;
 @end
 
+/// What already has the name a download is about to get.
+typedef NS_ENUM(NSInteger, TRNameUse) {
+    TRNameUseFree = 0,
+    TRNameUseFiles,
+    TRNameUseTransfer
+};
+
 @interface TRTorrentCreatorHandle : NSObject
 - (void)cancel;
 @end
@@ -320,6 +327,12 @@ typedef NS_ENUM(NSInteger, TRCompleteness) { TRCompletenessLeech = 0, TRComplete
 @property(nonatomic, copy, nullable) void (^onIdleLimitHit)(NSInteger torrentId);
 @property(nonatomic, copy, nullable) void (^onAltSpeedChanged)(BOOL active, BOOL userDriven);
 @property(nonatomic, copy, nullable) void (^onRPCChanged)(void);
+/// The name of a magnet link's files, or of a transfer added through Remote Access, was taken.
+/// The transfer went to a new folder inside the one it was meant for, before it wrote anything.
+@property(nonatomic, copy, nullable) void (^onKeptApart)(NSInteger torrentId, TRNameUse use);
+/// The check of files that were there before is done. 100 means that the transfer uses them now, and -1 that another
+/// transfer has taken them, so this one stays in its own folder.
+@property(nonatomic, copy, nullable) void (^onExistingFilesChecked)(NSInteger torrentId, NSInteger matchingPercent);
 
 - (instancetype)initWithConfigDir:(NSString*)configDir downloadDir:(NSString*)downloadDir;
 - (BOOL)start;
@@ -327,6 +340,8 @@ typedef NS_ENUM(NSInteger, TRCompleteness) { TRCompletenessLeech = 0, TRComplete
 - (void)saveSettings;
 /// Saves the progress of every transfer, so it survives iOS ending the app.
 - (void)saveTransfers;
+/// The same without waiting for it, for saving now and then while transfers run.
+- (void)saveTransfersInBackground;
 /// Returns once the engine has carried out what it was asked so far, such as pausing. Waits two seconds at most.
 - (void)waitForQueuedWork;
 
@@ -334,7 +349,21 @@ typedef NS_ENUM(NSInteger, TRCompleteness) { TRCompletenessLeech = 0, TRComplete
 + (nullable TRMetainfoPreview*)inspectTorrentData:(NSData*)data error:(NSError* _Nullable* _Nullable)error;
 + (nullable TRMetainfoPreview*)inspectMagnetLink:(NSString*)magnet error:(NSError* _Nullable* _Nullable)error;
 
+// Files that were there before a download with the same name
+- (TRNameUse)useOfName:(NSString*)name inFolder:(NSString*)folder;
+/// The folder that a download gets when its name is taken.
+- (NSString*)newFolderForName:(NSString*)name isFile:(BOOL)isFile inFolder:(NSString*)folder;
+/// Pauses a transfer and compares it with the files in `folder`, without changing them. It uses them if they all match,
+/// and otherwise stays where it is. `madeFolder` is the one it got when its name was taken, and is deleted if unused.
+- (void)checkExistingFilesOf:(NSInteger)torrentId inFolder:(NSString*)folder leaving:(NSString*)madeFolder;
+/// From 0 to 1, or -1 when no check of this transfer is running.
+- (double)progressOfExistingFilesCheck:(NSString*)hashString;
+/// Starts a transfer over files that didn't match, and reports it like a check. Files that weren't compared under their
+/// present names are compared first.
+- (void)overwriteExistingFilesOf:(NSInteger)torrentId inFolder:(NSString*)folder leaving:(NSString*)madeFolder;
+
 // Adding torrents (returns torrentId > 0 on success, -1 on failure; sets duplicateName if duplicate)
+// A download whose name is taken goes to a new folder.
 - (NSInteger)addTorrentData:(NSData*)data
                 downloadDir:(nullable NSString*)downloadDir
                      paused:(BOOL)paused

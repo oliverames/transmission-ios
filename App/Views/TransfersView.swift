@@ -1,5 +1,4 @@
 import SwiftUI
-import UniformTypeIdentifiers
 
 struct TransfersView: View {
     /// Only a side-by-side layout marks the open transfer in the list.
@@ -43,7 +42,7 @@ struct TransfersView: View {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("Done") { setSelecting(false) }
                 }
-            } else if highlightsSelection && !showsTitleInList {
+            } else if highlightsSelection {
                 // As large as the name of the transfer beside it. The system's title is smaller here.
                 ToolbarItem(placement: .title) {
                     Text("Transfers")
@@ -53,8 +52,9 @@ struct TransfersView: View {
                 }
             }
 
-            // With nothing to sort, the room goes to the title.
-            if !store.torrents.isEmpty {
+            // With nothing to sort, the room goes to the title. Beside a transfer there is just too little room, and the
+            // button would come and go.
+            if !store.torrents.isEmpty && !highlightsSelection {
                 ToolbarItem(placement: .topBarTrailing) {
                     SortAndFilterMenu(counts: filterCounts)
                         .equatable()
@@ -106,6 +106,10 @@ struct TransfersView: View {
 
             ToolbarOverflowMenu {
                 if !store.torrents.isEmpty {
+                    if highlightsSelection {
+                        SortAndFilterMenu(counts: filterCounts)
+                            .equatable()
+                    }
                     Button {
                         setSelecting(true)
                     } label: {
@@ -161,35 +165,6 @@ struct TransfersView: View {
             }
         }
         .modifier(RenameAlert(request: $pendingRename))
-        .onDrop(of: [.torrent, .fileURL, .url, .plainText], isTargeted: nil) { providers in
-            handleDroppedProviders(providers)
-        }
-    }
-
-    private func handleDroppedProviders(_ providers: [NSItemProvider]) -> Bool {
-        var accepted = false
-        for provider in providers {
-            if provider.hasItemConformingToTypeIdentifier(UTType.torrent.identifier) {
-                accepted = true
-                provider.loadDataRepresentation(forTypeIdentifier: UTType.torrent.identifier) { data, _ in
-                    guard let data else { return }
-                    Task { @MainActor in store.prepareAddTorrentData(data) }
-                }
-            } else if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) {
-                accepted = true
-                _ = provider.loadObject(ofClass: URL.self) { url, _ in
-                    guard let url else { return }
-                    Task { @MainActor in store.handleIncomingURL(url) }
-                }
-            } else if provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier) {
-                accepted = true
-                _ = provider.loadObject(ofClass: String.self) { text, _ in
-                    guard let text, text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().hasPrefix("magnet:") else { return }
-                    Task { @MainActor in store.prepareAddMagnet(text) }
-                }
-            }
-        }
-        return accepted
     }
 
     private var subtitleText: String {
@@ -271,125 +246,121 @@ struct TransfersView: View {
         }
     }
 
-    /// Beside an open transfer, the toolbar's buttons leave no room for the title at accessibility text sizes.
-    private var showsTitleInList: Bool {
-        highlightsSelection && dynamicTypeSize.isAccessibilitySize
-    }
-
     private var transfersScrollView: some View {
         let items = store.filteredTorrents
         let canReorder = store.sortOption == .queueOrder && store.sortAscending && store.selectedFilter == .all && store.searchText.isEmpty && store.selectedGroupFilter == nil && !isSelecting
 
-        return ScrollView {
-            VStack(spacing: 10) {
-                if showsTitleInList {
-                    Text("Transfers")
-                        .font(.title3.weight(.bold))
-                        .accessibilityAddTraits(.isHeader)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+        let added = items.first { $0.id == store.addedTorrentID }?.id
+
+        return ScrollViewReader { proxy in
+            ScrollView {
+                VStack(spacing: 10) {
+                    filterBar
                         .padding(.horizontal, 16)
-                }
+                        .padding(.top, 6)
 
-                filterBar
-                    .padding(.horizontal, 16)
-                    .padding(.top, 6)
-
-                if let pause = store.backgroundCoordinator.pause {
-                    BackgroundPauseNote(pause: pause) {
-                        withAnimation(.snappy) { store.backgroundCoordinator.dismissPause() }
+                    if let pause = store.backgroundCoordinator.pause {
+                        BackgroundPauseNote(pause: pause) {
+                            withAnimation(.snappy) { store.backgroundCoordinator.dismissPause() }
+                        }
+                        .padding(.horizontal, 16)
                     }
-                    .padding(.horizontal, 16)
-                }
 
-                if dynamicTypeSize.isAccessibilitySize && !isSelecting {
-                    GlobalSpeedAccessoryBar(largestTextSize: .accessibility1)
-                        .frame(minHeight: 56)
-                        .padding(.horizontal, 16)
-                }
+                    if dynamicTypeSize.isAccessibilitySize && !isSelecting {
+                        GlobalSpeedAccessoryBar(largestTextSize: .accessibility1)
+                            .frame(minHeight: 56)
+                            .padding(.horizontal, 16)
+                    }
 
-                if let groupID = store.selectedGroupFilter,
-                   let group = store.groups.first(where: { $0.id == groupID }) {
-                    HStack {
-                        Label("Group: \(group.name)", systemImage: "circle.fill")
+                    if let groupID = store.selectedGroupFilter,
+                       let group = store.groups.first(where: { $0.id == groupID }) {
+                        HStack {
+                            Label("Group: \(group.name)", systemImage: "circle.fill")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(group.colorPreset.color)
+                            Spacer()
+                            Button("Clear") {
+                                store.selectedGroupFilter = nil
+                            }
                             .font(.caption.weight(.semibold))
-                            .foregroundStyle(group.colorPreset.color)
-                        Spacer()
-                        Button("Clear") {
-                            store.selectedGroupFilter = nil
                         }
-                        .font(.caption.weight(.semibold))
+                        .padding(.horizontal, 18)
                     }
-                    .padding(.horizontal, 18)
+
+                    if items.isEmpty {
+                        Group {
+                            if store.searchText.isEmpty {
+                                ContentUnavailableView(
+                                    store.selectedFilter == .errors ? "No Errors" : "No \(store.selectedFilter.rawValue) Transfers",
+                                    systemImage: "line.3.horizontal.decrease.circle"
+                                )
+                            } else {
+                                ContentUnavailableView.search(text: store.searchText)
+                            }
+                        }
+                        .padding(.top, 48)
+                    } else {
+                        LazyVStack(spacing: 10) {
+                            ForEach(items) { item in
+                                rowContainer(for: item)
+                                    .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                                        Button {
+                                            store.togglePlayPause(item)
+                                        } label: {
+                                            Label(
+                                                item.status.isActive ? "Pause" : "Resume",
+                                                systemImage: item.status.isActive ? "pause.fill" : "play.fill"
+                                            )
+                                        }
+                                        .tint(item.status.isActive ? .orange : TransmissionTheme.downloadingBlue)
+
+                                        Button {
+                                            store.verifyTorrent(item.id)
+                                        } label: {
+                                            Label("Verify", systemImage: "checkmark.shield")
+                                        }
+                                        .tint(TransmissionTheme.checkingYellow)
+                                    }
+                                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                        Button(role: .destructive) {
+                                            pendingRemoval = RemovalRequest([item], in: store.downloadFolders, adopted: store.existingFiles.adopted)
+                                        } label: {
+                                            Label("Remove", systemImage: "trash")
+                                        }
+
+                                        Button {
+                                            store.reannounceTorrent(item.id)
+                                        } label: {
+                                            Label("Update Tracker", systemImage: "antenna.radiowaves.left.and.right")
+                                        }
+                                        .tint(.indigo)
+                                        .disabled(!item.canManualAnnounce)
+                                    }
+                                    .contextMenu { menu(for: item) }
+                                    .overlay {
+                                        if !isSelecting, pendingRemoval?.ids == [item.id] {
+                                            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                                .strokeBorder(TransmissionTheme.errorRed, lineWidth: 2)
+                                        }
+                                    }
+                                    .removalQuestion(isSelecting ? .constant(nil) : removal(of: [item.id]))
+                            }
+                            .reorderable()
+                        }
+                        .reorderContainer(for: TorrentItem.self, isEnabled: canReorder) { difference in
+                            var ordered = items
+                            applyReorder(difference, to: &ordered)
+                            store.reorderQueue(orderedIDs: ordered.map(\.id))
+                        }
+                        // The reorder container claims every drag over the list, also files from other apps.
+                        .dropsTransfers()
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, isSelecting ? 84 : 24)
+                    }
                 }
-
-                if items.isEmpty {
-                    Group {
-                        if store.searchText.isEmpty {
-                            ContentUnavailableView(
-                                store.selectedFilter == .errors ? "No Errors" : "No \(store.selectedFilter.rawValue) Transfers",
-                                systemImage: "line.3.horizontal.decrease.circle"
-                            )
-                        } else {
-                            ContentUnavailableView.search(text: store.searchText)
-                        }
-                    }
-                    .padding(.top, 48)
-                } else {
-                    LazyVStack(spacing: 10) {
-                        ForEach(items) { item in
-                            rowContainer(for: item)
-                                .swipeActions(edge: .leading, allowsFullSwipe: true) {
-                                    Button {
-                                        store.togglePlayPause(item)
-                                    } label: {
-                                        Label(
-                                            item.status.isActive ? "Pause" : "Resume",
-                                            systemImage: item.status.isActive ? "pause.fill" : "play.fill"
-                                        )
-                                    }
-                                    .tint(item.status.isActive ? .orange : TransmissionTheme.downloadingBlue)
-
-                                    Button {
-                                        store.verifyTorrent(item.id)
-                                    } label: {
-                                        Label("Verify", systemImage: "checkmark.shield")
-                                    }
-                                    .tint(TransmissionTheme.checkingYellow)
-                                }
-                                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                                    Button(role: .destructive) {
-                                        pendingRemoval = RemovalRequest([item], in: store.downloadFolders)
-                                    } label: {
-                                        Label("Remove", systemImage: "trash")
-                                    }
-
-                                    Button {
-                                        store.reannounceTorrent(item.id)
-                                    } label: {
-                                        Label("Update Tracker", systemImage: "antenna.radiowaves.left.and.right")
-                                    }
-                                    .tint(.indigo)
-                                    .disabled(!item.canManualAnnounce)
-                                }
-                                .contextMenu { menu(for: item) }
-                                .overlay {
-                                    if !isSelecting, pendingRemoval?.ids == [item.id] {
-                                        RoundedRectangle(cornerRadius: 18, style: .continuous)
-                                            .strokeBorder(TransmissionTheme.errorRed, lineWidth: 2)
-                                    }
-                                }
-                                .removalQuestion(isSelecting ? .constant(nil) : removal(of: [item.id]))
-                        }
-                        .reorderable()
-                    }
-                    .reorderContainer(for: TorrentItem.self, isEnabled: canReorder) { difference in
-                        var ordered = items
-                        applyReorder(difference, to: &ordered)
-                        store.reorderQueue(orderedIDs: ordered.map(\.id))
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, isSelecting ? 84 : 24)
-                }
+            }
+            .onChange(of: added) {
+                if let added { withAnimation { proxy.scrollTo(added, anchor: .center) } }
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -447,7 +418,7 @@ struct TransfersView: View {
         TransferMenu(
             state: store.menuState(for: item),
             rename: { pendingRename = RenameRequest($0) },
-            remove: { pendingRemoval = RemovalRequest([$0], in: store.downloadFolders) }
+            remove: { pendingRemoval = RemovalRequest([$0], in: store.downloadFolders, adopted: store.existingFiles.adopted) }
         )
         .equatable()
     }
@@ -508,7 +479,7 @@ struct TransfersView: View {
                 Spacer()
 
                 Button(role: .destructive) {
-                    pendingRemoval = RemovalRequest(store.torrents.filter { selectedIDs.contains($0.id) }, in: store.downloadFolders)
+                    pendingRemoval = RemovalRequest(store.torrents.filter { selectedIDs.contains($0.id) }, in: store.downloadFolders, adopted: store.existingFiles.adopted)
                 } label: {
                     Image(systemName: "trash")
                         .frame(width: 44, height: 44)

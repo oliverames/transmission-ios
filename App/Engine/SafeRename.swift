@@ -8,7 +8,8 @@ extension TRSessionBridge {
         let transfers = allTorrents()
         guard let item = transfers.first(where: { $0.torrentId == id }) else { return "It is no longer in the list." }
         // The engine names files by what its check found, and would miss a new name.
-        guard ![.checkWait, .checking].contains(TorrentItem(snapshot: item).status) else {
+        guard ![.checkWait, .checking].contains(TorrentItem(snapshot: item).status),
+              progress(ofExistingFilesCheck: item.hashString) < 0 else {
             return "Transmission is checking the files. Rename them when it is done."
         }
         let isWholeTransfer = !oldPath.contains("/")

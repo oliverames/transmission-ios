@@ -30,6 +30,7 @@ struct GroupsSettingsView: View {
                             .font(.caption)
                             .foregroundStyle(.tertiary)
                     }
+                    .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
             }
@@ -135,6 +136,9 @@ private struct GroupEditorSheet: View {
 
                 Section {
                     Toggle("Auto-Assign Matching Transfers", isOn: $group.usesAutoAssignRules)
+                        .onChange(of: group.usesAutoAssignRules) { _, isOn in
+                            if isOn, group.rules.isEmpty { group.rules = [GroupAutoAssignRule()] }
+                        }
                     if group.usesAutoAssignRules {
                         Picker("Match", selection: $group.matchAllRules) {
                             Text("Any Rule").tag(false)
@@ -142,7 +146,7 @@ private struct GroupEditorSheet: View {
                         }
 
                         ForEach($group.rules) { $rule in
-                            VStack(spacing: 8) {
+                            VStack(alignment: .leading, spacing: 8) {
                                 HStack {
                                     Picker("Field", selection: $rule.field) {
                                         ForEach(GroupRuleField.allCases) { f in Text(f.rawValue).tag(f) }
@@ -173,13 +177,16 @@ private struct GroupEditorSheet: View {
                 }
             }
             .navigationTitle(isNew ? "New Group" : "Edit Group")
-            .navigationBarTitleDisplayMode(.inline)
+            .sheetTitleBar()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
+                        // A rule without text matches nothing, so with "All Rules" it would block the others.
+                        group.rules.removeAll { $0.value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+                        if group.rules.isEmpty { group.usesAutoAssignRules = false }
                         onSave(group)
                         dismiss()
                     }

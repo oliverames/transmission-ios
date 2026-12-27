@@ -53,7 +53,7 @@ This project wraps upstream `libtransmission` with a thin Objective-C++ bridge a
   </tr>
   <tr>
     <td align="center"><img src="docs/screenshots/activity.png" width="240" alt="Activity & Throughput"><br><sub>Activity &amp; Live Throughput</sub></td>
-    <td align="center"><img src="docs/screenshots/quick-limits.png" width="240" alt="Quick Limits Sheet"><br><sub>Quick Limits &amp; Speed Limit Mode</sub></td>
+    <td align="center"><img src="docs/screenshots/quick-limits.png" width="240" alt="Quick Limits Sheet"><br><sub>Quick Limits</sub></td>
     <td align="center"><img src="docs/screenshots/settings.png" width="240" alt="Settings"><br><sub>Settings &amp; Preferences</sub></td>
   </tr>
 </table>
@@ -137,9 +137,9 @@ xcodebuild test \
 | Area | Capabilities |
 |---|---|
 | **Core Engine** | Upstream `libtransmission` 4.2 with DHT, PEX, LPD, uTP, UPnP / NAT-PMP port mapping, peer encryption, IP blocklist (`.gz` and `.txt`), persistent `settings.json`, and `magnet:` / `.torrent` system handlers |
-| **Transfers & Groups** | Liquid Glass filter pills (All, Active, Downloading, Seeding, Paused, Completed, Errors), 8 sort orders, drag-to-reorder queue, swipe actions, multi-select batch bar, Detailed and Compact row modes, optional Pieces Bar, custom Transfer Groups with per-group subfolders and auto-assign rules |
-| **6-Tab Inspector** | **Activity** (18x18 Pieces Map with Progress/Availability modes and completion blink, live Swift Charts throughput, integrity and date stats), **General** (hash copy, metadata, comment, magnet export), **Files** (hierarchical folder tree, selective download, priorities, Quick Look preview, rename), **Peers** (discovery breakdown, encryption/uTP flags, web seeds), **Trackers** (tiered list, add/edit/reannounce), **Options** (per-torrent bandwidth, ratio/idle limits, sequential download, peer limit, queue position, group) |
-| **Add & Create** | Add Options sheet with file selection and group auto-assignment, `magnet:` link handler and paste from clipboard, HTTP/HTTPS torrent URL fetcher, drag-and-drop, and full `.torrent` file creator with piece size selector, private flag, anonymize mode, and share sheet |
+| **Transfers & Groups** | Liquid Glass filter pills (All, Active, Downloading, Seeding, Paused, Completed, Errors), 8 sort orders, drag-to-reorder queue, swipe actions, multi-select batch bar, Detailed and Compact row modes, optional Pieces Bar, custom Transfer Groups with their own folders and auto-assign rules |
+| **Inspector** | **Overview** (progress, where the files are, 18x18 Pieces Map with Progress/Availability modes, live throughput, integrity and date stats, metadata, magnet export), **Files** (hierarchical folder tree, selective download, priorities, Quick Look preview, and a rename that never takes another file's name), **Peers** (discovery breakdown, encryption/uTP flags, web seeds), **Trackers** (tiered list, add/edit/reannounce), **Options** (per-torrent bandwidth, ratio/idle limits, sequential download, peer limit, queue position, group) |
+| **Add & Create** | Add Options sheet with file selection and group auto-assignment, a check before files that were already there are used, `magnet:` link handler and paste from clipboard, HTTP/HTTPS torrent URL fetcher, drag-and-drop, and full `.torrent` file creator with piece size selector, private flag, anonymize mode, and share sheet |
 | **iOS Platform Integration** | iOS 27 `BGContinuedProcessingTask` with `NSProgress` plus `BGProcessingTask` / `BGAppRefreshTask`, ActivityKit Live Activities (Dynamic Island + Liquid Glass Lock Screen), Files app sharing (`Transmission / Downloads`), completion notifications that open the transfer, active download app badge, and optional screen wake lock |
 | **Siri, Shortcuts & Widgets** | App Intents to add, open, pause, resume, and check transfers, with ready-made App Shortcuts and transfers in Spotlight; Home Screen and Lock Screen widgets; Control Center controls for Speed Limit Mode and Pause; Pause and Speed Limit buttons on the Live Activity; Home Screen quick actions; and an iPad menu bar with keyboard shortcuts |
 | **Adaptive Layout** | Sidebar-adaptable `TabView`, scroll-minimizing tab bar, floating Liquid Glass speed bar and Quick Limits sheet, single-column compact navigation, and side-by-side `NavigationSplitView` for unfolded iPhone Duo and iPad |

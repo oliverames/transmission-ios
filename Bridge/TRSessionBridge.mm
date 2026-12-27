@@ -4,6 +4,7 @@
 
 #import "TRSessionBridge.h"
 #import "TREngineLock.h"
+#import "TRExistingFiles.h"
 
 #include <sys/stat.h>
 
@@ -384,7 +385,10 @@ NSError* TRError(NSInteger code, NSString* message)
 
 /// Takes transfers whose file no longer exists out of the saved list. The engine would report each one as an error at
 /// every launch and never drop it. Files that exist but can't be read stay, so the engine still reports those.
-static void TRForgetMissingTransfers(NSString* configDir, NSString* torrentFolder)
+///
+/// A magnet link gets another file when its details arrive, but the engine doesn't save the list again for that. The
+/// transfer would lose its place, so the list gets the name of the new file.
+static void TRRepairSavedOrder(NSString* configDir, NSString* torrentFolder)
 {
     NSString* path = [configDir stringByAppendingPathComponent:@"queue.json"];
     NSData* data = [NSData dataWithContentsOfFile:path];
@@ -394,23 +398,182 @@ static void TRForgetMissingTransfers(NSString* configDir, NSString* torrentFolde
         return;
     }
 
-    NSIndexSet* kept = [saved indexesOfObjectsPassingTest:^BOOL(id name, NSUInteger, BOOL*) {
-        if (![name isKindOfClass:NSString.class])
-        {
-            return YES;
-        }
+    auto const isMissing = [torrentFolder](NSString* name)
+    {
         struct stat info;
         char const* const file = [torrentFolder stringByAppendingPathComponent:name].fileSystemRepresentation;
-        return stat(file, &info) == 0 || errno != ENOENT;
-    }];
-    if (kept.count < saved.count)
+        return stat(file, &info) != 0 && errno == ENOENT;
+    };
+
+    NSMutableOrderedSet* repaired = [NSMutableOrderedSet orderedSetWithCapacity:saved.count];
+    for (id entry in saved)
     {
-        NSData* json = [NSJSONSerialization dataWithJSONObject:[saved objectsAtIndexes:kept] options:0 error:nil];
+        if (![entry isKindOfClass:NSString.class] || !isMissing(entry))
+        {
+            [repaired addObject:entry];
+            continue;
+        }
+        NSString* withDetails = [[entry stringByDeletingPathExtension] stringByAppendingPathExtension:@"torrent"];
+        if ([[entry pathExtension] isEqualToString:@"magnet"] && !isMissing(withDetails))
+        {
+            [repaired addObject:withDetails];
+        }
+    }
+    if (![repaired.array isEqualToArray:saved])
+    {
+        NSData* json = [NSJSONSerialization dataWithJSONObject:repaired.array options:0 error:nil];
         [json writeToFile:path options:NSDataWritingAtomic error:nil];
     }
 }
 
+// MARK: - Interrupted Magnet Links
+
+// The engine writes the details of a magnet link to disk just before it says that it has them. If iOS ends the app in
+// between, the next launch would download into a folder nobody checked. So each magnet link without details has a mark.
+
+static NSString* TRMagnetMarks(NSString* configDir)
+{
+    return [configDir stringByAppendingPathComponent:@"MagnetsWithoutDetails"];
+}
+
+/// Call when a transfer is removed. The same torrent can be added again, and a mark that stayed would send it away from
+/// its own files at the next launch.
+static void TRForgetMagnetMark(NSString* configDir, tr_torrent const* tor)
+{
+    NSString* hash = TRNSStringFromStd(std::string{ tr_torrentView(tor).hash_string });
+    [NSFileManager.defaultManager removeItemAtPath:[TRMagnetMarks(configDir) stringByAppendingPathComponent:hash] error:nil];
+}
+
+/// Marks a transfer that has no details, and removes the mark of one that has them.
+static void TRUpdateMagnetMark(NSString* configDir, tr_session* session, tr_torrent_id_t torrentId)
+{
+    auto const engineLock = TRLockEngine(session);
+    auto const* tor = tr_torrentFindFromId(session, torrentId);
+    if (tor == nullptr)
+    {
+        return;
+    }
+    if (tr_torrentHasMetadata(tor))
+    {
+        TRForgetMagnetMark(configDir, tor);
+        return;
+    }
+    NSString* folder = TRMagnetMarks(configDir);
+    [NSFileManager.defaultManager createDirectoryAtPath:folder withIntermediateDirectories:YES attributes:nil error:nil];
+    NSString* hash = TRNSStringFromStd(std::string{ tr_torrentView(tor).hash_string });
+    [NSFileManager.defaultManager createFileAtPath:[folder stringByAppendingPathComponent:hash] contents:nil attributes:nil];
+}
+
+/// Call before the engine loads its transfers. Pauses those that got their details without having their name checked,
+/// and returns whether each was running.
+static NSDictionary<NSString*, NSNumber*>* TRPauseInterruptedMagnets(NSString* configDir, NSString* torrentFolder)
+{
+    NSFileManager* manager = NSFileManager.defaultManager;
+    NSString* marks = TRMagnetMarks(configDir);
+    [manager createDirectoryAtPath:marks withIntermediateDirectories:YES attributes:nil error:nil];
+    for (NSString* name in [manager contentsOfDirectoryAtPath:torrentFolder error:nil])
+    {
+        if ([name.pathExtension isEqualToString:@"magnet"])
+        {
+            [manager createFileAtPath:[marks stringByAppendingPathComponent:name.stringByDeletingPathExtension] contents:nil attributes:nil];
+        }
+    }
+
+    NSMutableDictionary<NSString*, NSNumber*>* interrupted = [NSMutableDictionary dictionary];
+    for (NSString* hash in [manager contentsOfDirectoryAtPath:marks error:nil])
+    {
+        NSString* file = [torrentFolder stringByAppendingPathComponent:hash];
+        if ([manager fileExistsAtPath:[file stringByAppendingPathExtension:@"magnet"]])
+        {
+            continue;
+        }
+        if (![manager fileExistsAtPath:[file stringByAppendingPathExtension:@"torrent"]])
+        {
+            [manager removeItemAtPath:[marks stringByAppendingPathComponent:hash] error:nil];
+            continue;
+        }
+        NSString* resume = [[configDir stringByAppendingPathComponent:@"Resume"] stringByAppendingPathComponent:hash];
+        auto const path = std::string{ [resume stringByAppendingPathExtension:@"resume"].UTF8String };
+        auto serde = tr_variant_serde::benc();
+        auto saved = serde.parse_file(path);
+        if (!saved || saved->get_if<tr_variant::Map>() == nullptr)
+        {
+            saved = tr_variant{ tr_variant::Map{} };
+        }
+        auto* const map = saved->get_if<tr_variant::Map>();
+        interrupted[hash] = @(!map->value_if<bool>(TR_KEY_paused).value_or(false));
+        map->insert_or_assign(TR_KEY_paused, true);
+        serde.to_file(*saved, path);
+    }
+    return interrupted;
+}
+
+static tr_torrent* TRFindTransfer(tr_session* session, NSString* hash)
+{
+    auto transfers = std::vector<tr_torrent*>(tr_sessionGetAllTorrents(session, nullptr, 0));
+    tr_sessionGetAllTorrents(session, transfers.data(), transfers.size());
+    for (auto* const tor : transfers)
+    {
+        if (std::string_view{ tr_torrentView(tor).hash_string } == hash.UTF8String)
+        {
+            return tor;
+        }
+    }
+    return nullptr;
+}
+
 // MARK: - TRSessionBridge
+
+static TRNameUse TRNameUseFrom(TRNameOwner owner)
+{
+    switch (owner)
+    {
+    case TRNameOwner::none:
+        return TRNameUseFree;
+    case TRNameOwner::files:
+        return TRNameUseFiles;
+    case TRNameOwner::transfer:
+        return TRNameUseTransfer;
+    }
+}
+
+/// Call on the session thread, before the transfer writes anything.
+static void TRKeepApartIfTaken(__weak TRSessionBridge* weakBridge, tr_session* session, tr_torrent_id_t torrentId, bool checks)
+{
+    auto const engineLock = TRLockEngine(session);
+    auto* const tor = tr_torrentFindFromId(session, torrentId);
+    if (tor == nullptr || !tr_torrentHasMetadata(tor))
+    {
+        return;
+    }
+    auto const owner = TROwnerOfName(tor);
+    if (owner == TRNameOwner::none)
+    {
+        return;
+    }
+    TRKeepApart(tor, checks);
+    dispatch_async(dispatch_get_main_queue(), ^{
+        TRSessionBridge* bridge = weakBridge;
+        if (bridge.onKeptApart != nil)
+        {
+            bridge.onKeptApart(static_cast<NSInteger>(torrentId), TRNameUseFrom(owner));
+        }
+    });
+}
+
+static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakBridge)
+{
+    return [weakBridge](int torrentId, int percent)
+    {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            TRSessionBridge* bridge = weakBridge;
+            if (bridge.onExistingFilesChecked != nil)
+            {
+                bridge.onExistingFilesChecked(torrentId, percent);
+            }
+        });
+    };
+}
 
 @implementation TRSessionBridge
 {
@@ -419,6 +582,7 @@ static void TRForgetMissingTransfers(NSString* configDir, NSString* torrentFolde
     NSString* _configDir;
     NSString* _defaultDownloadDir;
     std::unordered_set<tr_torrent_id_t> _sequentialTorrentIds;
+    std::shared_ptr<TRFileChecker> _checker;
 }
 
 + (NSString*)shortVersionString
@@ -496,6 +660,12 @@ static void TRForgetMissingTransfers(NSString* configDir, NSString* torrentFolde
 
     TRRebaseResumeFiles(_configDir);
 
+    // The quick check of added torrents takes files as complete when their names, sizes and first piece fit.
+    if (auto* map = settings.get_if<tr_variant::Map>())
+    {
+        map->insert_or_assign(TR_KEY_torrent_added_verify_mode, std::string_view{ "full" });
+    }
+
     // Ensure download_dir points inside this sandbox (iOS container UUID can change across launches)
     if (auto* map = settings.get_if<tr_variant::Map>())
     {
@@ -531,8 +701,11 @@ static void TRForgetMissingTransfers(NSString* configDir, NSString* torrentFolde
         return NO;
     }
 
+    _checker = TRMakeFileChecker();
+
     // Load previously saved torrents
-    TRForgetMissingTransfers(_configDir, TRNSStringFromStd(TRTorrentFolder(_session)));
+    NSDictionary<NSString*, NSNumber*>* interruptedMagnets = TRPauseInterruptedMagnets(_configDir, TRNSStringFromStd(TRTorrentFolder(_session)));
+    TRRepairSavedOrder(_configDir, TRNSStringFromStd(TRTorrentFolder(_session)));
     tr_ctor* ctor = tr_ctorNew(_session);
     tr_sessionLoadTorrents(_session, ctor);
     tr_ctorFree(ctor);
@@ -555,8 +728,11 @@ static void TRForgetMissingTransfers(NSString* configDir, NSString* torrentFolde
 
     tr_sessionSetMetadataCallback(
         _session,
-        [weakSelf](tr_torrent_id_t tor_id)
+        [weakSelf, session = _session, configDir = _configDir](tr_torrent_id_t tor_id)
         {
+            // The engine knows the names now, and looks for the files, checks and opens them only after this.
+            TRKeepApartIfTaken(weakSelf, session, tor_id, false);
+            TRUpdateMagnetMark(configDir, session, tor_id);
             dispatch_async(dispatch_get_main_queue(), ^{
                 TRSessionBridge* strongSelf = weakSelf;
                 if (strongSelf != nil && strongSelf.onMetadataRetrieved != nil)
@@ -607,8 +783,27 @@ static void TRForgetMissingTransfers(NSString* configDir, NSString* torrentFolde
 
     tr_sessionSetRPCCallback(
         _session,
-        [weakSelf](tr_rpc_callback_type /*type*/, std::optional<tr_torrent_id_t> /*tor_id*/) -> tr_rpc_callback_status
+        [weakSelf, session = _session, configDir = _configDir](tr_rpc_callback_type type, std::optional<tr_torrent_id_t> tor_id) -> tr_rpc_callback_status
         {
+            // This runs on the session thread, right after the engine added the transfer.
+            if (type == TR_RPC_TORRENT_ADDED && tor_id)
+            {
+                TRKeepApartIfTaken(weakSelf, session, *tor_id, true);
+                TRUpdateMagnetMark(configDir, session, *tor_id);
+                auto const engineLock = TRLockEngine(session);
+                if (auto* tor = tr_torrentFindFromId(session, *tor_id); tor != nullptr)
+                {
+                    TRSaveNewTransfer(tor);
+                }
+            }
+            if ((type == TR_RPC_TORRENT_REMOVING || type == TR_RPC_TORRENT_TRASHING) && tor_id)
+            {
+                auto const engineLock = TRLockEngine(session);
+                if (auto const* tor = tr_torrentFindFromId(session, *tor_id); tor != nullptr)
+                {
+                    TRForgetMagnetMark(configDir, tor);
+                }
+            }
             dispatch_async(dispatch_get_main_queue(), ^{
                 TRSessionBridge* strongSelf = weakSelf;
                 if (strongSelf != nil && strongSelf.onRPCChanged != nil)
@@ -619,6 +814,20 @@ static void TRForgetMissingTransfers(NSString* configDir, NSString* torrentFolde
             return TR_RPC_OK;
         });
 
+    for (NSString* hash in interruptedMagnets)
+    {
+        auto const engineLock = TRLockEngine(_session);
+        if (auto* tor = TRFindTransfer(_session, hash); tor != nullptr)
+        {
+            TRKeepApartIfTaken(weakSelf, _session, tr_torrentId(tor), true);
+            if (interruptedMagnets[hash].boolValue)
+            {
+                tr_torrentStart(tor);
+            }
+            TRSaveNewTransfer(tor);
+            TRUpdateMagnetMark(_configDir, _session, tr_torrentId(tor));
+        }
+    }
     return YES;
 }
 
@@ -631,6 +840,8 @@ static void TRForgetMissingTransfers(NSString* configDir, NSString* torrentFolde
         auto const lock = std::lock_guard{ _sessionMutex };
         sessionToClose = _session;
         _session = nullptr;
+        // Ends a check that is running, before the session it reports to is gone.
+        _checker.reset();
         configDir = _configDir;
     }
 
@@ -660,10 +871,58 @@ static void TRForgetMissingTransfers(NSString* configDir, NSString* torrentFolde
     TRSaveTransfers(_session);
 }
 
+- (void)saveTransfersInBackground
+{
+    auto const lock = std::lock_guard{ _sessionMutex };
+    TRSaveTransfersAfterQueuedWork(_session);
+}
+
 - (void)waitForQueuedWork
 {
     auto const lock = std::lock_guard{ _sessionMutex };
     TRWaitForEngine(_session);
+}
+
+// MARK: - Existing Files
+
+- (TRNameUse)useOfName:(NSString*)name inFolder:(NSString*)folder
+{
+    auto const lock = std::lock_guard{ _sessionMutex };
+    auto const engineLock = TRLockEngine(_session);
+    return _session == nullptr ? TRNameUseFree : TRNameUseFrom(TROwnerOfName(_session, name.UTF8String, folder.UTF8String, nullptr));
+}
+
+- (NSString*)newFolderForName:(NSString*)name isFile:(BOOL)isFile inFolder:(NSString*)folder
+{
+    auto const lock = std::lock_guard{ _sessionMutex };
+    auto const engineLock = TRLockEngine(_session);
+    return _session == nullptr ? folder : TRNSStringFromStd(TRNewFolder(_session, name.UTF8String, isFile, folder.UTF8String));
+}
+
+- (void)checkExistingFilesOf:(NSInteger)torrentId inFolder:(NSString*)folder leaving:(NSString*)madeFolder
+{
+    auto const lock = std::lock_guard{ _sessionMutex };
+    auto const engineLock = TRLockEngine(_session);
+    if (auto* tor = _session ? tr_torrentFindFromId(_session, static_cast<tr_torrent_id_t>(torrentId)) : nullptr)
+    {
+        TRCheckExistingFiles(_checker, tor, folder.UTF8String, madeFolder.UTF8String, TRReportCheck(self));
+    }
+}
+
+- (double)progressOfExistingFilesCheck:(NSString*)hashString
+{
+    auto const lock = std::lock_guard{ _sessionMutex };
+    return _checker == nullptr ? -1 : TRCheckProgress(*_checker, hashString.UTF8String);
+}
+
+- (void)overwriteExistingFilesOf:(NSInteger)torrentId inFolder:(NSString*)folder leaving:(NSString*)madeFolder
+{
+    auto const lock = std::lock_guard{ _sessionMutex };
+    auto const engineLock = TRLockEngine(_session);
+    if (auto* tor = _session ? tr_torrentFindFromId(_session, static_cast<tr_torrent_id_t>(torrentId)) : nullptr)
+    {
+        TROverwriteExistingFiles(_checker, tor, folder.UTF8String, madeFolder.UTF8String, TRReportCheck(self));
+    }
 }
 
 // MARK: - Metainfo Inspection
@@ -855,6 +1114,15 @@ static void TRForgetMissingTransfers(NSString* configDir, NSString* torrentFolde
         tr_torrentSetFileDLs(tor, unwanted.data(), unwanted.size(), false);
     }
 
+    // The engine's lock has been held since before it was added, so nothing has been written yet.
+    if (TROwnerOfName(tor) != TRNameOwner::none)
+    {
+        TRKeepApart(tor, true);
+    }
+    TRSaveNewTransfer(tor);
+    TRUpdateMagnetMark(_configDir, _session, tr_torrentId(tor));
+    TRSaveTransferListAfterQueuedWork(_session);
+
     return static_cast<NSInteger>(tr_torrentId(tor));
 }
 
@@ -925,6 +1193,9 @@ static void TRForgetMissingTransfers(NSString* configDir, NSString* torrentFolde
     }
 
     tr_torrentSetPriority(tor, static_cast<tr_priority_t>(priority));
+    TRSaveNewTransfer(tor);
+    TRUpdateMagnetMark(_configDir, _session, tr_torrentId(tor));
+    TRSaveTransferListAfterQueuedWork(_session);
     return static_cast<NSInteger>(tr_torrentId(tor));
 }
 
@@ -1514,6 +1785,8 @@ static void TRForgetMissingTransfers(NSString* configDir, NSString* torrentFolde
     if (auto* tor = _session ? tr_torrentFindFromId(_session, static_cast<tr_torrent_id_t>(torrentId)) : nullptr)
     {
         tr_torrentStart(tor);
+        // The engine saves a pause at once, but not this.
+        TRSaveTransfersAfterQueuedWork(_session);
     }
 }
 
@@ -1524,6 +1797,7 @@ static void TRForgetMissingTransfers(NSString* configDir, NSString* torrentFolde
     if (auto* tor = _session ? tr_torrentFindFromId(_session, static_cast<tr_torrent_id_t>(torrentId)) : nullptr)
     {
         tr_torrentStartNow(tor);
+        TRSaveTransfersAfterQueuedWork(_session);
     }
 }
 
@@ -1563,6 +1837,8 @@ static void TRForgetMissingTransfers(NSString* configDir, NSString* torrentFolde
     auto const engineLock = TRLockEngine(_session);
     if (auto* tor = _session ? tr_torrentFindFromId(_session, static_cast<tr_torrent_id_t>(torrentId)) : nullptr)
     {
+        TRCancelCheck(*_checker, tor);
+        TRForgetMagnetMark(_configDir, tor);
         tr_torrentRemove(tor, deleteLocalData ? true : false);
         // An app that ends before the engine's next save would look for the removed transfer again.
         TRSaveTransferListAfterQueuedWork(_session);

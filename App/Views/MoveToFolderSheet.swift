@@ -160,7 +160,7 @@ struct MoveToFolderSheet: View {
                 }
             }
             .navigationTitle(movedTo == nil ? "Move Data File To" : "Moved")
-            .navigationBarTitleDisplayMode(.inline)
+            .sheetTitleBar()
             .interactiveDismissDisabled(isMoving)
             .toolbar {
                 if movedTo == nil {
@@ -296,5 +296,13 @@ struct RenameAlert: ViewModifier {
                     Text("This also renames it in the Files app. \".\(request.ending)\" stays at the end.")
                 }
             }
+    }
+}
+
+extension View {
+    /// A small title and a bar that stays while scrolling, because the sheet's action is in it.
+    func sheetTitleBar() -> some View {
+        navigationBarTitleDisplayMode(.inline)
+            .toolbarMinimizationBehavior(.never, for: .navigationBar)
     }
 }

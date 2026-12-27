@@ -111,25 +111,35 @@ struct RemovalRequest: Identifiable, Equatable {
     let ids: [Int]
     let name: String
     let bytes: UInt64
+    let isOneFile: Bool
     let needsLinkToContinue: Bool
+    /// How many of them took over files that were there before.
+    let adoptedCount: Int
     let folder: String
     var id: [Int] { ids }
 
-    init?(_ items: [TorrentItem], in folders: DownloadFolders) {
+    init?(_ items: [TorrentItem], in folders: DownloadFolders, adopted: Set<String> = []) {
         guard let first = items.first else { return nil }
         ids = items.map(\.id)
         name = items.count == 1 ? "\"\(first.name)\"" : "\(items.count) transfers"
         bytes = items.reduce(0) { $0 + $1.haveValid + $1.haveUnchecked }
+        isOneFile = items.count == 1 && first.fileCount <= 1
         let places = Set(items.map { folders.path(of: $0.currentDir) ?? "" })
         folder = DownloadFolders.shown(places.count == 1 ? places.first ?? "" : "")
         needsLinkToContinue = items.contains { !$0.isComplete }
+        adoptedCount = items.count { adopted.contains($0.hashString) }
     }
 
     var message: String {
         let isOne = ids.count == 1
         var text = bytes > 0
-            ? "The \(isOne ? "file stays" : "files stay") in \(folder) unless you delete \(isOne ? "it" : "them") too. Deleting can't be undone."
+            ? "The \(isOneFile ? "file stays" : "files stay") in \(folder) unless you delete \(isOneFile ? "it" : "them") too. Deleting can't be undone."
             : ""
+        if adoptedCount > 0 {
+            text += (text.isEmpty ? "" : "\n\n") + (adoptedCount == ids.count
+                ? "These files were here before \(isOne ? "this transfer" : "these transfers")."
+                : "Some of these files were here before their transfer.")
+        }
         if needsLinkToContinue {
             text += (text.isEmpty ? "" : "\n\n") + "Once removed, continuing the transfer will require the torrent file or magnet link."
         }
@@ -153,7 +163,7 @@ private struct RemovalQuestion: ViewModifier {
         content.confirmationDialog("Remove \(request?.name ?? "Transfer")?", item: $request, titleVisibility: .visible) { request in
             Button("Remove From List") { remove(request, deletingFiles: false) }
             if request.bytes > 0 {
-                Button("Remove and Delete Data File\(request.ids.count == 1 ? "" : "s") (\(TRFormat.bytes(request.bytes)))", role: .destructive) {
+                Button("Remove and Delete Data File\(request.isOneFile ? "" : "s") (\(TRFormat.bytes(request.bytes)))", role: .destructive) {
                     remove(request, deletingFiles: true)
                 }
             }

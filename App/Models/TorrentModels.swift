@@ -319,6 +319,10 @@ struct TorrentItem: Identifiable, Hashable, Sendable {
     let isStalled: Bool
     /// Connected to peers, but nothing has arrived for a while.
     var isQuiet = false
+    /// Paused because the files that were there before don't match, and nobody has said what to do with them.
+    var awaitsFileChoice = false
+    /// How far the comparison with files that were there before is, while it runs.
+    var existingFilesProgress: Double?
     let isSequentialDownload: Bool
     let canManualAnnounce: Bool
 
@@ -458,13 +462,15 @@ struct TorrentItem: Identifiable, Hashable, Sendable {
             if isFinished {
                 return "Seeding complete • Ratio \(TRFormat.ratio(uploadRatio))"
             }
+            if let existingFilesProgress { return "Checking existing files (\(TRFormat.percent(existingFilesProgress)))" }
+            if awaitsFileChoice { return "Paused • Existing files don't match" }
             return isComplete ? "Paused • Completed" : "Paused • \(TRFormat.percent(percentDone))"
         case .checkWait:
             return "Waiting to check existing data…"
         case .checking:
             return "Checking existing data (\(TRFormat.percent(recheckProgress)))"
         case .downloadWait:
-            return "Waiting to download… (#\(queuePosition + 1))"
+            return "Waiting to download…"
         case .downloading where phase == .finishing:
             return "\(phase.label) from \(peersPhrase)"
         case .downloading where phase == .tryingPeers:
@@ -474,11 +480,11 @@ struct TorrentItem: Identifiable, Hashable, Sendable {
         case .downloading where phase.isSearching:
             return phase.label
         case .downloading:
-            let etaText = eta >= 0 ? " · \(TRFormat.eta(eta))" : ""
+            let etaText = eta > 0 ? " · \(TRFormat.eta(eta))" : ""
             let webSeedText = webSeedsSendingToUs > 0 ? " · \(webSeedsSendingToUs) web seed\(webSeedsSendingToUs == 1 ? "" : "s")" : ""
             return "Downloading from \(peersPhrase)\(webSeedText)\(etaText)"
         case .seedWait:
-            return "Waiting to seed… (#\(queuePosition + 1))"
+            return "Waiting to seed…"
         case .seeding:
             let ratioText = "Ratio \(TRFormat.ratio(uploadRatio))"
             return "Seeding to \(peersPhrase) · \(ratioText)"
@@ -489,7 +495,7 @@ struct TorrentItem: Identifiable, Hashable, Sendable {
     var shortStatusLine: String {
         guard !hasFileError else { return statusLine }
         switch phase {
-        case .downloading: return eta >= 0 ? "\(peersSummary) peers · \(TRFormat.eta(eta))" : "From \(peersPhrase)"
+        case .downloading: return eta > 0 ? "\(peersSummary) peers · \(TRFormat.eta(eta))" : "From \(peersPhrase)"
         case .seeding: return "Seeding to \(peersPhrase)"
         case .finishing: return phase.label
         default: return statusLine
@@ -768,6 +774,10 @@ struct TorrentFileItem: Identifiable, Hashable, Sendable {
         (name as NSString).lastPathComponent
     }
 
+    /// As on the Mac, a finished file is always checked.
+    var isChecked: Bool { wanted || isFinished }
+    var isFinished: Bool { have >= length }
+
     init(snapshot s: TRFileSnapshot) {
         id = Int(s.index)
         name = s.name
@@ -806,6 +816,7 @@ struct FileTreeNode: Identifiable, Hashable, Sendable {
         totalSize > 0 ? Double(haveSize) / Double(totalSize) : 1.0
     }
 
+    var isFinished: Bool { haveSize >= totalSize }
     var allWanted: Bool { !fileIndexes.isEmpty && wantedCount == fileIndexes.count }
     var noneWanted: Bool { wantedCount == 0 }
 
@@ -832,7 +843,7 @@ struct FileTreeNode: Identifiable, Hashable, Sendable {
                         fileIndexes: [file.id],
                         totalSize: file.length,
                         haveSize: file.have,
-                        wantedCount: file.wanted ? 1 : 0,
+                        wantedCount: file.isChecked ? 1 : 0,
                         priority: file.priority,
                         children: []
                     )

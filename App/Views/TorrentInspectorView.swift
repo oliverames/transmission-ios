@@ -92,7 +92,7 @@ struct TorrentInspectorView: View {
                         TransferMenu(
                             state: store.menuState(for: item),
                             rename: { pendingRename = RenameRequest($0) },
-                            remove: { pendingRemoval = RemovalRequest([$0], in: store.downloadFolders) }
+                            remove: { pendingRemoval = RemovalRequest([$0], in: store.downloadFolders, adopted: store.existingFiles.adopted) }
                         )
                         .equatable()
                     } label: {
@@ -130,7 +130,7 @@ struct TorrentInspectorView: View {
                             .padding(8)
                     }
                     .navigationTitle("Edit Trackers")
-                    .navigationBarTitleDisplayMode(.inline)
+                    .sheetTitleBar()
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) {
                             Button("Cancel") { isShowingEditTrackers = false }
@@ -207,6 +207,9 @@ struct TorrentInspectorView: View {
                 if isUploading {
                     metric("Size", TRFormat.bytes(item.sizeWhenDone))
                     metric("Uploaded", TRFormat.bytes(item.uploadedEver))
+                } else if !item.hasMetadata {
+                    metric("Size", "Not known yet")
+                    metric("Upload", TRFormat.compactSpeed(item.uploadSpeed))
                 } else {
                     metric("Downloaded", "\(TRFormat.bytes(item.sizeWhenDone - min(item.leftUntilDone, item.sizeWhenDone))) of \(TRFormat.bytes(item.sizeWhenDone))")
                     metric("Upload", TRFormat.compactSpeed(item.uploadSpeed))
@@ -227,7 +230,8 @@ struct TorrentInspectorView: View {
         let advice: String? = switch item.phase {
         case .offline: "The download goes on when this device is online again."
         case .trackersUnreachable:
-            "Trackers tell Transmission who has the files. It keeps asking them, and also looks for peers in other ways."
+            "Trackers tell Transmission who has the files. It keeps asking them"
+                + (item.isPrivate ? ", and a private torrent finds peers in no other way." : ", and also looks for peers in other ways.")
         case .tryingPeers: "Transmission knows of other people, but none of them has answered yet."
         case .noPeersFound:
             "Transmission keeps looking while it is open. You can also ask the tracker again, add another tracker, "
@@ -245,11 +249,6 @@ struct TorrentInspectorView: View {
         if advice != nil || item.trackerMessage != nil {
             VStack(alignment: .leading, spacing: 4) {
                 if let advice {
-                    // The state is above already, unless the time left has its place.
-                    if item.status == .downloading && item.eta >= 0 {
-                        Text(item.phase.label)
-                            .font(.subheadline.weight(.semibold))
-                    }
                     Text(advice)
                         .foregroundStyle(.secondary)
                 }
@@ -270,7 +269,7 @@ struct TorrentInspectorView: View {
     }
 
     private func stateText(_ item: TorrentItem) -> some View {
-        Text(item.status == .downloading && item.eta >= 0 ? "\(TRFormat.eta(item.eta)) left" : item.phase.label)
+        Text(item.phase == .downloading && item.eta > 0 ? "\(TRFormat.eta(item.eta)) left" : item.phase.label)
             .font(.subheadline)
             .foregroundStyle(.secondary)
     }
@@ -326,7 +325,7 @@ struct TorrentInspectorView: View {
     }
 
     private var metricColumns: [GridItem] {
-        [GridItem(.adaptive(minimum: dynamicTypeSize.isAccessibilitySize ? 220 : 130), spacing: 8, alignment: .leading)]
+        [GridItem(.adaptive(minimum: dynamicTypeSize.isAccessibilitySize ? 220 : 130), spacing: 8, alignment: .topLeading)]
     }
 
     private func metric(_ title: String, _ value: String) -> some View {
@@ -673,6 +672,27 @@ struct TorrentInspectorView: View {
 
     // MARK: - 2. Files Tab (Hierarchical Tree + QuickLook + Priorities)
 
+    private func filesTotal(_ item: TorrentItem, count: Int) -> some View {
+        Text("\(count) \(count == 1 ? "file" : "files") · \(TRFormat.bytes(item.totalSize))")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+    }
+
+    @ViewBuilder
+    private func checkButtons(_ item: TorrentItem, files: [TorrentFileItem]) -> some View {
+        Group {
+            Button("Check All") {
+                store.setFilesWanted(files.map(\.id), wanted: true, for: item.id)
+            }
+            .disabled(files.allSatisfy(\.isChecked))
+            Button("Uncheck All") {
+                store.setFilesWanted(files.map(\.id), wanted: false, for: item.id)
+            }
+            .disabled(files.count == 1 || files.allSatisfy { $0.isFinished || !$0.wanted })
+        }
+        .font(.caption.weight(.semibold))
+    }
+
     private func filesSection(_ item: TorrentItem) -> some View {
         let files = store.files(for: item.id)
         let nodes = FileTreeNode.buildTree(from: files)
@@ -685,20 +705,18 @@ struct TorrentInspectorView: View {
                     description: Text(item.hasMetadata ? "This torrent has no files." : "The files appear here as soon as someone sends the details of this link.")
                 )
             } else {
-                HStack(spacing: 12) {
-                    Text("\(files.count) \(files.count == 1 ? "file" : "files") · \(TRFormat.bytes(item.totalSize))")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Spacer()
+                ViewThatFits(in: .horizontal) {
                     HStack(spacing: 14) {
-                        Button("Check All") {
-                            store.setFilesWanted(files.map(\.id), wanted: true, for: item.id)
-                        }
-                        Button("Uncheck All") {
-                            store.setFilesWanted(files.map(\.id), wanted: false, for: item.id)
-                        }
+                        filesTotal(item, count: files.count)
+                        Spacer()
+                        checkButtons(item, files: files)
                     }
-                    .font(.caption.weight(.semibold))
+                    .lineLimit(1)
+                    VStack(alignment: .leading, spacing: 10) {
+                        filesTotal(item, count: files.count)
+                        checkButtons(item, files: files)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .padding(.horizontal, 4)
 
@@ -707,6 +725,7 @@ struct TorrentInspectorView: View {
                         FileNodeRow(
                             torrentID: item.id,
                             node: node,
+                            isOnlyFile: files.count == 1,
                             depth: 0,
                             onPreview: { fileIndex in
                                 preview(fileIndex, of: item, files: files)
@@ -753,7 +772,7 @@ struct TorrentInspectorView: View {
 
         return VStack(spacing: 14) {
             infoCard(title: "Peer Discovery Sources") {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 90), spacing: 8)], spacing: 8) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: dynamicTypeSize.isAccessibilitySize ? 220 : 90), spacing: 8)], spacing: 8) {
                     peerSourceChip("Tracker", count: item.peersFromTracker)
                     peerSourceChip("PEX", count: item.peersFromPEX)
                     peerSourceChip("DHT", count: item.peersFromDHT)
@@ -996,6 +1015,7 @@ struct TorrentInspectorView: View {
 private struct FileNodeRow: View {
     let torrentID: Int
     let node: FileTreeNode
+    let isOnlyFile: Bool
     let depth: Int
     let onPreview: (Int) -> Void
     let onCheckOnly: ([Int]) -> Void
@@ -1003,104 +1023,44 @@ private struct FileNodeRow: View {
 
     @Environment(TransmissionStore.self) private var store
     @Environment(\.openURL) private var openURL
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var isExpanded = true
+    @ScaledMetric(relativeTo: .caption2) private var arrowWidth = 10.0
+    @ScaledMetric(relativeTo: .body) private var iconWidth = 22.0
 
     var body: some View {
         VStack(spacing: 6) {
-            HStack(spacing: 10) {
-                if depth > 0 {
-                    Spacer().frame(width: CGFloat(depth) * 14)
-                }
-
-                Button {
-                    let targetWanted = !node.allWanted
-                    store.setFilesWanted(node.fileIndexes, wanted: targetWanted, for: torrentID)
-                } label: {
-                    Image(systemName: checkSymbol)
-                        .font(.title3)
-                        .foregroundStyle(node.noneWanted ? Color.secondary : TransmissionTheme.actionTint)
-                        .contentShape(Rectangle().inset(by: -10))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Download \(node.name)")
-                .accessibilityValue(node.allWanted ? "On" : (node.noneWanted ? "Off" : "Some files"))
-
-                if node.isFolder {
-                    Button {
-                        withAnimation(.snappy) { isExpanded.toggle() }
-                    } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
-                                .font(.caption2.weight(.semibold))
-                                .foregroundStyle(.tertiary)
-                                .frame(width: 10)
-                            Image(systemName: isExpanded ? "folder.fill" : "folder")
-                                .foregroundStyle(.blue)
+            Group {
+                if typeSize.isAccessibilitySize {
+                    // Beside the controls, the largest text has no room for a whole word.
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(spacing: 10) {
+                            controls
+                            Spacer(minLength: 4)
+                            FileMenu(commands: commands).equatable()
                         }
-                        .contentShape(Rectangle().inset(by: -10))
+                        details
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(isExpanded ? "Collapse \(node.name)" : "Expand \(node.name)")
                 } else {
-                    Image(systemName: Self.symbol(for: node.name))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 22)
-                }
-
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(node.name)
-                        .font(.subheadline.weight(node.isFolder ? .semibold : .regular))
-                        .lineLimit(2)
-                        .truncationMode(.middle)
-                    HStack(spacing: 8) {
-                        Text(TRFormat.bytes(node.totalSize))
-                        Text("•")
-                        Text(TRFormat.percent(node.progress))
-                    }
-                    .font(.caption2.monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    TransmissionProgressBar(
-                        progress: node.progress,
-                        color: node.progress >= 1.0 ? TransmissionTheme.seedingGreen : TransmissionTheme.downloadingBlue,
-                        isCompact: true
-                    )
-                }
-                .contentShape(Rectangle())
-                .onTapGesture {
-                    if let index = node.fileIndex {
-                        onPreview(index)
-                    } else {
-                        withAnimation(.snappy) { isExpanded.toggle() }
+                    HStack(spacing: 10) {
+                        controls
+                        details
+                        Spacer(minLength: 4)
+                        FileMenu(commands: commands).equatable()
                     }
                 }
-                .accessibilityElement(children: .combine)
-                .accessibilityAddTraits(.isButton)
-
-                Spacer(minLength: 4)
-
-                FileMenu(
-                    name: node.name,
-                    path: node.fullPath,
-                    priority: node.priority,
-                    finishedFile: node.fileIndex.flatMap { node.progress >= 1 ? store.fileURL(for: torrentID, fileIndex: $0) : nil },
-                    preview: node.fileIndex.map { index in { onPreview(index) } },
-                    showInFiles: {
-                        if let url = store.filesAppURL(forFile: node.fileIndexes.first, inTorrent: torrentID) { openURL(url) }
-                    },
-                    checkOnly: { onCheckOnly(node.fileIndexes) },
-                    rename: { onRename(node.fullPath, node.isFolder) },
-                    setPriority: { store.setFilesPriority(node.fileIndexes, priority: $0, for: torrentID) }
-                )
-                .equatable()
             }
             .padding(12)
             .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .contentShape(.contextMenuPreview, .rect(cornerRadius: 14))
+            .contextMenu { commands.equatable() }
 
             if node.isFolder && isExpanded {
                 ForEach(node.children) { child in
                     FileNodeRow(
                         torrentID: torrentID,
                         node: child,
+                        isOnlyFile: isOnlyFile,
                         depth: depth + 1,
                         onPreview: onPreview,
                         onCheckOnly: onCheckOnly,
@@ -1109,6 +1069,100 @@ private struct FileNodeRow: View {
                 }
             }
         }
+    }
+
+    /// As on the Mac, there is nothing to choose for a finished file or the only one.
+    private var canChoose: Bool { !isOnlyFile && !node.isFinished }
+
+    @ViewBuilder
+    private var controls: some View {
+        if depth > 0 {
+            Spacer().frame(width: CGFloat(depth) * 14)
+        }
+
+        Button {
+            let targetWanted = !node.allWanted
+            store.setFilesWanted(node.fileIndexes, wanted: targetWanted, for: torrentID)
+        } label: {
+            Image(systemName: checkSymbol)
+                .font(.title3)
+                .foregroundStyle(node.noneWanted || !canChoose ? Color.secondary : TransmissionTheme.actionTint)
+                .contentShape(Rectangle().inset(by: -10))
+        }
+        .buttonStyle(.plain)
+        .disabled(!canChoose)
+        .accessibilityLabel("Download \(node.name)")
+        .accessibilityValue(node.allWanted ? "On" : (node.noneWanted ? "Off" : "Some files"))
+
+        if node.isFolder {
+            Button {
+                withAnimation(.snappy) { isExpanded.toggle() }
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                        .frame(width: arrowWidth)
+                    Image(systemName: isExpanded ? "folder.fill" : "folder")
+                        .foregroundStyle(.blue)
+                }
+                .contentShape(Rectangle().inset(by: -10))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(isExpanded ? "Collapse \(node.name)" : "Expand \(node.name)")
+        } else {
+            Image(systemName: Self.symbol(for: node.name))
+                .foregroundStyle(.secondary)
+                .frame(width: iconWidth)
+        }
+    }
+
+    private var details: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(node.name)
+                .font(.subheadline.weight(node.isFolder ? .semibold : .regular))
+                .lineLimit(2)
+                .truncationMode(.middle)
+            HStack(spacing: 8) {
+                Text(TRFormat.bytes(node.totalSize))
+                Text("•")
+                Text(TRFormat.percent(node.progress))
+            }
+            .font(.caption2.monospacedDigit())
+            .foregroundStyle(.secondary)
+            TransmissionProgressBar(
+                progress: node.progress,
+                color: node.progress >= 1.0 ? TransmissionTheme.seedingGreen : TransmissionTheme.downloadingBlue,
+                isCompact: true
+            )
+        }
+        .contentShape(Rectangle())
+        .onTapGesture {
+            if let index = node.fileIndex {
+                onPreview(index)
+            } else {
+                withAnimation(.snappy) { isExpanded.toggle() }
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+    }
+
+    private var commands: FileCommands {
+        FileCommands(
+            name: node.name,
+            path: node.fullPath,
+            canChoose: canChoose,
+            priority: node.priority,
+            finishedFile: node.fileIndex.flatMap { node.progress >= 1 ? store.fileURL(for: torrentID, fileIndex: $0) : nil },
+            preview: node.fileIndex.map { index in { onPreview(index) } },
+            showInFiles: {
+                if let url = store.filesAppURL(forFile: node.fileIndexes.first, inTorrent: torrentID) { openURL(url) }
+            },
+            checkOnly: { onCheckOnly(node.fileIndexes) },
+            rename: { onRename(node.fullPath, node.isFolder) },
+            setPriority: { store.setFilesPriority(node.fileIndexes, priority: $0, for: torrentID) }
+        )
     }
 
     /// The Mac app shows the Finder's icon for each type.
@@ -1128,11 +1182,29 @@ private struct FileNodeRow: View {
     }
 }
 
-/// A view of its own, so a file's progress doesn't build an open menu again.
+/// The same commands for the button and for touching and holding the file.
 private struct FileMenu: View, Equatable {
+    let commands: FileCommands
+
+    var body: some View {
+        Menu {
+            commands
+        } label: {
+            Image(systemName: "ellipsis.circle")
+                .foregroundStyle(.secondary)
+                .frame(minWidth: 32, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel("Options for \(commands.name)")
+    }
+}
+
+/// A view of its own, so a file's progress doesn't build an open menu again.
+private struct FileCommands: View, Equatable {
     let name: String
     /// Changes when a folder above the file is renamed, and the commands need the new one.
     let path: String
+    let canChoose: Bool
     let priority: TorrentPriorityLevel?
     let finishedFile: URL?
     /// `nil` for a folder.
@@ -1143,37 +1215,32 @@ private struct FileMenu: View, Equatable {
     let setPriority: (TorrentPriorityLevel) -> Void
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.path == rhs.path && lhs.priority == rhs.priority && lhs.finishedFile == rhs.finishedFile
+        lhs.path == rhs.path && lhs.canChoose == rhs.canChoose && lhs.priority == rhs.priority && lhs.finishedFile == rhs.finishedFile
     }
 
     var body: some View {
-        Menu {
-            if let preview {
-                Button("Quick Look", systemImage: "eye", action: preview)
-                if let finishedFile {
-                    ShareLink(item: finishedFile) { Label("Share…", systemImage: "square.and.arrow.up") }
-                } else {
-                    Button("Share…", systemImage: "square.and.arrow.up") {}
-                        .disabled(true)
-                }
+        if let preview {
+            Button("Quick Look", systemImage: "eye", action: preview)
+            if let finishedFile {
+                ShareLink(item: finishedFile) { Label("Share…", systemImage: "square.and.arrow.up") }
+            } else {
+                Button("Share…", systemImage: "square.and.arrow.up") {}
+                    .disabled(true)
             }
-            Divider()
-            Button("Only Check This", systemImage: "checkmark.circle", action: checkOnly)
-            Menu("Priority", systemImage: "arrow.up.arrow.down") {
-                ForEach(TorrentPriorityLevel.allCases) { level in
-                    MenuChoice(level.label, isSelected: priority == level) { setPriority(level) }
-                }
-            }
-            Divider()
-            Button("Show in Files", systemImage: "folder", action: showInFiles)
-            Button("Rename File…", systemImage: "pencil", action: rename)
-        } label: {
-            Image(systemName: "ellipsis.circle")
-                .foregroundStyle(.secondary)
-                .frame(minWidth: 32, minHeight: 44)
-                .contentShape(Rectangle())
         }
-        .accessibilityLabel("Options for \(name)")
+        Divider()
+        Button("Only Check This", systemImage: "checkmark.circle", action: checkOnly)
+            .disabled(!canChoose)
+        Menu("Priority", systemImage: "arrow.up.arrow.down") {
+            ForEach(TorrentPriorityLevel.allCases) { level in
+                // iOS ignores this on the submenu itself.
+                MenuChoice(level.label, isSelected: priority == level) { setPriority(level) }
+                    .disabled(!canChoose)
+            }
+        }
+        Divider()
+        Button("Show in Files", systemImage: "folder", action: showInFiles)
+        Button("Rename File…", systemImage: "pencil", action: rename)
     }
 }
 

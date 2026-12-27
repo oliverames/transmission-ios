@@ -61,9 +61,20 @@ struct RemoteSettingsView: View {
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                     }
+                } footer: {
+                    if store.settings.rpcWhitelistEnabled && allowsOnlyThisDevice {
+                        Text("Only this device is allowed now. Add the addresses of your other devices, such as 192.168.1.*.")
+                    }
                 }
             }
         }
         .settingsPageTitle(.remote)
+    }
+
+    /// The Mac app's default. It makes sense on a Mac, but on iOS there is nothing on the device to connect from.
+    private var allowsOnlyThisDevice: Bool {
+        store.settings.rpcWhitelist
+            .split { $0 == "," || $0 == ";" || $0.isWhitespace }
+            .allSatisfy { $0.hasPrefix("127.") || $0 == "::1" }
     }
 }

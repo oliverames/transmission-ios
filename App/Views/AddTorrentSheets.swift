@@ -18,10 +18,20 @@ struct AddTorrentOptionsSheet: View {
 
     @State private var freeSpace: UInt64?
     @State private var isShortOfSpace = false
+    @State private var usesExistingFiles = false
+    @State private var nameUse = TRNameUse.free
+    @State private var newFolder: String?
 
     /// The folder as the Files app shows it, with the group's own folder if it has one.
     private var keptIn: String {
-        DownloadFolders.shown(store.downloadFolders.path(of: store.downloadDirectory(forGroupID: selectedGroupID)) ?? "")
+        let folder = store.downloadDirectory(forGroupID: selectedGroupID)
+        let isApart = nameUse == .transfer || (nameUse == .files && !usesExistingFiles)
+        return DownloadFolders.shown(store.downloadFolders.path(of: isApart ? newFolder ?? folder : folder) ?? "")
+    }
+
+    private func checkName() {
+        nameUse = store.useOfName(of: pending, groupID: selectedGroupID)
+        newFolder = nameUse == .free ? nil : store.newFolder(for: pending, groupID: selectedGroupID)
     }
 
     private var chosenSize: UInt64 {
@@ -49,9 +59,34 @@ struct AddTorrentOptionsSheet: View {
                         LabeledContent("Privacy", value: "Private Torrent")
                     }
                     if !pending.hashString.isEmpty {
-                        Text(pending.hashString)
-                            .font(.system(.caption2, design: .monospaced))
-                            .foregroundStyle(.secondary)
+                        LabeledContent("Hash") {
+                            Text(pending.hashString)
+                                .font(.system(.caption2, design: .monospaced))
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                                .textSelection(.enabled)
+                        }
+                    }
+                }
+
+                if nameUse == .files {
+                    Section {
+                        Picker("Existing Files", selection: $usesExistingFiles) {
+                            Text("Download to a New Folder").tag(false)
+                            Text("Use Existing Files").tag(true)
+                        }
+                        .pickerStyle(.inline)
+                        .labelsHidden()
+                    } header: {
+                        Text("Name Already Used")
+                    } footer: {
+                        Text(usesExistingFiles
+                            ? "Transmission checks \"\(pending.topName)\" first. If it doesn't match this download, the transfer pauses and asks before overwriting anything."
+                            : "\"\(pending.topName)\" is already there and stays as it is.")
+                    }
+                } else if nameUse == .transfer {
+                    Section("Name Already Used") {
+                        Text("Another transfer has the name \"\(pending.topName)\", so this one goes to a new folder.")
                     }
                 }
 
@@ -147,7 +182,7 @@ struct AddTorrentOptionsSheet: View {
                 }
             }
             .navigationTitle(pending.magnetLink != nil ? "Add Magnet" : "Add Torrent")
-            .navigationBarTitleDisplayMode(.inline)
+            .sheetTitleBar()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") {
@@ -174,7 +209,9 @@ struct AddTorrentOptionsSheet: View {
                 trashSource = store.trashSourceTorrentAfterAdd
                 copyFolder = store.defaultCopyFolder
                 selectedGroupID = store.autoAssignedGroup(name: pending.name, trackers: pending.trackers)?.id
+                checkName()
             }
+            .onChange(of: selectedGroupID) { checkName() }
         }
     }
 
@@ -186,7 +223,8 @@ struct AddTorrentOptionsSheet: View {
             priority: priority,
             startImmediately: startImmediately,
             copyFolder: copyFolder,
-            trashSourceFile: trashSource
+            trashSourceFile: trashSource,
+            usesExistingFiles: nameUse == .files && usesExistingFiles
         )
         dismiss()
     }
@@ -227,7 +265,7 @@ struct AddMagnetSheet: View {
             }
             .defaultFocus($isEditing, true)
             .navigationTitle("Open Magnet Link")
-            .navigationBarTitleDisplayMode(.inline)
+            .sheetTitleBar()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
@@ -280,7 +318,7 @@ struct AddURLSheet: View {
             }
             .defaultFocus($isEditing, true)
             .navigationTitle("Open Torrent Address")
-            .navigationBarTitleDisplayMode(.inline)
+            .sheetTitleBar()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
@@ -320,6 +358,7 @@ struct CreateTorrentSheet: View {
     @State private var creatorHandle: TRTorrentCreatorHandle? = nil
     @State private var creationTask: Task<Void, Never>?
     @State private var createdTorrentURL: URL? = nil
+    @State private var isSeeding = false
     @State private var errorMessage: String? = nil
 
     private let pieceSizes: [(String, UInt32)] = [
@@ -338,87 +377,100 @@ struct CreateTorrentSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section("Source File or Folder") {
-                    Button {
-                        isPickingSource = true
-                    } label: {
-                        HStack {
-                            Label(sourceURL?.lastPathComponent ?? "Choose File or Folder…", systemImage: "folder.badge.plus")
-                            Spacer()
-                            if sourceURL != nil {
-                                Image(systemName: "checkmark.circle.fill")
-                                    .foregroundStyle(.green)
-                            }
-                        }
-                    }
-                }
-
-                Section {
-                    TextField("https://tracker.example.com/announce", text: $trackersText, axis: .vertical)
-                        .lineLimit(3...6)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .font(.system(.callout, design: .monospaced))
-                } header: {
-                    Text("Trackers")
-                } footer: {
-                    Text("One tracker URL per line. Leave a blank line between tracker tiers.")
-                }
-
-                Section("Metadata & Options") {
-                    TextField("Comment (optional)", text: $comment)
-                    TextField("Source tag (optional)", text: $sourceTag)
-
-                    Picker("Piece Size", selection: $pieceSizeBytes) {
-                        ForEach(pieceSizes, id: \.1) { item in
-                            Text(item.0).tag(item.1)
-                        }
-                    }
-
-                    Toggle("Private Torrent", isOn: $isPrivate)
-                    Toggle("Anonymize (omit creator & date)", isOn: $anonymize)
-                    Toggle("Open & seed immediately", isOn: $addAfterCreating)
-                }
-
-                if isCreating {
-                    Section("Generating Piece Checksums") {
-                        VStack(alignment: .leading, spacing: 8) {
-                            ProgressView(value: creationProgress)
-                            HStack {
-                                Text(TRFormat.percent(creationProgress))
-                                    .font(.caption.monospacedDigit())
-                                    .foregroundStyle(.secondary)
-                                Spacer()
-                                Button("Cancel", role: .destructive) {
-                                    cancelCreation()
+            ScrollViewReader { proxy in
+                Form {
+                    // First, so that what happens after Create is in view.
+                    if isCreating {
+                        Section("Generating Piece Checksums") {
+                            VStack(alignment: .leading, spacing: 8) {
+                                ProgressView(value: creationProgress)
+                                HStack {
+                                    Text(TRFormat.percent(creationProgress))
+                                        .font(.caption.monospacedDigit())
+                                        .foregroundStyle(.secondary)
+                                    Spacer()
+                                    Button("Cancel", role: .destructive) {
+                                        cancelCreation()
+                                    }
+                                    .font(.caption.weight(.semibold))
                                 }
-                                .font(.caption.weight(.semibold))
                             }
                         }
                     }
-                }
 
-                if let createdTorrentURL {
-                    Section("Created Torrent") {
-                        ShareLink(item: createdTorrentURL) {
-                            Label("Share \(createdTorrentURL.lastPathComponent)", systemImage: "square.and.arrow.up")
+                    if let createdTorrentURL {
+                        Section {
+                            ShareLink(item: createdTorrentURL) {
+                                Label("Share \(createdTorrentURL.lastPathComponent)", systemImage: "square.and.arrow.up")
+                            }
+                        } header: {
+                            Text("Created Torrent")
+                        } footer: {
+                            if isSeeding {
+                                Text("It is in your transfers now. Others can download it while Transmission is open.")
+                            }
                         }
                     }
-                }
 
-                if let errorMessage {
-                    Section {
-                        Text(errorMessage)
-                            .foregroundStyle(TransmissionTheme.errorRed)
+                    if let errorMessage {
+                        Section {
+                            Text(errorMessage)
+                                .foregroundStyle(TransmissionTheme.errorRed)
+                        }
                     }
+
+                    Section("Source File or Folder") {
+                        Button {
+                            isPickingSource = true
+                        } label: {
+                            HStack {
+                                Label(sourceURL?.lastPathComponent ?? "Choose File or Folder…", systemImage: "folder.badge.plus")
+                                Spacer()
+                                if sourceURL != nil {
+                                    Image(systemName: "checkmark.circle.fill")
+                                        .foregroundStyle(.green)
+                                }
+                            }
+                        }
+                        .id("source")
+                    }
+
+                    Section {
+                        TextField("https://tracker.example.com/announce", text: $trackersText, axis: .vertical)
+                            .lineLimit(3...6)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .font(.system(.callout, design: .monospaced))
+                    } header: {
+                        Text("Trackers")
+                    } footer: {
+                        Text("One tracker URL per line. Leave a blank line between tracker tiers.")
+                    }
+
+                    Section("Metadata & Options") {
+                        TextField("Comment (optional)", text: $comment)
+                        TextField("Source tag (optional)", text: $sourceTag)
+
+                        Picker("Piece Size", selection: $pieceSizeBytes) {
+                            ForEach(pieceSizes, id: \.1) { item in
+                                Text(item.0).tag(item.1)
+                            }
+                        }
+
+                        Toggle("Private Torrent", isOn: $isPrivate)
+                        Toggle("Anonymize (omit creator & date)", isOn: $anonymize)
+                        Toggle("Open & seed immediately", isOn: $addAfterCreating)
+                    }
+                }
+                .onChange(of: isCreating) {
+                    withAnimation { proxy.scrollTo("source", anchor: .center) }
                 }
             }
             .navigationTitle("Create Torrent File")
-            .navigationBarTitleDisplayMode(.inline)
+            .sheetTitleBar()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Close") {
+                    Button(createdTorrentURL == nil ? "Close" : "Done") {
                         cancelCreation()
                         dismiss()
                     }
@@ -428,7 +480,7 @@ struct CreateTorrentSheet: View {
                         startCreation()
                     }
                     .fontWeight(.semibold)
-                    .disabled(sourceURL == nil || isCreating)
+                    .disabled(sourceURL == nil || isCreating || createdTorrentURL != nil)
                 }
             }
             .interactiveDismissDisabled(isCreating)
@@ -439,8 +491,11 @@ struct CreateTorrentSheet: View {
             ) { result in
                 if case .success(let urls) = result, let picked = urls.first {
                     sourceURL = picked
+                    createdTorrentURL = nil
+                    errorMessage = nil
                 }
             }
+            .fileDialogDefaultDirectory(URL(fileURLWithPath: store.downloadDirectory(forGroupID: nil), isDirectory: true))
         }
     }
 
@@ -453,6 +508,7 @@ struct CreateTorrentSheet: View {
         guard let sourceURL else { return }
         errorMessage = nil
         createdTorrentURL = nil
+        isSeeding = false
         isCreating = true
         creationProgress = 0
         creatorHandle = nil
@@ -484,7 +540,6 @@ struct CreateTorrentSheet: View {
             try? FileManager.default.removeItem(at: outputURL)
 
             let failure = await createTorrent(from: workingURL, to: outputURL)
-            var isSeeding = false
             if failure == nil, !Task.isCancelled {
                 createdTorrentURL = outputURL
                 if addAfterCreating {
