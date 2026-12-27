@@ -1,0 +1,146 @@
+import Foundation
+
+/// Folders inside Downloads, named by their path from there. Downloads itself is "".
+struct DownloadFolders {
+    struct Folder: Identifiable, Hashable {
+        let path: String
+        var id: String { path }
+        var name: String { path.isEmpty ? "Downloads" : (path as NSString).lastPathComponent }
+        var depth: Int { path.isEmpty ? 0 : path.split(separator: "/").count }
+    }
+
+    let root: URL
+
+    /// The path without stray slashes and spaces, or `nil` when it would lead out of Downloads or can't be a folder.
+    static func cleaned(_ path: String) -> String? {
+        let trimmed = path.trimmingCharacters(in: CharacterSet(charactersIn: "/").union(.whitespacesAndNewlines))
+        guard !trimmed.isEmpty else { return "" }
+        let parts = trimmed.components(separatedBy: "/")
+        let areNames = parts.allSatisfy { part in
+            // A leading dot covers "." and "..", and hides a folder in the Files app.
+            !part.isEmpty && !part.hasPrefix(".") && part.utf8.count <= 255
+                && part.rangeOfCharacter(from: .controlCharacters) == nil
+        }
+        return areNames ? trimmed : nil
+    }
+
+    /// `nil` when the path, or a link on the way, leads out of Downloads.
+    func url(for path: String) -> URL? {
+        guard let cleaned = Self.cleaned(path) else { return nil }
+        guard !cleaned.isEmpty else { return root }
+        let url = root.appending(path: cleaned, directoryHint: .isDirectory)
+        return Self.relativePath(of: url, in: root) == nil ? nil : url
+    }
+
+    /// Where a folder is inside Downloads, or `nil` when it is somewhere else.
+    func path(of folder: String) -> String? {
+        Self.relativePath(of: URL(filePath: folder, directoryHint: .isDirectory), in: root)
+    }
+
+    private static func relativePath(of url: URL, in root: URL) -> String? {
+        let rootParts = realParts(root)
+        let parts = realParts(url)
+        guard parts.starts(with: rootParts) else { return nil }
+        return parts.dropFirst(rootParts.count).joined(separator: "/")
+    }
+
+    /// Follows links in the part of the path that exists. `resolvingSymlinksInPath` stops at the first missing folder.
+    private static func realParts(_ url: URL) -> [String] {
+        var existing = url.standardizedFileURL
+        var missing: [String] = []
+        while existing.path != "/", !FileManager.default.fileExists(atPath: existing.path) {
+            missing.insert(existing.lastPathComponent, at: 0)
+            existing.deleteLastPathComponent()
+        }
+        let parts = existing.resolvingSymlinksInPath().pathComponents.filter { $0 != "/" }
+        return (parts.first == "private" ? Array(parts.dropFirst()) : parts) + missing
+    }
+
+    /// Downloads and the folders in it, each followed by its own. Folders that belong to a transfer are left out.
+    func all(excluding transfers: Set<String>) -> [Folder] {
+        var found = [Folder(path: "")]
+        func add(_ parent: String) {
+            guard found.count < 500, parent.split(separator: "/").count < 4 else { return }
+            let url = parent.isEmpty ? root : root.appending(path: parent, directoryHint: .isDirectory)
+            let keys: Set<URLResourceKey> = [.isDirectoryKey, .isPackageKey, .isSymbolicLinkKey]
+            let items = (try? FileManager.default.contentsOfDirectory(
+                at: url, includingPropertiesForKeys: Array(keys), options: .skipsHiddenFiles
+            )) ?? []
+            let folders = items.filter { item in
+                guard let values = try? item.resourceValues(forKeys: keys) else { return false }
+                return values.isDirectory == true && values.isPackage != true && values.isSymbolicLink != true
+            }
+            for name in folders.map(\.lastPathComponent).sorted(by: { $0.localizedStandardCompare($1) == .orderedAscending }) {
+                let path = parent.isEmpty ? name : "\(parent)/\(name)"
+                guard !transfers.contains(path) else { continue }
+                found.append(Folder(path: path))
+                add(path)
+            }
+        }
+        add("")
+        return found
+    }
+}
+
+enum MoveError: LocalizedError, Equatable {
+    case folderNotAllowed
+    case filesMissing
+    case nameTaken(name: String, folder: String)
+    case notEnoughSpace
+    case checking
+    case failed
+
+    var errorDescription: String? {
+        switch self {
+        case .folderNotAllowed: "That folder is not inside Transmission's Downloads folder. Choose another one."
+        case .filesMissing:
+            "The files are not where Transmission left them. Put them back in the Files app, then try again."
+        case .nameTaken(let name, let folder):
+            "\"\(folder)\" already has something named \"\(name)\". Nothing was moved or replaced."
+        case .notEnoughSpace: "There is not enough space to move this. Nothing was moved, and the transfer is paused."
+        case .checking: "Transmission is checking the files. Move them when it is done."
+        case .failed: "The move didn't finish. The files are where they were, and the transfer is paused."
+        }
+    }
+}
+
+/// The files of one transfer, before and after a move.
+struct TransferMove {
+    /// Paths from the transfer's folder.
+    let files: [String]
+    let source: URL
+    let destination: URL
+
+    /// Unfinished files carry an extra ending.
+    private var names: [String] { files.flatMap { [$0, "\($0).part"] } }
+
+    private var topNames: [String] {
+        var seen: [String] = []
+        for name in names {
+            let top = String(name.split(separator: "/").first ?? "")
+            if !top.isEmpty, !seen.contains(top) { seen.append(top) }
+        }
+        return seen
+    }
+
+    /// What the destination already has under one of the transfer's names. The engine would replace or mix with it.
+    func takenName() -> String? {
+        topNames.first { FileManager.default.fileExists(atPath: destination.appending(path: $0).path) }
+    }
+
+    func hasFiles() -> Bool {
+        names.contains { FileManager.default.fileExists(atPath: source.appending(path: $0).path) }
+    }
+
+    /// Brings back what had moved before a move failed, so the transfer still points at all of its files.
+    func undo() {
+        let manager = FileManager.default
+        for name in names {
+            let old = source.appending(path: name)
+            let new = destination.appending(path: name)
+            guard manager.fileExists(atPath: new.path), !manager.fileExists(atPath: old.path) else { continue }
+            try? manager.createDirectory(at: old.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? manager.moveItem(at: new, to: old)
+        }
+    }
+}

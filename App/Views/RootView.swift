@@ -77,6 +77,9 @@ struct RootView: View {
         .sheet(item: $store.pendingAdd, onDismiss: store.presentNextQueuedAdd) { pending in
             AddTorrentOptionsSheet(pending: pending)
         }
+        .sheet(item: $store.moveRequest, onDismiss: store.moveScreenClosed) { request in
+            MoveToFolderSheet(request: request)
+        }
         .sheet(item: $store.filesToExport) { export in
             SaveToFilesView(urls: export.urls)
                 .ignoresSafeArea()
@@ -333,7 +336,7 @@ private struct TransfersContainerView: View {
     }
 }
 
-/// Liquid Glass bar displaying aggregate ↓ / ↑ speeds and Turtle Mode toggle.
+/// Liquid Glass bar that says what the transfers are doing and opens the speed limits.
 /// Tapping the speed summary opens the Quick Bandwidth & Limits sheet (Mac GlobalOptionsPopover parity).
 struct GlobalSpeedAccessoryBar: View {
     /// The system fixes the accessory's height, so there larger text is offered through the large content viewer.
@@ -343,38 +346,23 @@ struct GlobalSpeedAccessoryBar: View {
     @State private var isShowingQuickLimits = false
 
     var body: some View {
-        HStack(spacing: 10) {
-            Button {
-                withAnimation(.snappy) {
-                    store.toggleTurtleMode()
-                }
-            } label: {
-                Image(systemName: store.settings.altSpeedEnabled ? "tortoise.fill" : "tortoise")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(store.settings.altSpeedEnabled ? TransmissionTheme.turtleTeal : .secondary)
-                    .frame(minWidth: 32, maxHeight: .infinity)
-                    .contentShape(Rectangle())
+        Button {
+            isShowingQuickLimits = true
+        } label: {
+            ViewThatFits(in: .horizontal) {
+                row(showsCount: true)
+                row(showsCount: false)
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(store.settings.altSpeedEnabled ? "Disable Speed Limit Mode" : "Enable Speed Limit Mode")
-
-            Button {
-                isShowingQuickLimits = true
-            } label: {
-                ViewThatFits(in: .horizontal) {
-                    speedAccessoryRow(compactCount: false)
-                    speedAccessoryRow(compactCount: true)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Global Speed and Seeding Limits")
-            .accessibilityValue("Download \(TRFormat.compactSpeed(store.totalDownloadSpeed)), upload \(TRFormat.compactSpeed(store.totalUploadSpeed))")
-            .accessibilityShowsLargeContentViewer {
-                Text("↓ \(TRFormat.compactSpeed(store.totalDownloadSpeed))  ↑ \(TRFormat.compactSpeed(store.totalUploadSpeed))")
-            }
+            .frame(maxHeight: .infinity)
+            .contentShape(Rectangle())
         }
-        .padding(.horizontal, 12)
+        .buttonStyle(.plain)
+        .accessibilityLabel("Speed Limits")
+        .accessibilityValue(spokenSummary)
+        .accessibilityShowsLargeContentViewer {
+            Text(spokenSummary)
+        }
+        .padding(.horizontal, 14)
         .dynamicTypeSize(...largestTextSize)
         // Cards scrolling behind clear glass would make the speeds hard to read.
         .background(Color(.secondarySystemGroupedBackground).opacity(0.94), in: .capsule)
@@ -386,50 +374,72 @@ struct GlobalSpeedAccessoryBar: View {
         }
     }
 
-    @ViewBuilder
-    private func speedAccessoryRow(compactCount: Bool) -> some View {
-        HStack(spacing: compactCount ? 8 : 10) {
-            HStack(spacing: 3) {
-                Image(systemName: "arrow.down")
-                    .font(.caption2.weight(.bold))
-                    .foregroundStyle(TransmissionTheme.downloadingBlue)
-                Text(TRFormat.compactSpeed(store.totalDownloadSpeed))
-                    .font(.caption.monospacedDigit().weight(.semibold))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-            }
-            .fixedSize(horizontal: true, vertical: false)
+    private var isMoving: Bool { store.totalDownloadSpeed > 0 || store.totalUploadSpeed > 0 }
 
-            HStack(spacing: 3) {
-                Image(systemName: "arrow.up")
-                    .font(.caption2.weight(.bold))
-                    .foregroundStyle(TransmissionTheme.seedingGreen)
-                Text(TRFormat.compactSpeed(store.totalUploadSpeed))
-                    .font(.caption.monospacedDigit().weight(.semibold))
-                    .foregroundStyle(.primary)
+    private var spokenSummary: String {
+        var parts: [String] = []
+        if store.settings.altSpeedEnabled { parts.append("Speed Limit Mode is on") }
+        if isMoving {
+            parts.append("Download \(TRFormat.compactSpeed(store.totalDownloadSpeed))")
+            parts.append("Upload \(TRFormat.compactSpeed(store.totalUploadSpeed))")
+            parts.append(store.transferCountSummary)
+        } else {
+            parts.append(store.activitySummary)
+        }
+        return parts.joined(separator: ", ")
+    }
+
+    private func row(showsCount: Bool) -> some View {
+        HStack(spacing: 10) {
+            if isMoving {
+                if store.totalDownloadSpeed > 0 {
+                    speed(store.totalDownloadSpeed, symbol: "arrow.down", color: TransmissionTheme.downloadingBlue)
+                }
+                if store.totalUploadSpeed > 0 {
+                    speed(store.totalUploadSpeed, symbol: "arrow.up", color: TransmissionTheme.seedingGreen)
+                }
+            } else {
+                Text(store.activitySummary)
+                    .font(.caption.weight(.semibold))
                     .lineLimit(1)
             }
-            .fixedSize(horizontal: true, vertical: false)
 
             Spacer(minLength: 4)
 
             if store.settings.altSpeedEnabled {
-                Text("Limited")
+                Label("Speed Limit On", systemImage: "tortoise.fill")
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(TransmissionTheme.turtleTeal)
                     .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
+                    .fixedSize()
                     .padding(.horizontal, 7)
                     .padding(.vertical, 3)
                     .background(TransmissionTheme.turtleTeal.opacity(0.14), in: Capsule())
-            } else if !compactCount {
-                Text("\(store.torrents.count) \(store.torrents.count == 1 ? "transfer" : "transfers")")
+            } else if isMoving && showsCount {
+                Text(store.transferCountSummary)
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
+                    .fixedSize()
             }
+
+            // Shows that the bar opens something, now that it has no buttons of its own.
+            Image(systemName: "slider.horizontal.3")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
         }
+    }
+
+    private func speed(_ value: UInt64, symbol: String, color: Color) -> some View {
+        HStack(spacing: 3) {
+            Image(systemName: symbol)
+                .font(.caption2.weight(.bold))
+                .foregroundStyle(color)
+            Text(TRFormat.compactSpeed(value))
+                .font(.caption.monospacedDigit().weight(.semibold))
+                .lineLimit(1)
+        }
+        .fixedSize()
     }
 }
 
@@ -481,7 +491,7 @@ private struct GlobalQuickOptionsSheet: View {
                     }
                 }
             }
-            .navigationTitle("Quick Limits")
+            .navigationTitle("Speed Limits")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {

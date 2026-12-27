@@ -32,6 +32,7 @@ final class TransmissionStore {
     private(set) var portForwardingState: TRPortForwardingState = .unmapped
     private(set) var portCheckStatus: PortCheckStatus = .unknown
     private(set) var logEntries: [LogEntryItem] = []
+    @ObservationIgnored private var searchStarts: [Int: Date] = [:]
     private(set) var globalSpeedHistory: [SpeedSample] = []
     private(set) var torrentSpeedHistory: [Int: [SpeedSample]] = [:]
 
@@ -55,6 +56,9 @@ final class TransmissionStore {
     // MARK: - Presentation State
 
     var pendingAdd: PendingTorrentAdd? = nil
+    var moveRequest: MoveRequest? = nil
+    /// Opens once the move screen has closed, because only one of them fits on the screen.
+    @ObservationIgnored var copyAfterMoving: Int? = nil
     private var queuedAdds: [PendingTorrentAdd] = []
     var activeAlertMessage: String? = nil
     var isUpdatingBlocklist: Bool = false
@@ -206,6 +210,25 @@ final class TransmissionStore {
 
     var pausedTorrentCount: Int {
         torrents.filter { $0.status == .stopped }.count
+    }
+
+    /// What the transfers are doing, for when no data moves.
+    var activitySummary: String {
+        guard !torrents.isEmpty else { return "No transfers" }
+        let paused = pausedTorrentCount
+        guard activeTorrentCount > 0 else { return "All paused" }
+        // The most promising download speaks for the rest.
+        let order: [TransferPhase] = [.finishing, .connecting, .gettingDetails, .nothingArriving, .findingPeers, .noOneSharing, .checking, .waiting]
+        let phases = Set(torrents.map(\.phase))
+        let state = order.first(where: phases.contains)?.label ?? (seedingTorrentCount > 0 ? "Seeding" : "Idle")
+        let short = state == TransferPhase.noOneSharing.label ? "No one is sharing" : state
+        return paused > 0 ? "\(short) • \(paused) paused" : short
+    }
+
+    /// How many transfers run, with the paused ones counted apart.
+    var transferCountSummary: String {
+        let paused = pausedTorrentCount
+        return paused > 0 ? "\(activeTorrentCount) active, \(paused) paused" : "\(activeTorrentCount) active"
     }
 
     var errorTorrentCount: Int {
@@ -486,7 +509,7 @@ final class TransmissionStore {
         guard let bridge else { return }
 
         let snapshots = bridge.allTorrents()
-        torrents = snapshots.map { TorrentItem(snapshot: $0) }
+        torrents = noteSearches(in: snapshots.map { TorrentItem(snapshot: $0) })
         sessionStats = SessionStatsModel(snapshot: bridge.sessionStats())
         cumulativeStats = SessionStatsModel(snapshot: bridge.cumulativeStats())
         portForwardingState = bridge.portForwardingState()
@@ -525,6 +548,21 @@ final class TransmissionStore {
         syncSystemIntegrations()
         updateIdleTimer()
         updateAppBadge()
+    }
+
+    /// Marks downloads that have looked for a minute without finding anyone.
+    private func noteSearches(in items: [TorrentItem], at now: Date = .now) -> [TorrentItem] {
+        var searches: [Int: Date] = [:]
+        let marked = items.map { item in
+            guard item.status == .downloading, item.peersConnected == 0, item.webSeedsSendingToUs == 0 else { return item }
+            let start = searchStarts[item.id] ?? now
+            searches[item.id] = start
+            var item = item
+            item.foundNoPeers = now.timeIntervalSince(start) >= 60
+            return item
+        }
+        searchStarts = searches
+        return marked
     }
 
     private func handleFinishedSeeding(torrentId: Int) {
@@ -904,9 +942,11 @@ final class TransmissionStore {
               group.usesCustomSubfolder else {
             return base
         }
-        let cleaned = group.customSubfolder.trimmingCharacters(in: CharacterSet(charactersIn: "/ "))
-        guard !cleaned.isEmpty else { return base }
-        return (base as NSString).appendingPathComponent(cleaned)
+        // A folder saved by an older version may lead out of Downloads.
+        let folders = DownloadFolders(root: URL(filePath: base, directoryHint: .isDirectory))
+        guard let path = DownloadFolders.cleaned(group.customSubfolder), !path.isEmpty, folders.url(for: path) != nil
+        else { return base }
+        return (base as NSString).appendingPathComponent(path)
     }
 
     @discardableResult
@@ -1150,12 +1190,56 @@ final class TransmissionStore {
         }
     }
 
-    func moveTorrent(_ id: Int, toSubfolder subfolder: String, moveData: Bool) {
-        let base = settings.downloadDir.isEmpty ? defaultDownloadDirectoryURL.path : settings.downloadDir
-        let trimmed = subfolder.trimmingCharacters(in: CharacterSet(charactersIn: "/ "))
-        let destination = trimmed.isEmpty ? base : (base as NSString).appendingPathComponent(trimmed)
-        bridge?.moveTorrent(id, toDirectory: destination, moveData: moveData)
+    var downloadFolders: DownloadFolders {
+        DownloadFolders(root: URL(filePath: downloadDirectory(forGroupID: nil), directoryHint: .isDirectory))
+    }
+
+    /// The folders someone can choose, without the ones that are a transfer's own content.
+    func choosableFolders() -> [DownloadFolders.Folder] {
+        let folders = downloadFolders
+        let content = torrents.flatMap { item in
+            [item.downloadDir, item.currentDir].compactMap { folders.path(of: ($0 as NSString).appendingPathComponent(item.name)) }
+        }
+        return folders.all(excluding: Set(content))
+    }
+
+    /// Moves a transfer and its files to a folder inside Downloads. It never replaces anything, and a failed move
+    /// leaves the files where they were.
+    func moveTransfer(_ id: Int, to folder: String) async throws {
+        guard let item = torrents.first(where: { $0.id == id }) else { return }
+        guard let destination = downloadFolders.url(for: folder) else { throw MoveError.folderNotAllowed }
+        if isDemoMode {
+            mutateDemoTorrent(id) { item in
+                var item = item
+                item.downloadDir = destination.path
+                item.currentDir = destination.path
+                return item
+            }
+            return
+        }
+        guard item.status != .checking, item.status != .checkWait else { throw MoveError.checking }
+        let move = TransferMove(
+            files: files(for: id).map(\.name),
+            source: URL(filePath: item.currentDir, directoryHint: .isDirectory),
+            destination: destination
+        )
+        guard downloadFolders.path(of: item.currentDir) != downloadFolders.path(of: destination.path) else { return }
+        if let name = move.takenName() {
+            throw MoveError.nameTaken(name: name, folder: DownloadFolders.Folder(path: folder).name)
+        }
+        guard item.doneBytes == 0 || move.hasFiles() else { throw MoveError.filesMissing }
+        guard let bridge else { throw MoveError.failed }
+
+        let backgroundTime = BackgroundTime(name: "MoveFiles")
+        defer { backgroundTime.end() }
+        let (moved, message) = await withCheckedContinuation { continuation in
+            bridge.moveTorrent(id, toDirectory: destination.path) { continuation.resume(returning: ($0, $1)) }
+        }
+        if !moved { move.undo() }
         refreshSnapshot()
+        guard moved else {
+            throw message?.contains("(\(ENOSPC))") == true ? MoveError.notEnoughSpace : MoveError.failed
+        }
     }
 
     func setQueuePosition(_ position: Int, for id: Int) {
@@ -1216,9 +1300,10 @@ final class TransmissionStore {
     }
 
     /// The address that opens a transfer's folder in the Files app.
-    func filesAppURL(for item: TorrentItem) -> URL? {
+    /// - Parameter inside: Opens the transfer's own folder instead of the one it is in.
+    func filesAppURL(for item: TorrentItem, inside: Bool = true) -> URL? {
         var folder = URL(filePath: item.currentDir, directoryHint: .isDirectory)
-        if item.isFolder { folder.append(path: item.name) }
+        if item.isFolder && inside { folder.append(path: item.name) }
         var components = URLComponents(url: folder, resolvingAgainstBaseURL: false)
         components?.scheme = "shareddocuments"
         return components?.url
@@ -1319,6 +1404,17 @@ final class TransmissionStore {
         let existing = trackerListString(for: torrentID).trimmingCharacters(in: .whitespacesAndNewlines)
         let updated = existing.isEmpty ? trimmed : "\(existing)\n\n\(trimmed)"
         return setTrackerList(updated, for: torrentID)
+    }
+
+    func requestMove(_ ids: [Int]) {
+        guard !ids.isEmpty else { return }
+        moveRequest = MoveRequest(ids: ids)
+    }
+
+    func moveScreenClosed() {
+        guard let id = copyAfterMoving else { return }
+        copyAfterMoving = nil
+        if let item = torrents.first(where: { $0.id == id }) { saveToFiles(item) }
     }
 
     func setFilesWanted(_ indexes: [Int], wanted: Bool, for torrentID: Int) {

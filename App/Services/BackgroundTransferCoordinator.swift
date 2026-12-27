@@ -100,6 +100,11 @@ final class BackgroundTransferCoordinator {
 
         if let download {
             download.update(downloads: activeDownloads, all: torrents, speed: totalDownloadSpeed)
+            if download.isStandingStill() {
+                pauseInBackground(.nothingArriving)
+                pulse.forgetStarts()
+                backgroundStatusSummary = "Nothing arriving"
+            }
             return
         }
 

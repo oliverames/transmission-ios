@@ -46,6 +46,8 @@ final class FinishedCopies {
         save()
     }
 
+    func folder(for hash: String) -> CopyFolder? { folders[hash] }
+
     func isWaiting(_ hash: String) -> Bool {
         folders[hash] != nil && !inProgress.contains(hash) && !onHold.contains(hash)
     }

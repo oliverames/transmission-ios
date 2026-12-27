@@ -1596,16 +1596,29 @@ static void TRForgetMissingTransfers(NSString* configDir, NSString* torrentFolde
     TRSaveTransfersAfterQueuedWork(_session);
 }
 
-- (void)moveTorrent:(NSInteger)torrentId toDirectory:(NSString*)directory moveData:(BOOL)moveData
+- (void)moveTorrent:(NSInteger)torrentId
+        toDirectory:(NSString*)directory
+         completion:(void (^)(BOOL success, NSString* _Nullable errorMessage))completion
 {
     auto const lock = std::lock_guard{ _sessionMutex };
-    auto const engineLock = TRLockEngine(_session);
-    if (auto* tor = _session ? tr_torrentFindFromId(_session, static_cast<tr_torrent_id_t>(torrentId)) : nullptr)
+    if (_session == nullptr)
     {
-        [[NSFileManager defaultManager] createDirectoryAtPath:directory withIntermediateDirectories:YES attributes:nil error:nil];
-        tr_torrentSetLocation(tor, directory.UTF8String, moveData ? true : false, nullptr);
-        TRSaveTransfersAfterQueuedWork(_session);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            completion(NO, nil);
+        });
+        return;
     }
+    TRMoveTransfer(
+        _session,
+        static_cast<int>(torrentId),
+        directory.UTF8String,
+        [completion](bool const moved, std::string const& message)
+        {
+            NSString* const text = message.empty() ? nil : TRNSStringFromStd(message);
+            dispatch_async(dispatch_get_main_queue(), ^{
+                completion(moved ? YES : NO, text);
+            });
+        });
 }
 
 - (void)setQueuePosition:(NSUInteger)position forTorrent:(NSInteger)torrentId

@@ -40,7 +40,7 @@ final class TransmissionUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Transfers"].waitForExistence(timeout: 3))
 
         // Verify Quick Limits popover from global speed accessory bar
-        let quickLimits = app.buttons["Global Speed and Seeding Limits"]
+        let quickLimits = app.buttons["Speed Limits"]
         if quickLimits.waitForExistence(timeout: 3) {
             quickLimits.tap()
             XCTAssertTrue(app.navigationBars["Quick Limits"].waitForExistence(timeout: 3))

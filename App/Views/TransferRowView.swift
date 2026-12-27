@@ -50,7 +50,7 @@ struct TransferRowView: View {
             detailLayout {
                 Text(item.statusLine)
                     .font(.caption)
-                    .foregroundStyle(item.hasError ? TransmissionTheme.errorRed : .secondary)
+                    .foregroundStyle(item.hasFileError ? TransmissionTheme.errorRed : .secondary)
                     .lineLimit(stacksDetails ? 3 : 1)
                     .truncationMode(.tail)
 
@@ -208,7 +208,7 @@ struct TransferRowView: View {
     }
 
     private var iconName: String {
-        if item.hasError { return "exclamationmark.triangle.fill" }
+        if item.hasFileError { return "exclamationmark.triangle.fill" }
         if !item.hasMetadata { return "link" }
         switch item.status {
         case .checking, .checkWait: return "checkmark.shield.fill"

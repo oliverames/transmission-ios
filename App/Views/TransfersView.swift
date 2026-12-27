@@ -11,10 +11,7 @@ struct TransfersView: View {
     @State private var selectedIDs: Set<Int> = []
     @State private var torrentPendingRemoval: TorrentItem? = nil
     @State private var isConfirmingBulkRemoval = false
-    @State private var torrentPendingRename: TorrentItem? = nil
-    @State private var renameText: String = ""
-    @State private var torrentPendingMove: TorrentItem? = nil
-    @State private var moveSubfolderText: String = ""
+    @State private var pendingRename: RenameRequest? = nil
 
     var body: some View {
         @Bindable var store = store
@@ -222,30 +219,7 @@ struct TransfersView: View {
             }
             Button("Cancel", role: .cancel) {}
         }
-        .alert("Rename Transfer", item: $torrentPendingRename) { item in
-            TextField("New name", text: $renameText)
-            Button("Rename") {
-                let target = renameText.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !target.isEmpty else { return }
-                Task {
-                    if let err = await store.renameTorrent(item.id, oldPath: item.name, newName: target) {
-                        store.activeAlertMessage = err
-                    }
-                }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: { item in
-            Text("Rename \"\(item.name)\" and its top-level data path.")
-        }
-        .alert("Move Data File", item: $torrentPendingMove) { item in
-            TextField("Subfolder inside Downloads (blank for root)", text: $moveSubfolderText)
-            Button("Move") {
-                store.moveTorrent(item.id, toSubfolder: moveSubfolderText, moveData: true)
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: { item in
-            Text("Move local data for \"\(item.name)\" to a subfolder inside Transmission's Downloads folder.")
-        }
+        .modifier(RenameAlert(request: $pendingRename))
         .onDrop(of: [.torrent, .fileURL, .url, .plainText], isTargeted: nil) { providers in
             handleDroppedProviders(providers)
         }
@@ -590,17 +564,15 @@ struct TransfersView: View {
         }
 
         Button {
-            renameText = item.name
-            torrentPendingRename = item
+            pendingRename = RenameRequest(item)
         } label: {
             Label("Rename…", systemImage: "pencil")
         }
 
         Button {
-            moveSubfolderText = ""
-            torrentPendingMove = item
+            store.requestMove([item.id])
         } label: {
-            Label("Move Data File…", systemImage: "folder")
+            Label("Move to Folder…", systemImage: "folder")
         }
 
         TransferFilesButtons(item: item)
@@ -643,6 +615,15 @@ struct TransfersView: View {
                         .contentShape(Rectangle())
                 }
                 .accessibilityLabel("Verify Selected")
+
+                Button {
+                    store.requestMove(Array(selectedIDs))
+                } label: {
+                    Image(systemName: "folder")
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("Move Selected to Folder")
 
                 Spacer()
 

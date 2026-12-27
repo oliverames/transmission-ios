@@ -332,7 +332,8 @@ final class TransmissionBridgeTests: XCTestCase {
         let renamed = await bridge.renameTorrent(id, oldPath: "note.txt", newName: "renamed.txt")
         XCTAssertTrue(renamed.0, renamed.1 ?? "")
         let archive = downloads.appendingPathComponent("Archive", isDirectory: true)
-        bridge.moveTorrent(id, toDirectory: archive.path, moveData: true)
+        let moved = await bridge.moveTorrent(id, toDirectory: archive.path)
+        XCTAssertTrue(moved.0, moved.1 ?? "")
         // Applying settings returns once the engine has finished the work queued before it.
         bridge.applySessionSettings(bridge.sessionSettings())
 
@@ -454,7 +455,7 @@ final class TransmissionBridgeTests: XCTestCase {
             let download = BackgroundDownload(task: task)
             let item = downloading(1, left: 40)
             download.update(downloads: [item], all: [item], speed: 5)
-            XCTAssertEqual(task.progress.completedUnitCount, 60)
+            XCTAssertEqual(task.progress.fractionCompleted, 0.6, accuracy: 0.001)
 
             download.end(pausedBecause: reason)
             download.end()
@@ -462,6 +463,103 @@ final class TransmissionBridgeTests: XCTestCase {
             XCTAssertEqual(task.results, [true])
             XCTAssertEqual(task.titles, ["File 1", "Paused in the background"])
         }
+    }
+
+    /// iOS ended these tasks as failed: each added transfer looked like progress, but the task's own never moved.
+    @MainActor
+    func testAddingTransfersDoesNotHideATaskThatStandsStill() {
+        let start = Date(timeIntervalSince1970: 1_000)
+        let task = FakeTask()
+        let download = BackgroundDownload(task: task, at: start)
+        var items: [TorrentItem] = []
+        for step in 0..<3 {
+            items.append(downloading(step + 1, left: 100))
+            download.update(downloads: items, all: items, speed: 0, at: start + Double(step) * 10)
+        }
+        XCTAssertFalse(download.isStandingStill(at: start + 24))
+        XCTAssertTrue(download.isStandingStill(at: start + 25))
+
+        items[0] = downloading(1, left: 90)
+        download.update(downloads: items, all: items, speed: 5, at: start + 26)
+        XCTAssertFalse(download.isStandingStill(at: start + 50))
+        XCTAssertTrue(download.isStandingStill(at: start + 51))
+    }
+
+    @MainActor
+    func testBackgroundProgressNeverFallsWhenAMagnetLinkGetsItsSize() {
+        let start = Date(timeIntervalSince1970: 1_000)
+        let task = FakeTask()
+        let download = BackgroundDownload(task: task, at: start)
+        func magnet(_ part: Double) -> TorrentItem {
+            TorrentItem(id: 1, hashString: "1", name: "Link", status: .downloading, hasMetadata: false, totalSize: 0,
+                        sizeWhenDone: 0, leftUntilDone: 0, percentComplete: 0, percentDone: 0, metadataPercentComplete: part)
+        }
+        var fractions: [Double] = []
+        for (step, item) in [magnet(0), magnet(0.5), magnet(1), downloading(1, left: 100), downloading(1, left: 99), downloading(1, left: 0)].enumerated() {
+            download.update(downloads: [item], all: [item], speed: 1, at: start + Double(step))
+            fractions.append(task.progress.fractionCompleted)
+        }
+        XCTAssertEqual(fractions, fractions.sorted())
+        XCTAssertLessThan(fractions[2], fractions[4], "Data that arrives after the details must count as progress")
+        XCTAssertEqual(try XCTUnwrap(fractions.last), 1, accuracy: 0.001)
+    }
+
+    func testFoldersOutsideDownloadsAreRefused() throws {
+        let folders = DownloadFolders(root: tempRoot.appending(path: "downloads", directoryHint: .isDirectory))
+        for path in ["..", "../Other", "Movies/../..", "./x", ".hidden", "a//b"] {
+            XCTAssertNil(folders.url(for: path), path)
+        }
+        XCTAssertEqual(DownloadFolders.cleaned(" /Movies/Old/ "), "Movies/Old")
+        XCTAssertEqual(folders.path(of: tempRoot.appending(path: "downloads/Movies").path), "Movies")
+        XCTAssertNil(folders.path(of: tempRoot.path))
+
+        try FileManager.default.createSymbolicLink(at: folders.root.appending(path: "link"), withDestinationURL: tempRoot)
+        XCTAssertNil(folders.url(for: "link"))
+        XCTAssertNil(folders.url(for: "link/new"))
+    }
+
+    func testMovesNeverReplaceFilesAndCanBeUndone() throws {
+        let manager = FileManager.default
+        let source = tempRoot.appending(path: "from", directoryHint: .isDirectory)
+        let target = tempRoot.appending(path: "to", directoryHint: .isDirectory)
+        for folder in [source, target] {
+            try manager.createDirectory(at: folder.appending(path: "Album"), withIntermediateDirectories: true)
+        }
+        try Data("1".utf8).write(to: source.appending(path: "Album/1.flac"))
+        let move = TransferMove(files: ["Album/1.flac", "Album/2.flac"], source: source, destination: target)
+        XCTAssertEqual(move.takenName(), "Album")
+
+        // The second, unfinished file moved before the move failed.
+        try Data("2".utf8).write(to: target.appending(path: "Album/2.flac.part"))
+        move.undo()
+        XCTAssertEqual(try manager.contentsOfDirectory(atPath: source.appending(path: "Album").path).sorted(), ["1.flac", "2.flac.part"])
+    }
+
+    func testRenamingKeepsTheEndingOfAFile() {
+        func item(_ path: String, isFolder: Bool = false) -> RenameRequest {
+            RenameRequest(transferID: 1, path: path, isFolder: isFolder)
+        }
+        XCTAssertEqual(item("Album/1.flac").editableName, "1")
+        XCTAssertEqual(item("linux.iso").newName(from: "debian"), "debian.iso")
+        XCTAssertEqual(item("linux.iso").newName(from: "debian.ISO"), "debian.ISO")
+        XCTAssertEqual(item("Album v1.flac", isFolder: true).newName(from: "Album"), "Album")
+        XCTAssertNil(item("linux.iso").newName(from: "../x"))
+    }
+
+    func testPrivateLogLeavesOutNamesFilesAndAddresses() {
+        let time = Date(timeIntervalSince1970: 0)
+        let entries = [
+            LogEntryItem(level: .info, timestamp: time, name: "My Album", message: "Couldn't move '/var/mobile/My Album/1.flac' to '/var/x y'"),
+            LogEntryItem(level: .info, timestamp: time, name: "announcer.cc:12", message: "https://t.example.org:443/abc?passkey=1 at 22:15:03"),
+            LogEntryItem(level: .info, timestamp: time, name: "", message: "Peers 203.0.113.9:51413 and [2001:db8::1]:6881, tracker.example.org:1337 for My Album")
+        ]
+        let text = LogText.redacted(entries, transferNames: ["My Album"])
+        for secret in ["My Album", "flac", "example", "passkey", "203.0", "db8", "x y"] {
+            XCTAssertFalse(text.contains(secret), "\(secret) in \(text)")
+        }
+        XCTAssertTrue(text.contains("announcer.cc:12"))
+        XCTAssertTrue(text.contains("22:15:03"))
+        XCTAssertTrue(text.contains("1970-01-01T00:00:00Z"))
     }
 
     @MainActor

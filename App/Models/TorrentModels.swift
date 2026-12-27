@@ -186,6 +186,73 @@ struct TransferGroup: Identifiable, Codable, Hashable, Sendable {
     }
 }
 
+/// A transfer, or a file or folder in one, that is about to get another name.
+struct RenameRequest: Identifiable, Hashable {
+    let transferID: Int
+    /// The path in the transfer, beginning with the transfer's own name.
+    let path: String
+    let isFolder: Bool
+    var id: String { "\(transferID)/\(path)" }
+
+    init(transferID: Int, path: String, isFolder: Bool) {
+        self.transferID = transferID
+        self.path = path
+        self.isFolder = isFolder
+    }
+
+    init(_ item: TorrentItem) {
+        // Without its details, nobody knows yet whether a magnet link is a file.
+        self.init(transferID: item.id, path: item.name, isFolder: item.isFolder || !item.hasMetadata)
+    }
+
+    var fullName: String { path.split(separator: "/").last.map(String.init) ?? path }
+
+    /// The ending that tells iOS what kind of file it is. "2.0" in a name is not one.
+    var ending: String {
+        let ending = (fullName as NSString).pathExtension
+        let isEnding = (1...8).contains(ending.count) && ending.contains(where: \.isLetter)
+            && ending.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) }
+        return isFolder || !isEnding ? "" : ending
+    }
+
+    var editableName: String { ending.isEmpty ? fullName : (fullName as NSString).deletingPathExtension }
+
+    func newName(from text: String) -> String? {
+        let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !typed.isEmpty, !typed.contains("/"), !typed.hasPrefix(".") else { return nil }
+        if ending.isEmpty || typed.lowercased().hasSuffix(".\(ending.lowercased())") { return typed }
+        return "\(typed).\(ending)"
+    }
+}
+
+/// Asks for the screen that moves transfers to another folder.
+struct MoveRequest: Identifiable, Hashable {
+    let id = UUID()
+    let ids: [Int]
+}
+
+/// What a transfer is doing, in the words shown everywhere.
+enum TransferPhase: Hashable, Sendable {
+    case paused, waiting, checking, gettingDetails, findingPeers, noOneSharing, connecting, nothingArriving, downloading, finishing,
+        seeding
+
+    var label: String {
+        switch self {
+        case .paused: "Paused"
+        case .waiting: "Waiting its turn"
+        case .checking: "Checking files"
+        case .gettingDetails: "Getting details"
+        case .findingPeers: "Finding peers"
+        case .noOneSharing: "No one is sharing this right now"
+        case .connecting: "Connecting"
+        case .nothingArriving: "Nothing arriving"
+        case .downloading: "Downloading"
+        case .finishing: "Waiting for the last pieces"
+        case .seeding: "Seeding"
+        }
+    }
+}
+
 // MARK: - Core Torrent Value Model
 
 struct TorrentItem: Identifiable, Hashable, Sendable {
@@ -195,8 +262,8 @@ struct TorrentItem: Identifiable, Hashable, Sendable {
     let comment: String
     let creator: String
     let source: String
-    let downloadDir: String
-    let currentDir: String
+    var downloadDir: String
+    var currentDir: String
     let errorString: String
 
     let status: TorrentStatusKind
@@ -270,8 +337,32 @@ struct TorrentItem: Identifiable, Hashable, Sendable {
     let peerLimit: Int
     let trackerHosts: [String]
 
+    /// Set after a while without a single connection. The engine does not report how long it has looked.
+    var foundNoPeers = false
+
     var isMagnetPending: Bool { !hasMetadata }
     var hasError: Bool { errorType != 0 && !errorString.isEmpty }
+    /// A problem with the files on this device. Everything else is about trackers, and peers can be found without them.
+    var hasFileError: Bool { errorType >= 3 && !errorString.isEmpty }
+    var trackerMessage: String? { hasError && !hasFileError ? errorString : nil }
+
+    var phase: TransferPhase {
+        switch status {
+        case .stopped: return .paused
+        case .checkWait, .checking: return .checking
+        case .downloadWait, .seedWait: return .waiting
+        case .seeding: return .seeding
+        case .downloading:
+            // The engine asks one peer for each last piece, and tries another only after 25 seconds.
+            if hasMetadata, peersConnected > 0, percentDone >= 0.99, leftUntilDone < 20_000_000, downloadSpeed < 50_000 {
+                return .finishing
+            }
+            if downloadSpeed > 0 { return .downloading }
+            if peersConnected == 0 && webSeedsSendingToUs == 0 { return foundNoPeers ? .noOneSharing : .findingPeers }
+            if !hasMetadata { return .gettingDetails }
+            return peersSendingToUs > 0 ? .connecting : .nothingArriving
+        }
+    }
     var isComplete: Bool { leftUntilDone == 0 && hasMetadata && sizeWhenDone > 0 }
     var isTransmitting: Bool { downloadSpeed > 0 || uploadSpeed > 0 }
 
@@ -288,7 +379,7 @@ struct TorrentItem: Identifiable, Hashable, Sendable {
     }
 
     var barColor: Color {
-        if hasError && errorType >= 2 {
+        if hasFileError {
             return TransmissionTheme.errorRed
         }
         switch status {
@@ -306,11 +397,11 @@ struct TorrentItem: Identifiable, Hashable, Sendable {
     }
 
     var statusLine: String {
-        if hasError {
+        if hasFileError {
             return errorString
         }
-        if !hasMetadata && status.isActive {
-            return "Fetching magnet metadata (\(TRFormat.percent(metadataPercentComplete)))"
+        if phase == .gettingDetails {
+            return "\(phase.label) (\(TRFormat.percent(metadataPercentComplete)))"
         }
         switch status {
         case .stopped:
@@ -324,6 +415,10 @@ struct TorrentItem: Identifiable, Hashable, Sendable {
             return "Verifying local data (\(TRFormat.percent(recheckProgress)))"
         case .downloadWait:
             return "Queued to download (#\(queuePosition + 1))"
+        case .downloading where [.nothingArriving, .connecting, .finishing].contains(phase):
+            return "\(phase.label) · \(peersConnected) \(peersConnected == 1 ? "peer" : "peers") connected"
+        case .downloading where phase != .downloading:
+            return phase.label
         case .downloading:
             let etaText = eta >= 0 ? " · \(TRFormat.eta(eta))" : ""
             let webSeedText = webSeedsSendingToUs > 0 ? " · \(webSeedsSendingToUs) web seed\(webSeedsSendingToUs == 1 ? "" : "s")" : ""
@@ -332,6 +427,7 @@ struct TorrentItem: Identifiable, Hashable, Sendable {
             return "Queued to seed (#\(queuePosition + 1))"
         case .seeding:
             let ratioText = "Ratio \(TRFormat.ratio(uploadRatio))"
+            if peersGettingFromUs == 0 { return "Ready to share · no one is asking right now · \(ratioText)" }
             return "Seeding · \(peersSummary) peers · \(ratioText)"
         }
     }

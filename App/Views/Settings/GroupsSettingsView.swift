@@ -80,6 +80,13 @@ private struct GroupEditorSheet: View {
     let onSave: (TransferGroup) -> Void
     @Environment(\.dismiss) private var dismiss
 
+    private var folder: Binding<String?> {
+        Binding(
+            get: { DownloadFolders.cleaned(group.customSubfolder) ?? "" },
+            set: { group.customSubfolder = $0 ?? "" }
+        )
+    }
+
     var body: some View {
         NavigationStack {
             Form {
@@ -96,12 +103,22 @@ private struct GroupEditorSheet: View {
                     .tint(group.colorPreset.color)
                 }
 
-                Section("Download Location") {
-                    Toggle("Use Custom Subfolder", isOn: $group.usesCustomSubfolder)
+                Section {
+                    Toggle("Use Its Own Folder", isOn: $group.usesCustomSubfolder)
                     if group.usesCustomSubfolder {
-                        TextField("Subfolder name", text: $group.customSubfolder)
-                            .autocorrectionDisabled()
+                        NavigationLink {
+                            Form {
+                                FolderChoices(selection: folder)
+                            }
+                            .navigationTitle("Folder")
+                        } label: {
+                            LabeledContent("Folder", value: DownloadFolders.Folder(path: folder.wrappedValue ?? "").name)
+                        }
                     }
+                } header: {
+                    Text("Download Location")
+                } footer: {
+                    Text("New downloads in this group are kept in this folder inside Downloads.")
                 }
 
                 Section {

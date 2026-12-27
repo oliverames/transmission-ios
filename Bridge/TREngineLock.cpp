@@ -3,12 +3,14 @@
 #include <chrono>
 #include <future>
 #include <memory>
+#include <utility>
 
 // session.h is internal to libtransmission, which has no public way to hold this lock across several calls.
 // The header comes from the same build as the library, so both sides agree on the layout of tr_session.
 #define __TRANSMISSION__
 #include <libtransmission/session.h>
 #include <libtransmission/torrent.h>
+#include <libtransmission/transmission.h>
 
 std::unique_lock<std::recursive_mutex> TRLockEngine(tr_session const* session)
 {
@@ -62,6 +64,28 @@ void TRSaveTransferListAfterQueuedWork(tr_session* session)
                 session->torrent_queue().to_file();
             });
     }
+}
+
+void TRMoveTransfer(tr_session* session, int torrent_id, std::string folder, std::function<void(bool, std::string)> done)
+{
+    session->run_in_session_thread(
+        [session, torrent_id, folder = std::move(folder), done = std::move(done)]()
+        {
+            auto const lock = TRLockEngine(session);
+            auto* const tor = tr_torrentFindFromId(session, static_cast<tr_torrent_id_t>(torrent_id));
+            if (tor == nullptr)
+            {
+                done(false, {});
+                return;
+            }
+            // Already on the session thread, so this returns when the files have moved.
+            auto volatile state = int{ TR_LOC_MOVING };
+            tr_torrentSetLocation(tor, folder.c_str(), true, &state);
+            auto const moved = state == TR_LOC_DONE;
+            auto message = moved ? std::string{} : std::string{ tr_torrentStat(tor).error_string };
+            TRSaveTransfers(session);
+            done(moved, std::move(message));
+        });
 }
 
 std::string TRTorrentFolder(tr_session const* session)

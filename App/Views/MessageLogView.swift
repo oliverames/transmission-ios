@@ -5,6 +5,8 @@ struct MessageLogView: View {
     @Environment(TransmissionStore.self) private var store
     @State private var searchText = ""
     @State private var filterSeverity: LogSeverity? = nil
+    @State private var copyCount = 0
+    @State private var showsCopied = false
 
     private var visibleEntries: [LogEntryItem] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -63,17 +65,59 @@ struct MessageLogView: View {
 
                         Text(entry.message)
                             .font(.system(.caption, design: .monospaced))
-                            .textSelection(.enabled)
                     }
                     .padding(.vertical, 2)
+                    .contextMenu {
+                        Button("Copy Message", systemImage: "doc.on.doc") { copy(LogText.line(entry)) }
+                    }
+                    .swipeActions(edge: .leading) {
+                        Button("Copy", systemImage: "doc.on.doc") { copy(LogText.line(entry)) }
+                    }
                 }
             }
+        }
+        .overlay(alignment: .bottom) {
+            if showsCopied {
+                Label("Copied", systemImage: "checkmark")
+                    .font(.subheadline.weight(.semibold))
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                    .glassEffect(.regular, in: .capsule)
+                    .padding(.bottom, 16)
+                    .transition(.opacity)
+                    .accessibilityHidden(true)
+            }
+        }
+        .sensoryFeedback(.success, trigger: copyCount)
+        .task(id: copyCount) {
+            guard copyCount > 0 else { return }
+            withAnimation { showsCopied = true }
+            AccessibilityNotification.Announcement("Copied").post()
+            guard (try? await Task.sleep(for: .seconds(1.5))) != nil else { return }
+            withAnimation { showsCopied = false }
         }
         .navigationTitle("Message Log")
         .searchable(text: $searchText, prompt: "Filter messages")
         .searchToolbarBehavior(.minimize)
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
+                Menu {
+                    Button {
+                        copy(LogText.plain(store.logEntries))
+                    } label: {
+                        Text("Copy Log")
+                    }
+                    Button {
+                        copy(LogText.redacted(store.logEntries, transferNames: store.torrents.map(\.name)))
+                    } label: {
+                        Text("Copy Without Names and Addresses")
+                        Text("Safer to post or send to someone")
+                    }
+                } label: {
+                    Label("Copy Log", systemImage: "doc.on.doc")
+                }
+                .disabled(store.logEntries.isEmpty)
+
                 Menu {
                     Section("Engine Log Level") {
                         ForEach(LogSeverity.allCases) { level in
@@ -97,7 +141,7 @@ struct MessageLogView: View {
                     Label("Log Level and Filter", systemImage: "line.3.horizontal.decrease")
                 }
 
-                ShareLink(item: LogFile(text: exportedLogText), preview: SharePreview("Transmission Log")) {
+                ShareLink(item: LogFile(text: LogText.plain(store.logEntries)), preview: SharePreview("Transmission Log")) {
                     Label("Share Log", systemImage: "square.and.arrow.up")
                 }
                 .disabled(store.logEntries.isEmpty)
@@ -112,10 +156,9 @@ struct MessageLogView: View {
         }
     }
 
-    private var exportedLogText: String {
-        store.logEntries.map { entry in
-            "[\(entry.timestamp.ISO8601Format())] [\(entry.level.label)] \(entry.name): \(entry.message)"
-        }.joined(separator: "\n")
+    private func copy(_ text: String) {
+        UIPasteboard.general.string = text
+        copyCount += 1
     }
 }
 

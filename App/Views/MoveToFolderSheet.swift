@@ -1,0 +1,297 @@
+import SwiftUI
+
+/// Chooses one of the folders inside Downloads, or names a new one.
+struct FolderChoices: View {
+    @Binding var selection: String?
+    /// Where the files are now. It is marked, and shows no difference when chosen.
+    var current: String?
+
+    @Environment(TransmissionStore.self) private var store
+    @State private var folders: [DownloadFolders.Folder] = []
+    /// Named here, but only made when something is kept in them.
+    @State private var newPaths: [String] = []
+    @State private var isNaming = false
+    @State private var newName = ""
+    @State private var problem: String?
+
+    var body: some View {
+        Section {
+            ForEach(folders) { folder in
+                Button {
+                    selection = folder.path
+                } label: {
+                    row(folder)
+                }
+                .foregroundStyle(.primary)
+                .accessibilityAddTraits(selection == folder.path ? .isSelected : [])
+            }
+            Button("New Folder…", systemImage: "folder.badge.plus") {
+                newName = ""
+                isNaming = true
+            }
+        } header: {
+            Text("Folder")
+        } footer: {
+            if let selection, !selection.isEmpty {
+                Text("A new folder goes inside \"\(DownloadFolders.Folder(path: selection).name)\".")
+            }
+        }
+        .task { reload() }
+        .alert("New Folder", isPresented: $isNaming) {
+            TextField("Name", text: $newName)
+            Button("Add") { addFolder() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("It goes inside \"\(DownloadFolders.Folder(path: selection ?? "").name)\".")
+        }
+        .alert("This Name Can't Be Used", item: $problem) { _ in
+            Button("OK", role: .cancel) {}
+        } message: { Text($0) }
+    }
+
+    private func row(_ folder: DownloadFolders.Folder) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: folder.path.isEmpty ? "arrow.down.circle" : "folder")
+                .foregroundStyle(TransmissionTheme.downloadingBlue)
+                .frame(minWidth: 24)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(folder.name)
+                if folder.path == current {
+                    Text("It is here now")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Spacer(minLength: 8)
+            if selection == folder.path {
+                Image(systemName: "checkmark")
+                    .fontWeight(.semibold)
+                    .foregroundStyle(.tint)
+            }
+        }
+        .padding(.leading, CGFloat(max(0, folder.depth - 1)) * 20)
+        .contentShape(Rectangle())
+    }
+
+    private func reload() {
+        var all = store.choosableFolders()
+        let known = Set(all.map(\.path))
+        // A folder that was chosen earlier but has no files yet still belongs in the list.
+        for path in newPaths + [selection, current].compactMap({ $0 }) where !known.contains(path) && !all.contains(where: { $0.path == path }) {
+            let parent = (path as NSString).deletingLastPathComponent
+            let index = all.lastIndex { $0.path == parent || $0.path.hasPrefix(parent + "/") } ?? all.count - 1
+            all.insert(DownloadFolders.Folder(path: path), at: index + 1)
+        }
+        folders = all
+    }
+
+    private func addFolder() {
+        let name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, !name.contains("/"), DownloadFolders.cleaned(name) == name else {
+            problem = "A folder name can't be empty, start with a period or contain a slash."
+            return
+        }
+        let parent = selection ?? ""
+        let path = parent.isEmpty ? name : "\(parent)/\(name)"
+        if let existing = folders.first(where: { $0.path.caseInsensitiveCompare(path) == .orderedSame }) {
+            selection = existing.path
+            return
+        }
+        guard let url = store.downloadFolders.url(for: path), !FileManager.default.fileExists(atPath: url.path) else {
+            problem = "\"\(name)\" is already used by a download."
+            return
+        }
+        newPaths.append(path)
+        selection = path
+        reload()
+    }
+}
+
+struct MoveToFolderSheet: View {
+    let request: MoveRequest
+
+    @Environment(TransmissionStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
+    @State private var selection: String?
+    @State private var isMoving = false
+    @State private var movedTo: String?
+    @State private var problem: String?
+
+    private var items: [TorrentItem] { store.torrents.filter { request.ids.contains($0.id) } }
+
+    /// The folder all of them are in, if it is the same one.
+    private var current: String? {
+        let paths = Set(items.map { store.downloadFolders.path(of: $0.downloadDir) })
+        return paths.count == 1 ? paths.first ?? nil : nil
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if let movedTo {
+                    result(movedTo)
+                } else {
+                    Section {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(items.count == 1 ? items[0].name : "\(items.count) transfers")
+                                .font(.headline)
+                                .lineLimit(3)
+                                .truncationMode(.middle)
+                            Text(location)
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
+                        .accessibilityElement(children: .combine)
+                    } footer: {
+                        if items.contains(where: { !$0.isComplete }) {
+                            Text(items.count == 1
+                                ? "It has not finished. What has arrived moves now, and the rest downloads into the new folder."
+                                : "Some have not finished. What has arrived moves now, and the rest downloads into the new folder.")
+                        }
+                    }
+
+                    FolderChoices(selection: $selection, current: current)
+                        .disabled(isMoving)
+
+                    if items.count == 1 { copySection(items[0]) }
+                }
+            }
+            .navigationTitle(movedTo == nil ? "Move to Folder" : "Moved")
+            .navigationBarTitleDisplayMode(.inline)
+            .interactiveDismissDisabled(isMoving)
+            .toolbar {
+                if movedTo == nil {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Cancel") { dismiss() }
+                            .disabled(isMoving)
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        if isMoving {
+                            ProgressView()
+                                .accessibilityLabel("Moving")
+                        } else {
+                            Button("Move", action: move)
+                                .fontWeight(.semibold)
+                                .disabled(items.isEmpty || selection == nil || selection == current)
+                        }
+                    }
+                } else {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { dismiss() }
+                            .fontWeight(.semibold)
+                    }
+                }
+            }
+            .alert("Not Moved", item: $problem) { _ in
+                Button("OK", role: .cancel) {}
+            } message: { Text($0) }
+            .sensoryFeedback(.success, trigger: movedTo) { _, new in new != nil }
+        }
+        .onAppear { selection = current ?? "" }
+    }
+
+    private var location: String {
+        guard let current else { return items.count == 1 ? "Not in Downloads" : "In different folders" }
+        return "Now in \(described(current))"
+    }
+
+    private func described(_ path: String) -> String {
+        (["Downloads"] + path.split(separator: "/").map(String.init)).joined(separator: " › ")
+    }
+
+    @ViewBuilder
+    private func result(_ path: String) -> some View {
+        Section {
+            Label {
+                Text(items.count == 1 ? "\"\(items[0].name)\" is now in \(described(path))." : "\(items.count) transfers are now in \(described(path)).")
+            } icon: {
+                Image(systemName: "checkmark.circle.fill")
+                    .foregroundStyle(TransmissionTheme.seedingGreen)
+            }
+            if let item = items.first, let url = store.filesAppURL(for: item, inside: false) {
+                Button("Show in Files", systemImage: "arrow.up.forward.app") { openURL(url) }
+            }
+        }
+    }
+
+    private func copySection(_ item: TorrentItem) -> some View {
+        Section {
+            if item.isComplete {
+                Button("Copy to Another Folder…", systemImage: "folder.badge.plus") {
+                    store.copyAfterMoving = item.id
+                    dismiss()
+                }
+            } else {
+                CopyFolderMenu(folder: Binding(
+                    get: { store.finishedCopies.folder(for: item.hashString) },
+                    set: { store.finishedCopies.setFolder($0, for: item.hashString) }
+                ))
+            }
+        } header: {
+            Text("Outside Transmission")
+        } footer: {
+            Text("Use this for iCloud Drive or another app. The original stays in Downloads, so sharing continues.")
+        }
+        .disabled(isMoving)
+    }
+
+    private func move() {
+        guard let selection else { return }
+        let moving = items.filter { store.downloadFolders.path(of: $0.downloadDir) != selection }
+        isMoving = true
+        Task {
+            var problems: [String] = []
+            for item in moving {
+                do {
+                    try await store.moveTransfer(item.id, to: selection)
+                } catch {
+                    problems.append(moving.count == 1 ? error.localizedDescription : "\(item.name): \(error.localizedDescription)")
+                }
+            }
+            isMoving = false
+            if problems.isEmpty {
+                withAnimation { movedTo = selection }
+            } else {
+                let done = moving.count - problems.count
+                problem = (done > 0 ? "\(done) of \(moving.count) moved.\n\n" : "") + problems.joined(separator: "\n\n")
+            }
+        }
+    }
+}
+
+/// Renames a transfer or one of its files, and keeps a file's ending.
+struct RenameAlert: ViewModifier {
+    @Binding var request: RenameRequest?
+    @Environment(TransmissionStore.self) private var store
+    @State private var text = ""
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: request) { _, new in
+                if let new { text = new.editableName }
+            }
+            .alert("Rename", item: $request) { request in
+                TextField("Name", text: $text)
+                Button("Rename") {
+                    guard let name = request.newName(from: text) else {
+                        store.activeAlertMessage = "A name can't be empty, start with a period or contain a slash."
+                        return
+                    }
+                    guard name != request.fullName else { return }
+                    Task {
+                        if let error = await store.renameTorrent(request.transferID, oldPath: request.path, newName: name) {
+                            store.activeAlertMessage = "\"\(request.fullName)\" was not renamed. \(error)"
+                        }
+                    }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: { request in
+                if request.ending.isEmpty {
+                    Text("This also renames it in the Files app.")
+                } else {
+                    Text("This also renames it in the Files app. \".\(request.ending)\" stays at the end.")
+                }
+            }
+    }
+}

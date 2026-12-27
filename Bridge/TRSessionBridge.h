@@ -385,7 +385,10 @@ typedef NS_ENUM(NSInteger, TRCompleteness) { TRCompletenessLeech = 0, TRComplete
               oldPath:(NSString*)oldPath
               newName:(NSString*)newName
            completion:(void (^)(BOOL success, NSString* _Nullable errorMessage))completion;
-- (void)moveTorrent:(NSInteger)torrentId toDirectory:(NSString*)directory moveData:(BOOL)moveData;
+/// Replaces files that have the same name in the new folder, so check for them first.
+- (void)moveTorrent:(NSInteger)torrentId
+        toDirectory:(NSString*)directory
+         completion:(void (^)(BOOL success, NSString* _Nullable errorMessage))completion;
 - (void)setQueuePosition:(NSUInteger)position forTorrent:(NSInteger)torrentId;
 - (void)setPriority:(TRPriority)priority forTorrent:(NSInteger)torrentId;
 - (void)setSequentialDownload:(BOOL)enabled forTorrent:(NSInteger)torrentId;
