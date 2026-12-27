@@ -162,6 +162,74 @@ index cc78d4cdb..e0d601c49 100644
      return tr_spawn_async_in_parent(pipe_fds[0], error);
 +#endif
  }
+diff --git a/libtransmission/torrent.cc b/libtransmission/torrent.cc
+index a1f2a9eeb..0f70c27da 100644
+--- a/libtransmission/torrent.cc
++++ b/libtransmission/torrent.cc
+@@ -2389,8 +2389,36 @@ auto renameFindAffectedFiles(tr_torrent const* tor, std::string_view oldpath)
+     return indices;
+ }
+ 
++// Whether something other than the renamed file or folder already has the new name.
++bool renameTargetIsTaken(tr_torrent const* tor, std::string_view oldpath, std::string_view newname)
++{
++    auto const is_taken = [oldpath, newname](std::string_view const base)
++    {
++        auto const old = tr_pathbuf{ base, '/', oldpath };
++        auto const old_partial = tr_pathbuf{ old, tr_torrent_files::PartialFileSuffix };
++        auto const parent = tr_sys_path_dirname(old);
++
++        return std::ranges::any_of(
++            std::array<std::string_view, 2>{ ""sv, tr_torrent_files::PartialFileSuffix },
++            [&](std::string_view const suffix)
++            {
++                auto const target = tr_pathbuf{ parent, '/', newname, suffix };
++                // A case-insensitive volume finds the file itself when only capitals change.
++                return tr_sys_path_exists(target) && !tr_sys_path_is_same(target, old) &&
++                    !tr_sys_path_is_same(target, old_partial);
++            });
++    };
++
++    return is_taken(tor->download_dir()) || (!std::empty(tor->incomplete_dir()) && is_taken(tor->incomplete_dir()));
++}
++
+ auto renamePath(tr_torrent const* tor, std::string_view oldpath, std::string_view newname)
+ {
++    if (renameTargetIsTaken(tor, oldpath, newname))
++    {
++        return tr_error_code_t{ EEXIST };
++    }
++
+     tr_error_code_t err = 0;
+ 
+     auto const base = tor->is_done() || std::empty(tor->incomplete_dir()) ? tor->download_dir() : tor->incomplete_dir();
+@@ -2409,21 +2437,14 @@ auto renamePath(tr_torrent const* tor, std::string_view oldpath, std::string_vie
+             tr_pathbuf{ parent, '/', newname, tr_torrent_files::PartialFileSuffix } :
+             tr_pathbuf{ parent, '/', newname };
+ 
+-        auto tmp = errno;
+-        bool const tgt_exists = tr_sys_path_exists(tgt);
+-        errno = tmp;
++        auto const tmp = errno;
+ 
+-        if (!tgt_exists)
++        if (auto error = tr_error{}; !tr_sys_path_rename(src, tgt, &error))
+         {
+-            tmp = errno;
+-
+-            if (auto error = tr_error{}; !tr_sys_path_rename(src, tgt, &error))
+-            {
+-                err = error.code();
+-            }
+-
+-            errno = tmp;
++            err = error.code();
+         }
++
++        errno = tmp;
+     }
+ 
+     return err;
 diff --git a/libtransmission/utils.cc b/libtransmission/utils.cc
 index bacf78877..85e9538b7 100644
 --- a/libtransmission/utils.cc
@@ -805,3 +873,34 @@ index 000000000..378bffcc1
 +{
 +    return impl_->is_idle();
 +}
+diff --git a/tests/libtransmission/rename-test.cc b/tests/libtransmission/rename-test.cc
+index cf5525e88..dad247bf9 100644
+--- a/tests/libtransmission/rename-test.cc
++++ b/tests/libtransmission/rename-test.cc
+@@ -217,6 +217,26 @@ TEST_F(RenameTest, singleFilenameTorrent)
+     EXPECT_STREQ("hello-world.txt", tr_torrentFile(tor, 0).name);
+     EXPECT_TRUE(testFileExistsAndConsistsOfThisString(tor, 0, "hello, world!\n"));
+ 
++    /***
++    ****  A name that another file has is refused, and both files stay as they were
++    ***/
++
++    auto const taken = tr_pathbuf{ tor->current_dir(), "/taken" };
++    createFileWithContents(taken, "not ours");
++    EXPECT_EQ(EEXIST, torrentRenameAndWait(tor, "hello-world.txt", "taken"));
++    EXPECT_EQ("hello-world.txt", tr_torrentName(tor));
++    EXPECT_STREQ("hello-world.txt", tr_torrentFile(tor, 0).name);
++    EXPECT_TRUE(testFileExistsAndConsistsOfThisString(tor, 0, "hello, world!\n"));
++    auto contents = std::vector<char>{};
++    EXPECT_TRUE(tr_file_read(taken, contents));
++    EXPECT_EQ("not ours"sv, std::string_view(std::data(contents), std::size(contents)));
++    EXPECT_TRUE(tr_sys_path_remove(taken));
++
++    // only the capitals change
++    EXPECT_EQ(0, torrentRenameAndWait(tor, "hello-world.txt", "Hello-World.txt"));
++    EXPECT_STREQ("Hello-World.txt", tr_torrentFile(tor, 0).name);
++    EXPECT_TRUE(testFileExistsAndConsistsOfThisString(tor, 0, "hello, world!\n"));
++
+     // cleanup
+     tr_ctorFree(ctor);
+     torrentRemoveAndWait(tor, 0);

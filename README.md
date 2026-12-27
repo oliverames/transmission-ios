@@ -149,7 +149,7 @@ xcodebuild test \
 
 All BitTorrent protocol logic comes straight from Transmission via the `Vendor/transmission` git submodule (tracking [oliverames/transmission-ios-engine-fork](https://github.com/oliverames/transmission-ios-engine-fork), a fork of [transmission/transmission](https://github.com/transmission/transmission)).
 
-To keep upstream merging clean, iOS portability is isolated to 7 files captured in [`patches/libtransmission-ios.patch`](patches/libtransmission-ios.patch):
+To keep upstream merging clean, iOS portability is isolated to 7 files. [`patches/libtransmission-ios.patch`](patches/libtransmission-ios.patch) records them, plus one fix that stops a rename from taking over another file:
 
 - **`libtransmission/web-nsurlsession.mm`**: Replaces `libcurl` on iOS with a native `NSURLSession` implementation of `tr_web`, selected automatically by CMake via `-DWITH_WEB=nsurlsession`.
 - **Apple CommonCrypto**: Uses Transmission's existing `-DWITH_CCRYPTO` backend instead of bundling OpenSSL.
@@ -185,7 +185,7 @@ transmission-ios/
 ├── Resources/                                  # AppIcon.icon (Icon Composer) & PrivacyInfo.xcprivacy
 ├── Tests/ & UITests/                           # Unit tests (session persistence, creator, magnet) & UI tests
 ├── shims/include/net/route.h                   # Minimal BSD routing header for libnatpmp on iOS
-├── patches/libtransmission-ios.patch           # Exact 7-file portability patch against upstream Transmission
+├── patches/libtransmission-ios.patch           # Every change against upstream Transmission
 ├── scripts/build-libtransmission-ios.sh        # CMake + libtool + XCFramework builder
 ├── Vendor/transmission/                        # Git submodule pulling upstream libtransmission & web UI
 └── project.yml                                 # XcodeGen project specification
