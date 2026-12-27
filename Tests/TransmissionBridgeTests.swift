@@ -946,7 +946,8 @@ final class TransmissionBridgeTests: XCTestCase {
         XCTAssertGreaterThan(id, 0)
         XCTAssertEqual(bridge.torrent(withId: id)?.downloadDir, downloads.path)
 
-        let port = UInt16(bridge.sessionSettings().peerPort)
+        // The app that hosts the tests has an engine of its own, which already uses the usual port.
+        let port = bridge.randomizePeerPort()
         // The engine turns peers away until the transfer has started.
         let peers = Task {
             while !Task.isCancelled {
@@ -1121,7 +1122,15 @@ final class TransmissionBridgeTests: XCTestCase {
 
     private func reopenFromWhatIsOnDisk() throws {
         let onDisk = tempRoot.appendingPathComponent("ended-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.copyItem(at: URL(fileURLWithPath: bridge.configDir), to: onDisk)
+        // The engine saves by renaming a new file, so one can disappear while they are copied.
+        for attempt in 1...5 {
+            do {
+                try FileManager.default.copyItem(at: URL(fileURLWithPath: bridge.configDir), to: onDisk)
+                break
+            } catch CocoaError.fileNoSuchFile where attempt < 5 {
+                try? FileManager.default.removeItem(at: onDisk)
+            }
+        }
         let downloadDir = bridge.defaultDownloadDir
         bridge.stop(withTimeout: 1.0)
         bridge = TRSessionBridge(configDir: onDisk.path, downloadDir: downloadDir)
