@@ -36,6 +36,13 @@ enum PiecesDisplayMode: String, CaseIterable, Identifiable {
     case availability = "Availability"
 
     var id: String { rawValue }
+
+    var title: LocalizedStringKey {
+        switch self {
+        case .progress: "Progress"
+        case .availability: "Availability"
+        }
+    }
 }
 
 /// Authentic Transmission 18x18 Pieces Map (matching macosx/PiecesView.mm),
@@ -56,7 +63,7 @@ struct PiecesMapView: View {
         VStack(alignment: .leading, spacing: 10) {
             Picker("Pieces Mode", selection: $mode) {
                 ForEach(PiecesDisplayMode.allCases) { m in
-                    Text(m.rawValue).tag(m)
+                    Text(m.title).tag(m)
                 }
             }
             .pickerStyle(.segmented)
@@ -104,10 +111,12 @@ struct PiecesMapView: View {
     private var accessibilitySummary: String {
         let have = completeness.isEmpty ? 0 : Double(completeness.reduce(0, +)) / Double(completeness.count)
         guard mode == .availability, !availability.isEmpty else {
-            return "\(TRFormat.percent(have)) of \(pieceCount.formatted()) pieces complete"
+            return String(localized: "\(TRFormat.percent(have)) of \(pieceCount) pieces complete")
         }
         let missing = availability.count { $0 == 0 }
-        return missing == 0 ? "Every section is available" : "\(missing) of \(availability.count) sections unavailable"
+        return missing == 0
+            ? String(localized: "Every section is available")
+            : String(localized: "\(missing) of \(availability.count) sections unavailable")
     }
 
     private func colorForCell(at index: Int) -> Color {
@@ -175,7 +184,7 @@ struct PiecesMapView: View {
         .foregroundStyle(.secondary)
     }
 
-    private func legendDot(color: Color, label: String) -> some View {
+    private func legendDot(color: Color, label: LocalizedStringKey) -> some View {
         HStack(spacing: 4) {
             RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 9, height: 9)
             Text(label)

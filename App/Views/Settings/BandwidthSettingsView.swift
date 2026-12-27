@@ -50,7 +50,7 @@ struct BandwidthSettingsView: View {
 private struct AltSpeedScheduleView: View {
     @Binding var draft: SessionSettingsModel
 
-    private let days: [(String, Int)] = [
+    private let days: [(LocalizedStringKey, Int)] = [
         ("Sunday", 1 << 0),
         ("Monday", 1 << 1),
         ("Tuesday", 1 << 2),

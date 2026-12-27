@@ -22,6 +22,9 @@ settings:
     CLANG_CXX_LIBRARY: "libc++"
     ENABLE_USER_SCRIPT_SANDBOXING: NO
     ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS: YES
+    # The compiler fills the string catalogs.
+    SWIFT_EMIT_LOC_STRINGS: YES
+    STRING_CATALOG_GENERATE_SYMBOLS: NO
 
 targets:
   Transmission:
@@ -88,6 +91,7 @@ targets:
       path: Generated/Transmission-Info.plist
       properties:
         TRAppGroupIdentifier: "group.$(APP_BUNDLE_IDENTIFIER)"
+        # Resources/InfoPlist.xcstrings has the English of these titles, the local network text and the document type. It wins over this file.
         UIApplicationShortcutItems:
           - UIApplicationShortcutItemType: add-magnet
             UIApplicationShortcutItemTitle: Add Magnet Link

@@ -79,22 +79,31 @@ struct ExistingFilesQuestion: Identifiable, Equatable {
 
     var title: String {
         switch kind {
-        case .keptApart: "\"\(name)\" Is Already There"
-        case .mismatch: "These Files Don't Match"
+        case .keptApart: String(localized: "\"\(name)\" Is Already There")
+        case .mismatch: String(localized: "These Files Don't Match")
         }
     }
 
     var message: String {
         switch kind {
         case .keptApart(let folder, true):
-            "The magnet link turned out to have this name, so its files go to \(folder). Nothing was changed.\n\n"
-                + "You can use the existing files instead. Transmission checks them first, and deletes what it has put in the new folder."
+            String(localized: """
+                The magnet link turned out to have this name, so its files go to \(folder). Nothing was changed.
+
+                You can use the existing files instead. Transmission checks them first, and deletes what it has put in the new folder.
+                """)
         case .keptApart(let folder, false):
-            "Another transfer has this name, so the files of this one go to \(folder)."
+            String(localized: "Another transfer has this name, so the files of this one go to \(folder).")
+        case .mismatch(percent: 0):
+            String(localized: """
+                Transmission compared "\(name)" with the files that were already there. Nothing matches. \
+                Nothing was changed, and the transfer is paused.
+                """)
         case .mismatch(let percent):
-            "Transmission compared \"\(name)\" with the files that were already there. "
-                + (percent == 0 ? "Nothing matches" : "\(percent)% of the download matches")
-                + ". Nothing was changed, and the transfer is paused."
+            String(localized: """
+                Transmission compared "\(name)" with the files that were already there. \(percent)% of the download matches. \
+                Nothing was changed, and the transfer is paused.
+                """)
         }
     }
 }

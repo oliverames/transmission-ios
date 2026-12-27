@@ -11,6 +11,16 @@ enum InspectorTab: String, CaseIterable, Identifiable {
     case options = "Options"
 
     var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .overview: String(localized: "Overview")
+        case .files: String(localized: "Files")
+        case .peers: String(localized: "Peers")
+        case .trackers: String(localized: "Trackers")
+        case .options: String(localized: "Options")
+        }
+    }
 }
 
 private struct PreviewedFile: Identifiable {
@@ -109,7 +119,7 @@ struct TorrentInspectorView: View {
                     .autocorrectionDisabled()
                 Button("Add") {
                     if !store.addTracker(newTrackerURL, for: item.id) {
-                        store.activeAlertMessage = "That tracker was not added. Its address must start with http, https or udp."
+                        store.activeAlertMessage = String(localized: "That tracker was not added. Its address must start with http, https or udp.")
                     }
                     newTrackerURL = ""
                 }
@@ -209,10 +219,10 @@ struct TorrentInspectorView: View {
                     metric("Size", TRFormat.bytes(item.sizeWhenDone))
                     metric("Uploaded", TRFormat.bytes(item.uploadedEver))
                 } else if !item.hasMetadata {
-                    metric("Size", "Not known yet")
+                    metric("Size", String(localized: "Not known yet"))
                     metric("Upload", TRFormat.compactSpeed(item.uploadSpeed))
                 } else {
-                    metric("Downloaded", "\(TRFormat.bytes(item.sizeWhenDone - min(item.leftUntilDone, item.sizeWhenDone))) of \(TRFormat.bytes(item.sizeWhenDone))")
+                    metric("Downloaded", String(localized: "\(TRFormat.bytes(item.sizeWhenDone - min(item.leftUntilDone, item.sizeWhenDone))) of \(TRFormat.bytes(item.sizeWhenDone))"))
                     metric("Upload", TRFormat.compactSpeed(item.uploadSpeed))
                 }
                 metric("Peers", item.peersSummary)
@@ -228,15 +238,18 @@ struct TorrentInspectorView: View {
     /// Says why nothing is arriving and what to try.
     @ViewBuilder
     private func searchNote(_ item: TorrentItem) -> some View {
-        let advice: String? = switch item.phase {
+        let advice: LocalizedStringKey? = switch item.phase {
         case .offline: "The download goes on when this device is online again."
         case .trackersUnreachable:
-            "Trackers tell Transmission who has the files. It keeps asking them"
-                + (item.isPrivate ? ", and a private torrent finds peers in no other way." : ", and also looks for peers in other ways.")
+            item.isPrivate
+                ? "Trackers tell Transmission who has the files. It keeps asking them, and a private torrent finds peers in no other way."
+                : "Trackers tell Transmission who has the files. It keeps asking them, and also looks for peers in other ways."
         case .tryingPeers: "Transmission knows of other people, but none of them has answered yet."
         case .noPeersFound:
-            "Transmission keeps looking while it is open. You can also ask the tracker again, add another tracker, "
-                + "or find a link that more people share."
+            """
+            Transmission keeps looking while it is open. You can also ask the tracker again, add another tracker, \
+            or find a link that more people share.
+            """
         case .nothingArriving:
             "The connected peers have nothing to send right now. This often changes after a few minutes."
         case .finishing:
@@ -270,7 +283,7 @@ struct TorrentInspectorView: View {
     }
 
     private func stateText(_ item: TorrentItem) -> some View {
-        Text(item.phase == .downloading && item.eta > 0 ? "\(TRFormat.eta(item.eta)) left" : item.phase.label)
+        Text(item.phase == .downloading && item.eta > 0 ? String(localized: "\(TRFormat.eta(item.eta)) left") : item.phase.label)
             .font(.subheadline)
             .foregroundStyle(.secondary)
     }
@@ -284,7 +297,9 @@ struct TorrentInspectorView: View {
                 .labelStyle(CompactSpeedLabelStyle())
                 .font(.headline.monospacedDigit())
                 .foregroundStyle(item.isComplete ? TransmissionTheme.seedingGreen : TransmissionTheme.downloadingBlue)
-                .accessibilityLabel("\(item.isComplete ? "Upload" : "Download") speed \(TRFormat.compactSpeed(speed))")
+                .accessibilityLabel(item.isComplete
+                    ? "Upload speed \(TRFormat.compactSpeed(speed))"
+                    : "Download speed \(TRFormat.compactSpeed(speed))")
         }
     }
 
@@ -329,7 +344,7 @@ struct TorrentInspectorView: View {
         [GridItem(.adaptive(minimum: dynamicTypeSize.isAccessibilitySize ? 220 : 130), spacing: 8, alignment: .topLeading)]
     }
 
-    private func metric(_ title: String, _ value: String) -> some View {
+    private func metric(_ title: LocalizedStringKey, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title)
                 .font(.caption)
@@ -352,9 +367,9 @@ struct TorrentInspectorView: View {
         } else {
             ViewThatFits(in: .horizontal) {
                 SegmentedChoice(
-                    label: "Section",
+                    label: String(localized: "Section"),
                     options: InspectorTab.allCases,
-                    title: \.rawValue,
+                    title: \.title,
                     selection: $store.inspectorTab
                 )
                 tabPicker.pickerStyle(.menu)
@@ -368,7 +383,7 @@ struct TorrentInspectorView: View {
         @Bindable var store = store
         return Picker("Section", selection: $store.inspectorTab) {
             ForEach(InspectorTab.allCases) { tab in
-                Text(tab.rawValue).tag(tab)
+                Text(tab.title).tag(tab)
             }
         }
     }
@@ -384,7 +399,7 @@ struct TorrentInspectorView: View {
                     Text("Files")
                         .font(.subheadline.weight(.semibold))
                     Spacer()
-                    Text("\(files.count) \(files.count == 1 ? "file" : "files")")
+                    Text("\(files.count) files")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     Image(systemName: "chevron.forward")
@@ -569,7 +584,7 @@ struct TorrentInspectorView: View {
             infoCard(title: "Progress & Integrity") {
                 infoRow("State", item.status.label)
                 Divider()
-                infoRow("Have", "\(TRFormat.bytes(item.haveValid)) verified")
+                infoRow("Have", String(localized: "\(TRFormat.bytes(item.haveValid)) verified"))
                 Divider()
                 infoRow("Remaining", TRFormat.bytes(item.leftUntilDone))
                 Divider()
@@ -593,13 +608,13 @@ struct TorrentInspectorView: View {
             }
 
             infoCard(title: "Torrent Info") {
-                infoRow("Pieces", item.hasMetadata ? "\(item.pieceCount.formatted()) × \(TRFormat.pieceSize(item.pieceSize))" : "Pending metadata")
+                infoRow("Pieces", item.hasMetadata ? "\(item.pieceCount.formatted()) × \(TRFormat.pieceSize(item.pieceSize))" : String(localized: "Pending metadata"))
                 Divider()
                 infoRow("Total Size", TRFormat.bytes(item.totalSize))
                 Divider()
                 infoRow("Selected Size", TRFormat.bytes(item.sizeWhenDone))
                 Divider()
-                infoRow("Privacy", item.isPrivate ? "Private (DHT/PEX disabled)" : "Public torrent")
+                infoRow("Privacy", item.isPrivate ? String(localized: "Private (DHT/PEX disabled)") : String(localized: "Public torrent"))
                 if !item.creator.isEmpty {
                     Divider()
                     infoRow("Creator", item.creator)
@@ -674,7 +689,7 @@ struct TorrentInspectorView: View {
     // MARK: - 2. Files Tab (Hierarchical Tree + QuickLook + Priorities)
 
     private func filesTotal(_ size: UInt64, count: Int) -> some View {
-        Text("\(count) \(count == 1 ? "file" : "files") · \(TRFormat.bytes(size))")
+        Text(verbatim: "\(String(localized: "\(count) files")) · \(TRFormat.bytes(size))")
             .font(.caption)
             .foregroundStyle(.secondary)
     }
@@ -759,14 +774,14 @@ struct TorrentInspectorView: View {
         guard let file = files.first(where: { $0.id == index }) else { return }
         guard let url = store.fileURL(for: item.id, fileIndex: index) else {
             store.activeAlertMessage = file.progress >= 1
-                ? "\"\(file.displayName)\" was renamed, moved or deleted outside Transmission."
-                : "Nothing of this file has arrived yet."
+                ? String(localized: "\"\(file.displayName)\" was renamed, moved or deleted outside Transmission.")
+                : String(localized: "Nothing of this file has arrived yet.")
             return
         }
         if QLPreviewController.canPreview(url as NSURL) {
             previewedFile = PreviewedFile(url: url)
         } else if file.progress < 1 {
-            store.activeAlertMessage = "This file can be opened when it has finished downloading."
+            store.activeAlertMessage = String(localized: "This file can be opened when it has finished downloading.")
         } else if let text = FilePreview.textCopy(of: url) {
             previewedFile = PreviewedFile(url: text)
         } else {
@@ -851,12 +866,12 @@ struct TorrentInspectorView: View {
                                 }
                                 Spacer()
                                 if peer.rateToClient > 0 {
-                                    Text("↓ \(TRFormat.compactSpeed(peer.rateToClient))")
+                                    Text(verbatim: "↓ \(TRFormat.compactSpeed(peer.rateToClient))")
                                         .font(.caption2.monospacedDigit().weight(.semibold))
                                         .foregroundStyle(TransmissionTheme.downloadingBlue)
                                 }
                                 if peer.rateToPeer > 0 {
-                                    Text("↑ \(TRFormat.compactSpeed(peer.rateToPeer))")
+                                    Text(verbatim: "↑ \(TRFormat.compactSpeed(peer.rateToPeer))")
                                         .font(.caption2.monospacedDigit().weight(.semibold))
                                         .foregroundStyle(TransmissionTheme.seedingGreen)
                                 }
@@ -878,9 +893,9 @@ struct TorrentInspectorView: View {
         }
     }
 
-    private func peerSourceChip(_ title: String, count: Int) -> some View {
+    private func peerSourceChip(_ title: LocalizedStringKey, count: Int) -> some View {
         VStack(spacing: 2) {
-            Text("\(count)")
+            Text(count, format: .number)
                 .font(.headline.monospacedDigit())
             Text(title)
                 .font(.caption2)
@@ -996,7 +1011,7 @@ struct TorrentInspectorView: View {
 
     // MARK: - Helpers
 
-    private func infoCard<Content: View>(title: String, @ViewBuilder content: () -> Content) -> some View {
+    private func infoCard<Content: View>(title: LocalizedStringKey, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(title)
                 .font(.subheadline.weight(.semibold))
@@ -1007,7 +1022,7 @@ struct TorrentInspectorView: View {
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 
-    private func infoRow(_ label: String, _ value: String) -> some View {
+    private func infoRow(_ label: LocalizedStringKey, _ value: String) -> some View {
         HStack(alignment: .firstTextBaseline) {
             Text(label)
                 .font(.subheadline)
@@ -1135,7 +1150,7 @@ private struct FileNodeRow: View {
                 .truncationMode(.middle)
             HStack(spacing: 8) {
                 Text(TRFormat.bytes(node.totalSize))
-                Text("•")
+                Text(verbatim: "•")
                 Text(TRFormat.percent(node.progress))
             }
             .font(.caption2.monospacedDigit())
@@ -1341,7 +1356,7 @@ private struct InspectorOptionsSection: View {
                 }
 
                 if ratioMode == 1 {
-                    Stepper(String(format: "Ratio: %.2f", ratioLimit), value: $ratioLimit, in: 0.1...50.0, step: 0.25)
+                    Stepper("Ratio: \(TRFormat.ratio(ratioLimit))", value: $ratioLimit, in: 0.1...50.0, step: 0.25)
                         .onChange(of: ratioLimit) { _, val in
                             store.setRatioLimit(mode: ratioMode, limit: val, for: item.id)
                         }
@@ -1452,7 +1467,7 @@ private struct InspectorOptionsSection: View {
         }
     }
 
-    private func optionCard<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+    private func optionCard<Content: View>(_ title: LocalizedStringKey, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(title)
                 .font(.subheadline.weight(.semibold))

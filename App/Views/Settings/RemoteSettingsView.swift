@@ -22,10 +22,10 @@ struct RemoteSettingsView: View {
                 Section {
                     Toggle("Require Authentication", isOn: $store.editableSettings.rpcAuthEnabled)
                     if store.settings.rpcAuthEnabled {
-                        CommittedTextField("Username", text: $store.editableSettings.rpcUsername)
+                        CommittedTextField(String(localized: "Username"), text: $store.editableSettings.rpcUsername)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
-                        CommittedTextField("New Password (leave blank to keep)", text: $store.editableSettings.rpcPassword, isSecure: true)
+                        CommittedTextField(String(localized: "New Password (leave blank to keep)"), text: $store.editableSettings.rpcPassword, isSecure: true)
                     } else {
                         Label(
                             store.settings.rpcWhitelistEnabled

@@ -1,0 +1,1362 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "\"%@\" already has something named \"%@\". Nothing was moved or replaced." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "\"%1$@\" already has something named \"%2$@\". Nothing was moved or replaced."
+          }
+        }
+      }
+    },
+    "\"%@\" finished and is in Transmission's Downloads folder, but it could not be copied to \"%@\". %@" : {
+      "comment" : "The last variable is a sentence from iOS about what went wrong.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "\"%1$@\" finished and is in Transmission's Downloads folder, but it could not be copied to \"%2$@\". %3$@"
+          }
+        }
+      }
+    },
+    "\"%@\" is already in your transfer list." : {},
+    "\"%@\" Is Already There" : {},
+    "\"%@\" is already there and stays as it is." : {},
+    "\"%@\" is already used by a download." : {},
+    "\"%@\" is now in %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "\"%1$@\" is now in %2$@."
+          }
+        }
+      }
+    },
+    "\"%@\" was not copied to \"%@\", because some of its files were renamed, moved or deleted. Put them back in the Files app." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "\"%1$@\" was not copied to \"%2$@\", because some of its files were renamed, moved or deleted. Put them back in the Files app."
+          }
+        }
+      }
+    },
+    "\"%@\" was not renamed. %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "\"%1$@\" was not renamed. %2$@"
+          }
+        }
+      }
+    },
+    "\"%@\" was renamed, moved or deleted outside Transmission." : {},
+    "#%lld" : {
+      "shouldTranslate" : false
+    },
+    "%@" : {
+      "shouldTranslate" : false
+    },
+    "%@\n\nTransmission tries to copy it again the next time you open the app." : {},
+    "%@ · needs %@" : {
+      "comment" : "The free space, then the size of the download.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ · needs %2$@"
+          }
+        }
+      }
+    },
+    "%@ & Above" : {
+      "comment" : "Shows messages of this severity and worse ones."
+    },
+    "%@ B/s" : {},
+    "%@ GB/s" : {},
+    "%@ in kilobytes per second" : {
+      "comment" : "The variable is Download or Upload."
+    },
+    "%@ KB/s" : {},
+    "%@ left" : {},
+    "%@ MB/s" : {},
+    "%@ of %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ of %2$@"
+          }
+        }
+      }
+    },
+    "%@ of %lld pieces complete" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ of %2$lld pieces complete"
+          }
+        }
+      }
+    },
+    "%@ verified" : {},
+    "%@/s" : {
+      "comment" : "A speed. The variable is an amount with its unit, such as 1.2 MB."
+    },
+    "%@d %lldh" : {
+      "comment" : "Days and hours, as short as possible.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@d %2$lldh"
+          }
+        }
+      }
+    },
+    "%lld active" : {},
+    "%lld active, %lld paused" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld active, %2$lld paused"
+          }
+        }
+      }
+    },
+    "%lld auto-assign rules" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld auto-assign rule"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld auto-assign rules"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld downloading" : {},
+    "%lld files" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld file"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld files"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld KB/s" : {},
+    "%lld min" : {},
+    "%lld minutes" : {},
+    "%lld more transfers" : {},
+    "%lld of %lld" : {
+      "comment" : "Peers exchanging data, out of all connected ones.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld of %2$lld"
+          }
+        }
+      }
+    },
+    "%lld of %lld files checked" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld of %2$lld files checked"
+          }
+        }
+      }
+    },
+    "%lld of %lld moved." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld of %2$lld moved."
+          }
+        }
+      }
+    },
+    "%lld of %lld peers" : {
+      "comment" : "Short status line. The first variable is the number of peers in use, the second the connected ones.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld of %2$lld peers"
+          }
+        }
+      }
+    },
+    "%lld of %lld sections unavailable" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld of %2$lld sections unavailable"
+          }
+        }
+      }
+    },
+    "%lld paused" : {},
+    "%lld seeding" : {},
+    "%lld selected" : {},
+    "%lld transfers" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld transfer"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld transfers"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld transfers are now in %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld transfers are now in %2$@."
+          }
+        }
+      }
+    },
+    "%lld web seeds" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld web seed"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld web seeds"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld↓ / %lld↑ KB/s" : {
+      "comment" : "The download limit, then the upload limit.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld↓ / %2$lld↑ KB/s"
+          }
+        }
+      }
+    },
+    "%lldh %lldm" : {
+      "comment" : "Hours and minutes, as short as possible.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lldh %2$lldm"
+          }
+        }
+      }
+    },
+    "%lldm %llds" : {
+      "comment" : "Minutes and seconds, as short as possible.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lldm %2$llds"
+          }
+        }
+      }
+    },
+    "%llds" : {
+      "comment" : "Seconds, as short as possible."
+    },
+    "0 B/s" : {},
+    "0 KB" : {},
+    "0s" : {},
+    "A folder name can't be empty, start with a period or contain a slash." : {},
+    "A name can't be empty, start with a period or contain a slash." : {},
+    "A new folder goes inside \"%@\"." : {},
+    "About" : {},
+    "Active" : {},
+    "Active Days" : {},
+    "Activity" : {},
+    "Add" : {},
+    "Add ${link} to Transmission" : {},
+    "Add a magnet link or open a .torrent file to start." : {},
+    "Add Group" : {},
+    "Add Magnet" : {},
+    "Add Magnet Link" : {},
+    "Add Rule" : {},
+    "Add Torrent" : {},
+    "Add Tracker" : {},
+    "Add Transfer" : {},
+    "Added" : {},
+    "Added to every new public transfer." : {},
+    "Adding" : {},
+    "All" : {},
+    "All Captured" : {},
+    "All Files" : {},
+    "All Groups" : {},
+    "All paused" : {},
+    "All Rules" : {},
+    "Allow Unencrypted" : {},
+    "Also Copy When Finished" : {},
+    "Announce failed" : {},
+    "Announce With Bonjour" : {},
+    "Announcing…" : {},
+    "Anonymize (omit creator & date)" : {},
+    "Another transfer has the name \"%@\", so this one goes to a new folder." : {},
+    "Another transfer has this name, so the files of this one go to %@." : {},
+    "Any Rule" : {},
+    "Anyone on your network can control Transmission, because it asks for no password." : {},
+    "App" : {},
+    "Append .part to Incomplete Files" : {},
+    "Ascending" : {},
+    "Asks your router to open the port, using UPnP or NAT-PMP." : {},
+    "Auto-Assign Matching Transfers" : {},
+    "Auto-Assign Rules" : {},
+    "Automatic" : {},
+    "Automatic Port Mapping" : {},
+    "Availability" : {},
+    "Available" : {},
+    "Background Downloads" : {},
+    "Background Transfers" : {},
+    "Backup" : {},
+    "Backup tracker" : {},
+    "Badge App Icon with Active Downloads" : {},
+    "Bandwidth" : {},
+    "Bandwidth Limits" : {},
+    "Blocklist" : {},
+    "Blocklist URL (.gz or .txt)" : {},
+    "Blue" : {},
+    "Bonjour lets other devices on your network find the web interface by name." : {},
+    "Cache" : {},
+    "Can't reach the trackers" : {},
+    "Cancel" : {},
+    "Check All" : {},
+    "Check Failed" : {},
+    "Check Shown" : {},
+    "Checking existing data" : {},
+    "Checking existing data (%@)" : {},
+    "Checking existing files (%@)" : {},
+    "Checking…" : {},
+    "Choose File or Folder…" : {},
+    "Choose Folder…" : {},
+    "Clear" : {},
+    "Clear Log" : {},
+    "Close" : {},
+    "Collapse %@" : {},
+    "Collecting live speed telemetry…" : {},
+    "Color" : {},
+    "Comment" : {},
+    "Comment (optional)" : {},
+    "Compact" : {},
+    "Completed" : {},
+    "Completed • Copied to \"%@\"" : {},
+    "Connected Peers (%lld)" : {},
+    "Connections" : {},
+    "Contains" : {},
+    "Continue" : {},
+    "Controls Transmission on this device from a web browser or Transmission Remote on your local network." : {},
+    "Copied" : {},
+    "Copy" : {},
+    "Copy Info Hash" : {},
+    "Copy Log" : {},
+    "Copy Magnet Link" : {},
+    "Copy Message" : {},
+    "Copy to Another Folder…" : {},
+    "Copy Web Interface Address" : {},
+    "Copy Without Names and Addresses" : {},
+    "Could not add magnet link." : {},
+    "Could not add torrent." : {},
+    "Could not create torrent file." : {},
+    "Could not open torrent file: %@" : {},
+    "Could not parse blocklist format." : {},
+    "Could not parse torrent data." : {},
+    "Create" : {},
+    "Create a Torrent" : {},
+    "Create Torrent File" : {},
+    "Create Torrent File…" : {},
+    "Created On" : {},
+    "Created Torrent" : {},
+    "Creator" : {},
+    "Cumulative (All Sessions)" : {},
+    "Current Session" : {},
+    "Date Added" : {},
+    "Dates & Duration" : {},
+    "Debug" : {},
+    "Default Public Trackers" : {},
+    "Default Ratio: %@" : {},
+    "Default Seeding Limits" : {},
+    "Delete .torrent File After Adding" : {},
+    "Delete Transmission's File (%@)" : {},
+    "Delete Transmission's Files (%@)" : {},
+    "Descending" : {},
+    "Detailed" : {},
+    "DHT" : {},
+    "Disabled" : {},
+    "Distributed Hash Table (DHT)" : {},
+    "Don't Copy" : {},
+    "Done" : {},
+    "Down" : {
+      "comment" : "Short for download."
+    },
+    "Download" : {},
+    "Download %@" : {},
+    "Download %@, upload %@, %@" : {
+      "comment" : "Two speeds, then such as 2 active, 1 paused.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Download %1$@, upload %2$@, %3$@"
+          }
+        }
+      }
+    },
+    "Download Anyway" : {},
+    "Download Complete" : {},
+    "Download Complete Notifications" : {},
+    "Download failed: %@" : {},
+    "Download Location" : {},
+    "Download Not Copied" : {},
+    "Download Pieces Sequentially" : {},
+    "Download Queue Limit" : {},
+    "Download speed %@" : {},
+    "Download to a New Folder" : {},
+    "Downloaded" : {},
+    "Downloading" : {},
+    "Downloading %lld transfers" : {},
+    "Downloading blocklist…" : {},
+    "Downloading from %lld of %lld peers" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Downloading from %1$lld of %#@peers@"
+          },
+          "substitutions" : {
+            "peers" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg peer"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg peers"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Downloading in the background" : {},
+    "Downloading Time" : {},
+    "Downloading torrent metadata…" : {},
+    "Downloads" : {},
+    "Downloads already has an item named \"%@\". Rename or move one of them, then try again." : {},
+    "Downloads: %lld" : {},
+    "Drop to Add" : {},
+    "Edit" : {},
+    "Edit Group" : {},
+    "Edit Trackers" : {},
+    "Enable IP Blocklist" : {},
+    "Enable Remote Access" : {},
+    "Encryption" : {},
+    "Ends With" : {},
+    "Engine" : {},
+    "Engine Log Level" : {},
+    "Enter a valid blocklist URL first." : {},
+    "Enter an HTTP, HTTPS, or magnet URL." : {},
+    "Equals" : {},
+    "Error" : {},
+    "Errors" : {},
+    "Every section is available" : {},
+    "Existing Files" : {},
+    "Expand %@" : {},
+    "Failed Hash" : {},
+    "Failed to initialize libtransmission session." : {},
+    "Failed: %@" : {},
+    "Field" : {},
+    "Files" : {},
+    "Files of \"%@\" were renamed, moved or deleted outside Transmission. Put them back in the Files app, or use Verify Local Data and then resume to download them again." : {},
+    "Filter Display" : {},
+    "Filter Files by Name" : {},
+    "Filter messages" : {},
+    "Finding peers" : {},
+    "Finding Peers" : {},
+    "Folder" : {},
+    "Folder: %@" : {},
+    "Free some space, or choose fewer files. The transfer stops when the space runs out." : {},
+    "Free Space" : {},
+    "Friday" : {},
+    "From" : {
+      "comment" : "Start of a time window."
+    },
+    "From %lld of %lld peers" : {
+      "comment" : "The first variable is the number of peers sending data, the second the connected ones.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "From %1$lld of %#@peers@"
+          },
+          "substitutions" : {
+            "peers" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg peer"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg peers"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "General" : {},
+    "Generating Piece Checksums" : {},
+    "Get Transfer Status" : {},
+    "Getting details" : {},
+    "Getting Details" : {},
+    "Getting details (%@)" : {},
+    "Global Limits" : {},
+    "Global Peer Limit: %lld" : {},
+    "Global Setting" : {},
+    "Gray" : {},
+    "Green" : {},
+    "Group" : {},
+    "Group Filter" : {},
+    "Group Name" : {},
+    "Group: %@" : {},
+    "Groups" : {},
+    "Groups sort transfers by color. A group can have its own download folder and pick its transfers by itself." : {},
+    "Hash" : {},
+    "Have" : {
+      "comment" : "Label for the amount that is already downloaded."
+    },
+    "Hidden" : {},
+    "High" : {},
+    "High priority" : {},
+    "HTTP error %@" : {},
+    "https://example.com/file.torrent" : {
+      "shouldTranslate" : false
+    },
+    "https://tracker.example.com/announce" : {
+      "shouldTranslate" : false
+    },
+    "Idle" : {},
+    "Idle Limit: %lld min" : {},
+    "Ignore Stalled Transfers in Queue" : {},
+    "In different folders" : {},
+    "In Low Data Mode" : {},
+    "In Low Power Mode" : {},
+    "Inactive" : {},
+    "Inactivity Limit" : {},
+    "Incoming" : {},
+    "Indigo" : {},
+    "Info" : {},
+    "Info Hash" : {},
+    "Invalid .torrent file." : {},
+    "Invalid magnet link." : {},
+    "Invalid port" : {},
+    "iOS Background & Live Activity" : {},
+    "iOS Can't Show This File" : {},
+    "iOS ended the background time" : {},
+    "iOS ended the time Transmission had in the background. Downloads continue while it is open." : {},
+    "iOS gave background time" : {},
+    "iOS refused background time: %@" : {},
+    "It goes inside \"%@\"." : {},
+    "It has not finished. What has arrived moves now, and the rest downloads into the new folder." : {},
+    "It is here now" : {},
+    "It is in your transfers now. Others can download it while Transmission is open." : {},
+    "It is no longer in the list." : {},
+    "It was copied to %@, and that copy stays." : {},
+    "Its folder already has something named \"%@\"." : {},
+    "Its folder can't be read, so nothing was renamed." : {},
+    "Its progress, files, peers, and trackers show here." : {},
+    "Just Finished" : {},
+    "KB/s" : {},
+    "Keep New Folder" : {},
+    "Keep Paused" : {},
+    "Keep Screen Awake While Active" : {},
+    "Keeps downloading for a while after you leave the app." : {},
+    "Kept In" : {},
+    "Last Activity" : {},
+    "Last Updated" : {},
+    "Leechers: %lld" : {},
+    "libtransmission messages at or above %@ severity appear here." : {},
+    "License" : {},
+    "Limit Download" : {},
+    "Limit Download Speed" : {},
+    "Limit Upload" : {},
+    "Limit Upload Speed" : {},
+    "Limited" : {},
+    "Link" : {},
+    "Listening Port" : {},
+    "Live Activities" : {},
+    "Live Activity" : {},
+    "Local (LPD)" : {},
+    "Log" : {},
+    "Log Level and Filter" : {},
+    "Low" : {},
+    "Low priority" : {},
+    "Magnet link" : {},
+    "Magnet Link" : {},
+    "Magnet link is empty." : {},
+    "Magnet URI" : {},
+    "magnet:?xt=urn:btih:…" : {
+      "shouldTranslate" : false
+    },
+    "Mapped (Port %@)" : {},
+    "Mapping…" : {},
+    "Match" : {},
+    "Match text (e.g. ubuntu or .iso)" : {},
+    "Max Active Downloads: %lld" : {},
+    "Max Active Seeds: %lld" : {},
+    "Max Peers: %lld" : {},
+    "MB/s" : {},
+    "Message Log" : {},
+    "Metadata & Options" : {},
+    "Micro Transport Protocol (µTP)" : {},
+    "Missing" : {},
+    "Monday" : {},
+    "More" : {},
+    "More Actions" : {},
+    "Move" : {},
+    "Move Data File To" : {},
+    "Move Data File To…" : {},
+    "Move Down in Queue" : {},
+    "Move Selected Data Files" : {},
+    "Move Up in Queue" : {},
+    "Moved" : {},
+    "Moving" : {},
+    "N/A" : {
+      "comment" : "Shown instead of a ratio when there is none."
+    },
+    "Name" : {},
+    "Name Already Used" : {},
+    "Network" : {},
+    "New downloads in this group are kept in this folder inside Downloads." : {},
+    "New Folder" : {},
+    "New Folder…" : {},
+    "New Group" : {},
+    "New Password (leave blank to keep)" : {},
+    "Next announce %@" : {},
+    "No Active Transfers" : {},
+    "No All Transfers" : {},
+    "No Completed Transfers" : {},
+    "No connected peers right now." : {},
+    "No Downloading Transfers" : {},
+    "No Errors" : {},
+    "No Files" : {},
+    "No Groups" : {},
+    "No internet connection" : {},
+    "No Log Messages" : {},
+    "No Paused Transfers" : {},
+    "No peers found" : {},
+    "No Seeding Transfers" : {},
+    "No Trackers" : {},
+    "No transfers" : {},
+    "No Transfers" : {},
+    "None" : {
+      "comment" : "No group."
+    },
+    "Normal" : {},
+    "Not available: %@" : {},
+    "Not enough remaining disk space to download \"%@\" completely." : {},
+    "Not enough remaining disk space. Free some space, then resume." : {},
+    "Not in Downloads" : {},
+    "Not known yet" : {},
+    "Nothing is downloading. Transfers seeding: %lld." : {},
+    "Nothing of this file has arrived yet." : {},
+    "Nothing to show" : {},
+    "Nothing was arriving. This happens when no peer has the missing pieces or the connection is lost. Transmission keeps trying while it is open." : {},
+    "Notifications" : {},
+    "Now in %@" : {},
+    "Off" : {},
+    "Off in the iOS Settings app" : {},
+    "OK" : {},
+    "On" : {},
+    "On Cellular or a Hotspot" : {},
+    "Once removed, continuing the transfer will require the torrent file or magnet link." : {},
+    "One tracker URL per line" : {},
+    "One tracker URL per line. Leave a blank line between tracker tiers." : {},
+    "One tracker URL per line. Separate tiers with a blank line." : {},
+    "Only Allow Whitelisted IPs" : {},
+    "Only Check This" : {},
+    "Only this device is allowed now. Add the addresses of your other devices, such as 192.168.1.*." : {},
+    "Only With Several Files" : {},
+    "Open" : {},
+    "Open & seed immediately" : {},
+    "Open File" : {},
+    "Open Magnet Link" : {},
+    "Open Magnet Link…" : {},
+    "Open this folder in the Files app under On My %@. If you choose another folder, new downloads are also copied there when they finish. You can change this for each download when you add it." : {
+      "comment" : "The variable is iPhone or iPad."
+    },
+    "Open this folder in the Files app under On My %@. New downloads are also copied to \"%@\" when they finish. %@ You can change this for each download when you add it." : {
+      "comment" : "The variables are iPhone or iPad, a folder, and a sentence about seeding.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Open this folder in the Files app under On My %1$@. New downloads are also copied to \"%2$@\" when they finish. %3$@ You can change this for each download when you add it."
+          }
+        }
+      }
+    },
+    "Open Torrent Address" : {},
+    "Open Torrent Address…" : {},
+    "Open Torrent File…" : {},
+    "Open Torrent URL…" : {},
+    "Open Transfer" : {},
+    "Open Transmission and try again." : {},
+    "Open Transmission to continue" : {},
+    "Opens a magnet link or the web address of a torrent file in Transmission." : {},
+    "Opens Transmission and resumes every paused transfer." : {},
+    "Opens Transmission and resumes one transfer." : {},
+    "Operator" : {},
+    "Options" : {},
+    "Options for %@" : {},
+    "Orange" : {},
+    "other folders" : {
+      "comment" : "Takes the place of a folder's name in \"They were copied to %1$@, and those copies stay.\""
+    },
+    "Others can download from you while Transmission is open. People who already have everything don't ask for more." : {},
+    "Outside Transmission" : {},
+    "Overview" : {},
+    "Overwrite Existing Files" : {},
+    "Partial" : {},
+    "Paste from Clipboard" : {},
+    "Paste the tracker's full address. A tracker helps Transmission find people who share this." : {},
+    "Pause" : {},
+    "Pause %@" : {},
+    "Pause ${transfer}" : {},
+    "Pause All" : {},
+    "Pause All Transfers" : {},
+    "Pause Selected" : {},
+    "Pause This Transfer" : {},
+    "Pause Transfer" : {},
+    "Paused" : {},
+    "Paused %@." : {},
+    "Paused • %@" : {},
+    "Paused • Completed" : {},
+    "Paused • Existing files don't match" : {},
+    "Paused • Low Data Mode is on" : {},
+    "Paused • Low Power Mode is on" : {},
+    "Paused • Waiting for Wi-Fi" : {},
+    "Paused in Low Data Mode" : {},
+    "Paused in Low Power Mode" : {},
+    "Paused in the background" : {},
+    "Paused on cellular data" : {},
+    "Pauses every download and stops seeding." : {},
+    "Pauses one transfer." : {},
+    "Peer Discovery Sources" : {},
+    "Peer Exchange (PEX)" : {},
+    "Peers" : {},
+    "Pending metadata" : {},
+    "Per-Torrent Peer Limit: %lld" : {},
+    "Percent Complete" : {},
+    "PEX" : {},
+    "Piece Size" : {},
+    "Pieces" : {},
+    "Pieces Map" : {},
+    "Pieces map, availability" : {},
+    "Pieces map, progress" : {},
+    "Pieces Mode" : {},
+    "Pink" : {},
+    "Please enter a valid http, https, or magnet URL." : {},
+    "Port" : {},
+    "Port Closed" : {},
+    "Port Forwarding" : {},
+    "Port Open" : {},
+    "Prefer Encrypted" : {},
+    "Priority" : {},
+    "Priority, Queue & Peers" : {},
+    "Privacy" : {},
+    "Private" : {},
+    "Private (DHT/PEX disabled)" : {},
+    "Private Torrent" : {},
+    "Progress" : {},
+    "Progress & Integrity" : {},
+    "Public torrent" : {},
+    "Purple" : {},
+    "Queue Order" : {},
+    "Queue Position" : {},
+    "Queued" : {},
+    "Queued to announce" : {},
+    "Queued to Download" : {},
+    "Queued to Seed" : {},
+    "Queued to Verify" : {},
+    "Queues" : {},
+    "Quick Look" : {},
+    "Randomize Port" : {},
+    "Randomize Port on Launch" : {},
+    "Ratio" : {},
+    "Ratio %@" : {},
+    "Ratio: %@" : {},
+    "Ready" : {},
+    "Ready (Standard)" : {},
+    "Real-Time Throughput" : {},
+    "Red" : {},
+    "Remaining" : {},
+    "Remote" : {},
+    "Remove" : {},
+    "Remove \"%@\"?" : {},
+    "Remove %lld transfers?" : {},
+    "Remove All Completed From List" : {},
+    "Remove and Delete File (%@)" : {},
+    "Remove and Delete Files (%@)" : {},
+    "Remove From List" : {},
+    "Remove From List, Keep File" : {},
+    "Remove From List, Keep Files" : {},
+    "Remove Selected" : {},
+    "Remove Transfer When Finished Seeding" : {},
+    "Remove Transfer?" : {},
+    "Remove when finished seeding" : {},
+    "Remove…" : {},
+    "Rename" : {},
+    "Rename File" : {},
+    "Rename File…" : {},
+    "Requesting…" : {},
+    "Require Authentication" : {},
+    "Require Encrypted" : {},
+    "Reset" : {},
+    "Reset Statistics" : {},
+    "Reset Statistics?" : {},
+    "Resume" : {},
+    "Resume %@" : {},
+    "Resume ${transfer}" : {},
+    "Resume All" : {},
+    "Resume All Transfers" : {},
+    "Resume All Waiting" : {},
+    "Resume Right Away" : {},
+    "Resume Selected" : {},
+    "Resume Transfer" : {},
+    "Row Style" : {},
+    "Rules" : {},
+    "Running in background" : {},
+    "Safer to post or send to someone" : {},
+    "Saturday" : {},
+    "Save" : {},
+    "Saving Data and Battery" : {},
+    "Says how many transfers are running and how far along the downloads are." : {},
+    "Schedule" : {},
+    "Search transfers, hashes, trackers" : {},
+    "Section" : {},
+    "Seed Queue Limit" : {},
+    "Seed Ratio Limit" : {},
+    "Seeders: %lld" : {},
+    "Seeding" : {},
+    "Seeding complete • Ratio %@" : {},
+    "Seeding Limits" : {},
+    "Seeding Time" : {},
+    "Seeding to %lld of %lld peers" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seeding to %1$lld of %#@peers@"
+          },
+          "substitutions" : {
+            "peers" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg peer"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg peers"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Select a Transfer" : {},
+    "Select Transfers" : {},
+    "Selected Size" : {},
+    "Series" : {},
+    "Server returned HTTP %@." : {},
+    "Sessions Started" : {},
+    "Set Speed Limit Mode" : {},
+    "Set Speed Limit Mode to ${value}" : {},
+    "Settings" : {},
+    "Share %@" : {},
+    "Share it to open it in another app." : {},
+    "Share Log" : {},
+    "Share Ratio" : {},
+    "Share Torrent File" : {},
+    "Share…" : {},
+    "Show" : {},
+    "Show All" : {},
+    "Show in Files" : {},
+    "Show Options for Magnet Links" : {},
+    "Show Options for Torrent Files" : {},
+    "Show Pieces Bar" : {},
+    "Show Standard Progress Bar" : {},
+    "Showing %lld" : {
+      "comment" : "How many Live Activities there are."
+    },
+    "Shown" : {},
+    "Shows a transfer in Transmission." : {},
+    "Shows download progress on the Lock Screen and in the Dynamic Island." : {},
+    "Size" : {},
+    "Slow Down" : {},
+    "Slow Down uses the speeds of Speed Limit Mode. Transfers go back to normal by themselves, and you can always resume one by hand." : {},
+    "Slows transfers down when other apps need the connection." : {},
+    "Some files" : {},
+    "Some have not finished. What has arrived moves now, and the rest downloads into the new folder." : {},
+    "Some of these files were here before their transfer." : {},
+    "Sort and Filter" : {},
+    "Sort By" : {},
+    "Source" : {},
+    "Source File or Folder" : {},
+    "Source tag (optional)" : {},
+    "Speed Limit" : {},
+    "Speed Limit Mode" : {},
+    "Speed Limit Off" : {},
+    "Speed Limit On" : {},
+    "Speed Limit On (%lld↓ / %lld↑ KB/s)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Speed Limit On (%1$lld↓ / %2$lld↑ KB/s)"
+          }
+        }
+      }
+    },
+    "Speed Limit Schedule" : {},
+    "Speed Limit was turned off outside the app." : {},
+    "Speed Limit was turned on outside the app." : {},
+    "Speed Limits" : {},
+    "Stalled" : {},
+    "Stalled After: %lld min" : {},
+    "Stalled, downloading from %lld of %lld peers" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stalled, downloading from %1$lld of %#@peers@"
+          },
+          "substitutions" : {
+            "peers" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg peer"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg peers"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Standby" : {},
+    "Start a transfer to see live bandwidth history." : {},
+    "Start Added Transfers Automatically" : {},
+    "Start when added" : {},
+    "Starts With" : {},
+    "State" : {},
+    "Status" : {},
+    "Stay within global bandwidth limits" : {},
+    "Stop at Ratio" : {},
+    "Stop if Idle" : {},
+    "Stop Seeding After Copying" : {},
+    "Stop Seeding at Ratio" : {},
+    "Stop Seeding if Idle" : {},
+    "Stops the screen from locking while transfers are active and the app is open." : {},
+    "Sunday" : {},
+    "Teal" : {},
+    "Test Port" : {},
+    "That folder is not inside Transmission's Downloads folder. Choose another one." : {},
+    "That tracker was not added. Its address must start with http, https or udp." : {},
+    "That transfer is no longer in Transmission." : {},
+    "The addresses allowed below can control Transmission without a password." : {},
+    "The clipboard has no magnet link or torrent address." : {},
+    "The connected peers have nothing to send right now. This often changes after a few minutes." : {},
+    "The download goes on when this device is online again." : {},
+    "The dropped text has no magnet link or torrent address." : {},
+    "The file stays in %@ unless you delete it too. Deleting can't be undone." : {},
+    "The files appear here as soon as someone sends the details of this link." : {},
+    "The files are missing. Put them back in the Files app, or use Verify Local Data and then resume to download them again." : {},
+    "The files are not where Transmission left them. Put them back in the Files app, then try again." : {},
+    "The files stay in %@ unless you delete them too. Deleting can't be undone." : {},
+    "The last pieces often take longest, because each one is asked of one person at a time." : {},
+    "The magnet link turned out to have this name, so its files go to %@. Nothing was changed.\n\nYou can use the existing files instead. Transmission checks them first, and deletes what it has put in the new folder." : {},
+    "The move didn't finish, and these files are now in %@: %@ and %lld more. The other files are where they were. Put them back together in the Files app, then resume the transfer." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The move didn't finish, and these files are now in %1$@: %2$@ and %3$lld more. The other files are where they were. Put them back together in the Files app, then resume the transfer."
+          }
+        }
+      }
+    },
+    "The move didn't finish, and these files are now in %@: %@. The other files are where they were. Put them back together in the Files app, then resume the transfer." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The move didn't finish, and these files are now in %1$@: %2$@. The other files are where they were. Put them back together in the Files app, then resume the transfer."
+          }
+        }
+      }
+    },
+    "The move didn't finish. The files are where they were, and the transfer is paused." : {},
+    "The name of a new transfer was already used, so it went to a new folder." : {},
+    "The name, size and files arrive from other people who have this link." : {},
+    "The rename didn't finish." : {},
+    "The torrent file is empty." : {},
+    "The tracker list was not changed. Check that every address is a valid HTTP, HTTPS or UDP announce URL." : {},
+    "The tracker reported: %@" : {},
+    "The trackers know of no peers" : {},
+    "The web interface could not be announced with Bonjour." : {},
+    "There is not enough space to move this. Nothing was moved, and the transfer is paused." : {},
+    "There Was an Error Moving the Data File" : {},
+    "These Files Don't Match" : {},
+    "These files were here before these transfers." : {},
+    "These files were here before this transfer." : {},
+    "They were copied to %@, and those copies stay." : {},
+    "This also renames it in the Files app." : {},
+    "This also renames it in the Files app. \".%@\" stays at the end." : {},
+    "This can take a few minutes." : {},
+    "This clears the totals for all sessions: downloaded, uploaded and running time. It can't be undone." : {},
+    "This file can be opened when it has finished downloading." : {},
+    "This Folder Can't Be Used" : {},
+    "This folder contains the app's Downloads folder. Choose a file or folder inside it instead." : {},
+    "This Name Can't Be Used" : {},
+    "This torrent has no files." : {},
+    "This transfer is no longer in the list. Nothing was moved." : {},
+    "Thursday" : {},
+    "Tier %lld" : {
+      "comment" : "A group of trackers. Tiers are tried in order."
+    },
+    "Time" : {},
+    "Time Active" : {},
+    "Time Window" : {},
+    "Timed out" : {},
+    "To" : {
+      "comment" : "End of a time window."
+    },
+    "Torrent \"%@\" is already in the transfer list." : {},
+    "Torrent Address" : {},
+    "Torrent Info" : {},
+    "Torrents Added" : {},
+    "Total Size" : {},
+    "Tracker" : {},
+    "Trackers" : {},
+    "Trackers tell Transmission who has the files. It keeps asking them, and a private torrent finds peers in no other way." : {},
+    "Trackers tell Transmission who has the files. It keeps asking them, and also looks for peers in other ways." : {},
+    "Transfer" : {},
+    "Transfer Bandwidth" : {},
+    "Transfer Group" : {},
+    "Transfer List" : {},
+    "Transfer Priority" : {},
+    "Transfer Removed" : {},
+    "Transfer Speed" : {},
+    "Transfer Status" : {},
+    "Transfers" : {},
+    "Transfers continue by themselves afterwards. You can resume one now, or change this in Settings under Network." : {},
+    "Transfers downloading: %lld, %@ complete. Transfers seeding: %lld." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Transfers downloading: %1$lld, %2$@ complete. Transfers seeding: %3$lld."
+          }
+        }
+      }
+    },
+    "Transfers paused: %@" : {
+      "comment" : "The variable is such as On Cellular or a Hotspot."
+    },
+    "Transfers slowed down: %@" : {
+      "comment" : "The variable is such as On Cellular or a Hotspot."
+    },
+    "Transmission" : {
+      "shouldTranslate" : false
+    },
+    "Transmission also opens magnet: links directly when tapped in Safari, Mail, or Messages." : {},
+    "Transmission can open magnet links and web addresses of torrent files." : {},
+    "Transmission checks \"%@\" first. If it doesn't match this download, the transfer pauses and asks before overwriting anything." : {},
+    "Transmission compared \"%@\" with the files that were already there. %lld%% of the download matches. Nothing was changed, and the transfer is paused." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Transmission compared \"%1$@\" with the files that were already there. %2$lld%% of the download matches. Nothing was changed, and the transfer is paused."
+          }
+        }
+      }
+    },
+    "Transmission compared \"%@\" with the files that were already there. Nothing matches. Nothing was changed, and the transfer is paused." : {},
+    "Transmission is checking the files. Move them when it is done." : {},
+    "Transmission is checking the files. Rename them when it is done." : {},
+    "Transmission keeps its own files and seeds from them. They use space until you remove the transfer." : {},
+    "Transmission keeps looking while it is open. You can also ask the tracker again, add another tracker, or find a link that more people share." : {},
+    "Transmission knows of other people, but none of them has answered yet." : {},
+    "Transmission Log" : {},
+    "Transmission session is not running." : {},
+    "Transmission's own files stay until you remove the transfer, and use space until then." : {},
+    "Try Again Later" : {},
+    "Trying %lld peers" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Trying %lld peer"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Trying %lld peers"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Trying to reach peers" : {},
+    "Tuesday" : {},
+    "Turn On by Schedule" : {},
+    "Turn On Speed Limit" : {},
+    "Turns Speed Limit Mode on and off at the times and on the days you choose." : {},
+    "Turns the slower speed limits from Transmission's settings on or off." : {},
+    "Type" : {},
+    "Uncheck All" : {},
+    "Uncheck Shown" : {},
+    "Unexpected response" : {},
+    "Unknown" : {},
+    "Unknown Client" : {},
+    "Unknown error" : {},
+    "Unlimited" : {},
+    "Unmapped" : {},
+    "Unmapping…" : {},
+    "Up" : {
+      "comment" : "Short for upload."
+    },
+    "Update" : {},
+    "Update Blocklist" : {},
+    "Update Tracker" : {},
+    "Update Weekly" : {},
+    "Updating Blocklist…" : {},
+    "Upload" : {},
+    "Upload speed %@" : {},
+    "Uploaded" : {},
+    "Use Compact View" : {},
+    "Use Detailed View" : {},
+    "Use Existing Files" : {},
+    "Use Incomplete Folder" : {},
+    "Use Its Own Folder" : {},
+    "Use this for iCloud Drive or another app. The original stays where it is, so seeding continues. A copy on this device needs another %@; %@ is free." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Use this for iCloud Drive or another app. The original stays where it is, so seeding continues. A copy on this device needs another %1$@; %2$@ is free."
+          }
+        }
+      }
+    },
+    "Use this for iCloud Drive or another app. The original stays where it is, so seeding continues. A copy on this device needs another %@." : {},
+    "Username" : {},
+    "Verify" : {},
+    "Verify Data on Completion" : {},
+    "Verify Local Data" : {},
+    "Verify Selected" : {},
+    "Verifying" : {},
+    "Verifying checks each finished download on this device again before it seeds or is copied." : {},
+    "Version" : {},
+    "Waiting" : {},
+    "Waiting for data" : {},
+    "Waiting for the last pieces" : {},
+    "Waiting for the last pieces from %lld of %lld peers" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting for the last pieces from %1$lld of %#@peers@"
+          },
+          "substitutions" : {
+            "peers" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg peer"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg peers"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Waiting to announce" : {},
+    "Waiting to check existing data…" : {},
+    "Waiting to download…" : {},
+    "Waiting to seed…" : {},
+    "Warning" : {},
+    "Ways to find peers without a tracker. Private transfers never use them. Local Peer Discovery is not offered, because iOS lets only apps with Apple's permission search the network that way." : {},
+    "Web Interface" : {},
+    "Web Seeds (%lld)" : {},
+    "Wednesday" : {},
+    "Where Downloads Go" : {},
+    "Where It Goes" : {},
+    "While it's on, these limits replace the global ones. The turtle in the bar below your transfers turns it on and off too." : {},
+    "Working • %lld peers" : {},
+    "Yellow" : {},
+    "You can delete Transmission's own file in %@ to free %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "You can delete Transmission's own file in %1$@ to free %2$@."
+          }
+        }
+      }
+    },
+    "You can delete Transmission's own files in %@ to free %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "You can delete Transmission's own files in %1$@ to free %2$@."
+          }
+        }
+      }
+    },
+    "You can open Transmission's Downloads folder in the Files app. Copying to another folder is optional." : {},
+    "You can open Transmission's Downloads folder in the Files app. When the download finishes, it's also copied to \"%@\". %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "You can open Transmission's Downloads folder in the Files app. When the download finishes, it's also copied to \"%1$@\". %2$@"
+          }
+        }
+      }
+    },
+    "µTP" : {}
+  },
+  "version" : "1.0"
+}

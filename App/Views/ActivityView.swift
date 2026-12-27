@@ -78,7 +78,7 @@ struct ActivityView: View {
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
     }
 
-    private func speedTile(label: String, value: String, symbol: String, color: Color) -> some View {
+    private func speedTile(label: LocalizedStringKey, value: String, symbol: String, color: Color) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Label(label, systemImage: symbol)
                 .font(.caption.weight(.semibold))
@@ -233,15 +233,15 @@ struct ActivityView: View {
 
     private var portForwardingLabel: String {
         switch store.portForwardingState {
-        case .mapped: "Mapped (Port \(String(store.settings.peerPort)))"
-        case .mapping: "Mapping…"
-        case .unmapping: "Unmapping…"
-        case .error: "Error"
-        default: "Unmapped"
+        case .mapped: String(localized: "Mapped (Port \(String(store.settings.peerPort)))")
+        case .mapping: String(localized: "Mapping…")
+        case .unmapping: String(localized: "Unmapping…")
+        case .error: String(localized: "Error")
+        default: String(localized: "Unmapped")
         }
     }
 
-    private func statsSection(title: String, stats: SessionStatsModel) -> some View {
+    private func statsSection(title: LocalizedStringKey, stats: SessionStatsModel) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(title)
                 .font(.subheadline.weight(.semibold))
@@ -263,7 +263,7 @@ struct ActivityView: View {
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
     }
 
-    private func statRow(_ label: String, _ value: String) -> some View {
+    private func statRow(_ label: LocalizedStringKey, _ value: String) -> some View {
         HStack {
             Text(label)
                 .font(.subheadline)

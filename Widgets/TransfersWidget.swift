@@ -45,9 +45,9 @@ private struct TransfersWidgetView: View {
 
     private var summary: String {
         guard isAvailable else { return "Transmission" }
-        if snapshot.downloadingCount > 0 { return "\(snapshot.downloadingCount) downloading" }
-        if snapshot.seedingCount > 0 { return "\(snapshot.seedingCount) seeding" }
-        return snapshot.totalCount == 0 ? "No transfers" : "All paused"
+        if snapshot.downloadingCount > 0 { return String(localized: "\(snapshot.downloadingCount) downloading") }
+        if snapshot.seedingCount > 0 { return String(localized: "\(snapshot.seedingCount) seeding") }
+        return snapshot.totalCount == 0 ? String(localized: "No transfers") : String(localized: "All paused")
     }
 
     var body: some View {

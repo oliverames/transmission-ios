@@ -24,11 +24,20 @@ struct TransfersSettingsView: View {
             } header: {
                 Text("Where Downloads Go")
             } footer: {
-                Text("Open this folder in the Files app under On My \(UIDevice.current.model). "
-                    + (store.defaultCopyFolder == nil
-                        ? "If you choose another folder, new downloads are also copied there when they finish."
-                        : "New downloads are also copied to \"\(store.defaultCopyFolder?.name ?? "")\" when they finish. \(StopAfterCopyToggle.explanation(stops: store.stopsSeedingAfterCopy))")
-                    + " You can change this for each download when you add it.")
+                if let folder = store.defaultCopyFolder {
+                    Text("""
+                        Open this folder in the Files app under On My \(UIDevice.current.model). \
+                        New downloads are also copied to "\(folder.name)" when they finish. \
+                        \(StopAfterCopyToggle.explanation(stops: store.stopsSeedingAfterCopy)) \
+                        You can change this for each download when you add it.
+                        """, comment: "The variables are iPhone or iPad, a folder, and a sentence about seeding.")
+                } else {
+                    Text("""
+                        Open this folder in the Files app under On My \(UIDevice.current.model). \
+                        If you choose another folder, new downloads are also copied there when they finish. \
+                        You can change this for each download when you add it.
+                        """, comment: "The variable is iPhone or iPad.")
+                }
             }
 
             Section {
@@ -59,7 +68,7 @@ struct TransfersSettingsView: View {
             Section("Seeding") {
                 Toggle("Stop Seeding at Ratio", isOn: $store.editableSettings.ratioLimited)
                 if store.settings.ratioLimited {
-                    Stepper(String(format: "Default Ratio: %.2f", store.settings.ratioLimit), value: $store.editableSettings.ratioLimit, in: 0.1...50.0, step: 0.25)
+                    Stepper("Default Ratio: \(TRFormat.ratio(store.settings.ratioLimit))", value: $store.editableSettings.ratioLimit, in: 0.1...50.0, step: 0.25)
                 }
 
                 Toggle("Stop Seeding if Idle", isOn: $store.editableSettings.idleLimited)
@@ -71,7 +80,7 @@ struct TransfersSettingsView: View {
             }
 
             Section {
-                CommittedTextField("One tracker URL per line", text: $store.editableSettings.defaultTrackers, axis: .vertical)
+                CommittedTextField(String(localized: "One tracker URL per line"), text: $store.editableSettings.defaultTrackers, axis: .vertical)
                     .lineLimit(2...5)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()

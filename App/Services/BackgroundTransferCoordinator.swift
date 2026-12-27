@@ -16,7 +16,7 @@ final class BackgroundTransferCoordinator {
     static let continuedTaskPrefix = "\(bundleIdentifier).transfer"
 
     private(set) var isContinuedTaskRunning = false
-    private(set) var backgroundStatusSummary: String = "Standby"
+    private(set) var backgroundStatusSummary: String = String(localized: "Standby")
     private(set) var lastScheduledAt: Date?
 
     /// Set when downloads stopped in the background, until someone closes the note or nothing is left to download.
@@ -88,7 +88,7 @@ final class BackgroundTransferCoordinator {
             if pause != nil, !torrents.isEmpty, !torrents.contains(where: { $0.status == .checking || $0.status == .checkWait }) {
                 pause = nil
             }
-            backgroundStatusSummary = enabled ? "Standby" : "Disabled"
+            backgroundStatusSummary = enabled ? String(localized: "Standby") : String(localized: "Disabled")
             return
         }
 
@@ -97,7 +97,7 @@ final class BackgroundTransferCoordinator {
             if activeContinuedTaskIdentifier != nil {
                 pauseInBackground(.nothingArriving)
             }
-            backgroundStatusSummary = "Waiting for data"
+            backgroundStatusSummary = String(localized: "Waiting for data")
             return
         }
 
@@ -106,7 +106,7 @@ final class BackgroundTransferCoordinator {
             if download.isStandingStill() {
                 pauseInBackground(.nothingArriving)
                 pulse.forgetStarts()
-                backgroundStatusSummary = "Waiting for data"
+                backgroundStatusSummary = String(localized: "Waiting for data")
             }
             return
         }
@@ -128,7 +128,7 @@ final class BackgroundTransferCoordinator {
         }
         guard registered else {
             declinedDownloadIDs.formUnion(requestedIDs)
-            backgroundStatusSummary = "Ready (Standard)"
+            backgroundStatusSummary = String(localized: "Ready (Standard)")
             return
         }
 
@@ -145,7 +145,7 @@ final class BackgroundTransferCoordinator {
 
         activeContinuedTaskIdentifier = taskID
         lastScheduledAt = .now
-        backgroundStatusSummary = "Requesting…"
+        backgroundStatusSummary = String(localized: "Requesting…")
 
         Task {
             do {
@@ -153,15 +153,15 @@ final class BackgroundTransferCoordinator {
                 if self.activeContinuedTaskIdentifier != taskID {
                     BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: taskID)
                 } else if self.download == nil {
-                    self.backgroundStatusSummary = "Queued"
+                    self.backgroundStatusSummary = String(localized: "Queued")
                 }
             } catch {
                 guard self.activeContinuedTaskIdentifier == taskID else { return }
                 self.activeContinuedTaskIdentifier = nil
                 self.nextRequest = .now.addingTimeInterval(min(15 * pow(2, Double(self.refusals)), 120))
                 self.refusals += 1
-                self.backgroundStatusSummary = "Ready (Standard)"
-                self.store?.note("iOS refused background time: \(error.localizedDescription)", about: "Background")
+                self.backgroundStatusSummary = String(localized: "Ready (Standard)")
+                self.store?.note(String(localized: "iOS refused background time: \(error.localizedDescription)"), about: "Background")
             }
         }
     }
@@ -233,18 +233,18 @@ final class BackgroundTransferCoordinator {
         let download = BackgroundDownload(task: task)
         self.download = download
         isContinuedTaskRunning = true
-        backgroundStatusSummary = "Running in background"
+        backgroundStatusSummary = String(localized: "Running in background")
         resetRefusals()
-        store?.note("iOS gave background time", about: "Background")
+        store?.note(String(localized: "iOS gave background time"), about: "Background")
 
         task.expirationHandler = { @Sendable [weak self] in
             Task { @MainActor in
                 guard let self, self.download === download else { return }
                 self.declinedDownloadIDs.formUnion(self.store?.torrents.map(\.id) ?? [])
                 self.retriesWhenActive = true
-                self.store?.note("iOS ended the background time", about: "Background")
+                self.store?.note(String(localized: "iOS ended the background time"), about: "Background")
                 self.pauseInBackground(.endedBySystem)
-                self.backgroundStatusSummary = "Ready (Standard)"
+                self.backgroundStatusSummary = String(localized: "Ready (Standard)")
                 self.scheduleBackgroundProcessing()
             }
         }

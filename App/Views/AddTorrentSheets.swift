@@ -55,10 +55,10 @@ struct AddTorrentOptionsSheet: View {
                         LabeledContent("Pieces", value: "\(pending.pieceCount.formatted()) × \(TRFormat.pieceSize(pending.pieceSize))")
                     }
                     if pending.magnetLink != nil {
-                        LabeledContent("Type", value: "Magnet Link")
+                        LabeledContent("Type", value: String(localized: "Magnet Link"))
                     }
                     if pending.isPrivate {
-                        LabeledContent("Privacy", value: "Private Torrent")
+                        LabeledContent("Privacy", value: String(localized: "Private Torrent"))
                     }
                     if !pending.hashString.isEmpty {
                         LabeledContent("Hash") {
@@ -120,7 +120,7 @@ struct AddTorrentOptionsSheet: View {
                     if let freeSpace {
                         LabeledContent("Free Space") {
                             Text(chosenSize > 0
-                                ? "\(TRFormat.bytes(freeSpace)) · needs \(TRFormat.bytes(chosenSize))"
+                                ? String(localized: "\(TRFormat.bytes(freeSpace)) · needs \(TRFormat.bytes(chosenSize))", comment: "The free space, then the size of the download.")
                                 : TRFormat.bytes(freeSpace))
                                 .foregroundStyle(lacksSpace ? AnyShapeStyle(TransmissionTheme.errorRed) : AnyShapeStyle(.secondary))
                         }
@@ -226,7 +226,7 @@ struct AddTorrentOptionsSheet: View {
         }
     }
 
-    private func checkTitle(checks: Bool, all: Bool) -> String {
+    private func checkTitle(checks: Bool, all: Bool) -> LocalizedStringKey {
         if checks { all ? "Check All" : "Check Shown" } else { all ? "Uncheck All" : "Uncheck Shown" }
     }
 
@@ -377,18 +377,8 @@ struct CreateTorrentSheet: View {
     @State private var isSeeding = false
     @State private var errorMessage: String? = nil
 
-    private let pieceSizes: [(String, UInt32)] = [
-        ("Automatic", 0),
-        ("32 KB", 32_768),
-        ("64 KB", 65_536),
-        ("128 KB", 131_072),
-        ("256 KB", 262_144),
-        ("512 KB", 524_288),
-        ("1 MB", 1_048_576),
-        ("2 MB", 2_097_152),
-        ("4 MB", 4_194_304),
-        ("8 MB", 8_388_608),
-        ("16 MB", 16_777_216)
+    private let pieceSizes: [UInt32] = [
+        0, 32_768, 65_536, 131_072, 262_144, 524_288, 1_048_576, 2_097_152, 4_194_304, 8_388_608, 16_777_216
     ]
 
     var body: some View {
@@ -440,7 +430,7 @@ struct CreateTorrentSheet: View {
                             isPickingSource = true
                         } label: {
                             HStack {
-                                Label(sourceURL?.lastPathComponent ?? "Choose File or Folder…", systemImage: "folder.badge.plus")
+                                Label(sourceURL?.lastPathComponent ?? String(localized: "Choose File or Folder…"), systemImage: "folder.badge.plus")
                                 Spacer()
                                 if sourceURL != nil {
                                     Image(systemName: "checkmark.circle.fill")
@@ -468,8 +458,8 @@ struct CreateTorrentSheet: View {
                         TextField("Source tag (optional)", text: $sourceTag)
 
                         Picker("Piece Size", selection: $pieceSizeBytes) {
-                            ForEach(pieceSizes, id: \.1) { item in
-                                Text(item.0).tag(item.1)
+                            ForEach(pieceSizes, id: \.self) { size in
+                                Text(size == 0 ? String(localized: "Automatic") : TRFormat.pieceSize(size)).tag(size)
                             }
                         }
 
@@ -585,7 +575,7 @@ struct CreateTorrentSheet: View {
             ) { progress in
                 creationProgress = progress
             } completion: { success, message in
-                continuation.resume(returning: success ? nil : (message ?? "Could not create torrent file."))
+                continuation.resume(returning: success ? nil : (message ?? String(localized: "Could not create torrent file.")))
             }
         }
     }
@@ -625,13 +615,13 @@ enum SeedSource {
     struct NameTaken: LocalizedError {
         let name: String
         var errorDescription: String? {
-            "Downloads already has an item named \"\(name)\". Rename or move one of them, then try again."
+            String(localized: "Downloads already has an item named \"\(name)\". Rename or move one of them, then try again.")
         }
     }
 
     struct ContainsDownloads: LocalizedError {
         var errorDescription: String? {
-            "This folder contains the app's Downloads folder. Choose a file or folder inside it instead."
+            String(localized: "This folder contains the app's Downloads folder. Choose a file or folder inside it instead.")
         }
     }
 

@@ -31,7 +31,7 @@ struct PeersSettingsView: View {
 
             Section {
                 Toggle("Enable IP Blocklist", isOn: $store.editableSettings.blocklistEnabled)
-                CommittedTextField("Blocklist URL (.gz or .txt)", text: $store.editableSettings.blocklistURL)
+                CommittedTextField(String(localized: "Blocklist URL (.gz or .txt)"), text: $store.editableSettings.blocklistURL)
                     .keyboardType(.URL)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
