@@ -42,7 +42,7 @@ struct TransfersView: View {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("Done") { setSelecting(false) }
                 }
-            } else if highlightsSelection && !showsTitleInList {
+            } else if highlightsSelection {
                 // As large as the name of the transfer beside it. The system's title is smaller here.
                 ToolbarItem(placement: .title) {
                     Text("Transfers")
@@ -246,11 +246,6 @@ struct TransfersView: View {
         }
     }
 
-    /// Beside an open transfer, the toolbar's buttons leave no room for the title at accessibility text sizes.
-    private var showsTitleInList: Bool {
-        highlightsSelection && dynamicTypeSize.isAccessibilitySize
-    }
-
     private var transfersScrollView: some View {
         let items = store.filteredTorrents
         let canReorder = store.sortOption == .queueOrder && store.sortAscending && store.selectedFilter == .all && store.searchText.isEmpty && store.selectedGroupFilter == nil && !isSelecting
@@ -260,14 +255,6 @@ struct TransfersView: View {
         return ScrollViewReader { proxy in
             ScrollView {
                 VStack(spacing: 10) {
-                    if showsTitleInList {
-                        Text("Transfers")
-                            .font(.title3.weight(.bold))
-                            .accessibilityAddTraits(.isHeader)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 16)
-                    }
-
                     filterBar
                         .padding(.horizontal, 16)
                         .padding(.top, 6)
