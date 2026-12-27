@@ -230,7 +230,8 @@ struct TorrentInspectorView: View {
         let advice: String? = switch item.phase {
         case .offline: "The download goes on when this device is online again."
         case .trackersUnreachable:
-            "Trackers tell Transmission who has the files. It keeps asking them, and also looks for peers in other ways."
+            "Trackers tell Transmission who has the files. It keeps asking them"
+                + (item.isPrivate ? ", and a private torrent finds peers in no other way." : ", and also looks for peers in other ways.")
         case .tryingPeers: "Transmission knows of other people, but none of them has answered yet."
         case .noPeersFound:
             "Transmission keeps looking while it is open. You can also ask the tracker again, add another tracker, "
