@@ -4,6 +4,7 @@
 
 #import "TRSessionBridge.h"
 #import "TREngineLock.h"
+#import "TRExistingFiles.h"
 
 #include <sys/stat.h>
 
@@ -412,6 +413,57 @@ static void TRForgetMissingTransfers(NSString* configDir, NSString* torrentFolde
 
 // MARK: - TRSessionBridge
 
+static TRNameUse TRNameUseFrom(TRNameOwner owner)
+{
+    switch (owner)
+    {
+    case TRNameOwner::none:
+        return TRNameUseFree;
+    case TRNameOwner::files:
+        return TRNameUseFiles;
+    case TRNameOwner::transfer:
+        return TRNameUseTransfer;
+    }
+}
+
+/// Call on the session thread, before the transfer writes anything.
+static void TRKeepApartIfTaken(__weak TRSessionBridge* weakBridge, tr_session* session, tr_torrent_id_t torrentId, bool checks)
+{
+    auto const engineLock = TRLockEngine(session);
+    auto* const tor = tr_torrentFindFromId(session, torrentId);
+    if (tor == nullptr || !tr_torrentHasMetadata(tor))
+    {
+        return;
+    }
+    auto const owner = TROwnerOfName(tor);
+    if (owner == TRNameOwner::none)
+    {
+        return;
+    }
+    TRKeepApart(tor, checks);
+    dispatch_async(dispatch_get_main_queue(), ^{
+        TRSessionBridge* bridge = weakBridge;
+        if (bridge.onKeptApart != nil)
+        {
+            bridge.onKeptApart(static_cast<NSInteger>(torrentId), TRNameUseFrom(owner));
+        }
+    });
+}
+
+static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakBridge)
+{
+    return [weakBridge](int torrentId, int percent)
+    {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            TRSessionBridge* bridge = weakBridge;
+            if (bridge.onExistingFilesChecked != nil)
+            {
+                bridge.onExistingFilesChecked(torrentId, percent);
+            }
+        });
+    };
+}
+
 @implementation TRSessionBridge
 {
     std::mutex _sessionMutex;
@@ -419,6 +471,7 @@ static void TRForgetMissingTransfers(NSString* configDir, NSString* torrentFolde
     NSString* _configDir;
     NSString* _defaultDownloadDir;
     std::unordered_set<tr_torrent_id_t> _sequentialTorrentIds;
+    std::shared_ptr<TRHeldTransfers> _held;
 }
 
 + (NSString*)shortVersionString
@@ -438,6 +491,7 @@ static void TRForgetMissingTransfers(NSString* configDir, NSString* torrentFolde
         _configDir = [configDir copy];
         _defaultDownloadDir = [downloadDir copy];
         _session = nullptr;
+        _held = std::make_shared<TRHeldTransfers>();
     }
     return self;
 }
@@ -495,6 +549,12 @@ static void TRForgetMissingTransfers(NSString* configDir, NSString* torrentFolde
     auto settings = tr_sessionLoadSettings(config_dir_std, &app_defaults);
 
     TRRebaseResumeFiles(_configDir);
+
+    // The quick check of added torrents takes files as complete when their names, sizes and first piece fit.
+    if (auto* map = settings.get_if<tr_variant::Map>())
+    {
+        map->insert_or_assign(TR_KEY_torrent_added_verify_mode, std::string_view{ "full" });
+    }
 
     // Ensure download_dir points inside this sandbox (iOS container UUID can change across launches)
     if (auto* map = settings.get_if<tr_variant::Map>())
@@ -555,8 +615,10 @@ static void TRForgetMissingTransfers(NSString* configDir, NSString* torrentFolde
 
     tr_sessionSetMetadataCallback(
         _session,
-        [weakSelf](tr_torrent_id_t tor_id)
+        [weakSelf, session = _session](tr_torrent_id_t tor_id)
         {
+            // The engine knows the names now, and looks for the files, checks and opens them only after this.
+            TRKeepApartIfTaken(weakSelf, session, tor_id, false);
             dispatch_async(dispatch_get_main_queue(), ^{
                 TRSessionBridge* strongSelf = weakSelf;
                 if (strongSelf != nil && strongSelf.onMetadataRetrieved != nil)
@@ -607,8 +669,21 @@ static void TRForgetMissingTransfers(NSString* configDir, NSString* torrentFolde
 
     tr_sessionSetRPCCallback(
         _session,
-        [weakSelf](tr_rpc_callback_type /*type*/, std::optional<tr_torrent_id_t> /*tor_id*/) -> tr_rpc_callback_status
+        [weakSelf, session = _session, held = _held](tr_rpc_callback_type type, std::optional<tr_torrent_id_t> tor_id) -> tr_rpc_callback_status
         {
+            // This runs on the session thread, right after the engine added or started the transfer.
+            if (type == TR_RPC_TORRENT_ADDED && tor_id)
+            {
+                TRKeepApartIfTaken(weakSelf, session, *tor_id, true);
+            }
+            else if (type == TR_RPC_TORRENT_STARTED && tor_id)
+            {
+                auto const engineLock = TRLockEngine(session);
+                if (auto* tor = tr_torrentFindFromId(session, *tor_id); tor != nullptr && held->contains(tr_torrentView(tor).hash_string))
+                {
+                    TRCheckExistingFiles(tor, {}, TRReportCheck(weakSelf));
+                }
+            }
             dispatch_async(dispatch_get_main_queue(), ^{
                 TRSessionBridge* strongSelf = weakSelf;
                 if (strongSelf != nil && strongSelf.onRPCChanged != nil)
@@ -664,6 +739,59 @@ static void TRForgetMissingTransfers(NSString* configDir, NSString* torrentFolde
 {
     auto const lock = std::lock_guard{ _sessionMutex };
     TRWaitForEngine(_session);
+}
+
+// MARK: - Existing Files
+
+- (TRNameUse)useOfName:(NSString*)name inFolder:(NSString*)folder
+{
+    auto const lock = std::lock_guard{ _sessionMutex };
+    auto const engineLock = TRLockEngine(_session);
+    return _session == nullptr ? TRNameUseFree : TRNameUseFrom(TROwnerOfName(_session, name.UTF8String, folder.UTF8String, nullptr));
+}
+
+- (NSString*)newFolderForName:(NSString*)name isFile:(BOOL)isFile inFolder:(NSString*)folder
+{
+    auto const lock = std::lock_guard{ _sessionMutex };
+    auto const engineLock = TRLockEngine(_session);
+    return _session == nullptr ? folder : TRNSStringFromStd(TRNewFolder(_session, name.UTF8String, isFile, folder.UTF8String));
+}
+
+- (void)holdTransfer:(NSString*)hashString
+{
+    _held->hold(hashString.UTF8String);
+}
+
+- (void)releaseTransfer:(NSString*)hashString
+{
+    _held->release(hashString.UTF8String);
+}
+
+- (BOOL)isHoldingTransfer:(NSString*)hashString
+{
+    return _held->contains(hashString.UTF8String);
+}
+
+- (void)checkExistingFilesOf:(NSInteger)torrentId inFolder:(nullable NSString*)folder
+{
+    auto const lock = std::lock_guard{ _sessionMutex };
+    auto const engineLock = TRLockEngine(_session);
+    if (auto* tor = _session ? tr_torrentFindFromId(_session, static_cast<tr_torrent_id_t>(torrentId)) : nullptr)
+    {
+        _held->hold(tr_torrentView(tor).hash_string);
+        TRCheckExistingFiles(tor, folder == nil ? std::string{} : std::string{ folder.UTF8String }, TRReportCheck(self));
+    }
+}
+
+- (void)keepApart:(NSInteger)torrentId
+{
+    auto const lock = std::lock_guard{ _sessionMutex };
+    auto const engineLock = TRLockEngine(_session);
+    if (auto* tor = _session ? tr_torrentFindFromId(_session, static_cast<tr_torrent_id_t>(torrentId)) : nullptr)
+    {
+        TRKeepApart(tor, true);
+        _held->release(tr_torrentView(tor).hash_string);
+    }
 }
 
 // MARK: - Metainfo Inspection
@@ -778,6 +906,7 @@ static void TRForgetMissingTransfers(NSString* configDir, NSString* torrentFolde
                      paused:(BOOL)paused
                    priority:(TRPriority)priority
         unwantedFileIndexes:(nullable NSIndexSet*)unwantedFileIndexes
+          usesExistingFiles:(BOOL)usesExistingFiles
               duplicateName:(NSString* _Nullable* _Nullable)duplicateName
                       error:(NSError* _Nullable* _Nullable)error
 {
@@ -853,6 +982,17 @@ static void TRForgetMissingTransfers(NSString* configDir, NSString* torrentFolde
             unwanted.push_back(static_cast<tr_file_index_t>(idx));
         }
         tr_torrentSetFileDLs(tor, unwanted.data(), unwanted.size(), false);
+    }
+
+    // The engine's lock has been held since before it was added, so nothing has been written yet.
+    if (auto const owner = TROwnerOfName(tor); owner == TRNameOwner::files && usesExistingFiles)
+    {
+        _held->hold(tr_torrentView(tor).hash_string);
+        TRCheckExistingFiles(tor, {}, TRReportCheck(self));
+    }
+    else if (owner != TRNameOwner::none)
+    {
+        TRKeepApart(tor, true);
     }
 
     return static_cast<NSInteger>(tr_torrentId(tor));
@@ -1513,7 +1653,10 @@ static void TRForgetMissingTransfers(NSString* configDir, NSString* torrentFolde
     auto const engineLock = TRLockEngine(_session);
     if (auto* tor = _session ? tr_torrentFindFromId(_session, static_cast<tr_torrent_id_t>(torrentId)) : nullptr)
     {
-        tr_torrentStart(tor);
+        if (!_held->contains(tr_torrentView(tor).hash_string))
+        {
+            tr_torrentStart(tor);
+        }
     }
 }
 
@@ -1523,7 +1666,10 @@ static void TRForgetMissingTransfers(NSString* configDir, NSString* torrentFolde
     auto const engineLock = TRLockEngine(_session);
     if (auto* tor = _session ? tr_torrentFindFromId(_session, static_cast<tr_torrent_id_t>(torrentId)) : nullptr)
     {
-        tr_torrentStartNow(tor);
+        if (!_held->contains(tr_torrentView(tor).hash_string))
+        {
+            tr_torrentStartNow(tor);
+        }
     }
 }
 

@@ -116,6 +116,21 @@ struct RootView: View {
         } message: { message in
             Text(message)
         }
+        .alert(existingFilesQuestion.wrappedValue?.title ?? "", item: existingFilesQuestion) { question in
+            switch question.kind {
+            case .keptApart(_, canUseFiles: true):
+                Button("Keep New Folder", role: .cancel) {}
+                Button("Use Existing Files") { store.useExistingFiles(question) }
+            case .keptApart(_, canUseFiles: false):
+                Button("OK", role: .cancel) {}
+            case .mismatch:
+                Button("Download to a New Folder") { store.downloadToNewFolder(question) }
+                Button("Overwrite Existing Files", role: .destructive) { store.overwriteExistingFiles(question) }
+                Button("Keep Paused", role: .cancel) {}
+            }
+        } message: { question in
+            Text(question.message)
+        }
         .alert("Download Not Copied", item: unseenCopyFailure) { failure in
             Button("Try Again Later", role: .cancel) {}
             Button("Don't Copy", role: .destructive) {
@@ -131,9 +146,18 @@ struct RootView: View {
         #endif
     }
 
+    /// Waits for the add sheet and for the message before it to close.
+    private var existingFilesQuestion: Binding<ExistingFilesQuestion?> {
+        let question = store.activeAlertMessage == nil && store.pendingAdd == nil ? store.existingFilesQuestions.first : nil
+        return Binding(
+            get: { question },
+            set: { if $0 == nil, let question { store.existingFilesQuestions.removeAll { $0 == question } } }
+        )
+    }
+
     /// Waits for any other alert to close.
     private var unseenCopyFailure: Binding<FinishedCopies.Failure?> {
-        let failure = store.activeAlertMessage == nil ? store.finishedCopies.unseenFailure : nil
+        let failure = store.activeAlertMessage == nil && store.existingFilesQuestions.isEmpty ? store.finishedCopies.unseenFailure : nil
         return Binding(
             get: { failure },
             set: { if $0 == nil, let failure { store.finishedCopies.markSeen(failure) } }

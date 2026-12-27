@@ -358,7 +358,7 @@ struct TransfersView: View {
                                 }
                                 .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                                     Button(role: .destructive) {
-                                        pendingRemoval = RemovalRequest([item], in: store.downloadFolders)
+                                        pendingRemoval = RemovalRequest([item], in: store.downloadFolders, adopted: store.existingFiles.adopted)
                                     } label: {
                                         Label("Remove", systemImage: "trash")
                                     }
@@ -447,7 +447,7 @@ struct TransfersView: View {
         TransferMenu(
             state: store.menuState(for: item),
             rename: { pendingRename = RenameRequest(item) },
-            remove: { pendingRemoval = RemovalRequest([item], in: store.downloadFolders) }
+            remove: { pendingRemoval = RemovalRequest([item], in: store.downloadFolders, adopted: store.existingFiles.adopted) }
         )
         .equatable()
     }
@@ -508,7 +508,7 @@ struct TransfersView: View {
                 Spacer()
 
                 Button(role: .destructive) {
-                    pendingRemoval = RemovalRequest(store.torrents.filter { selectedIDs.contains($0.id) }, in: store.downloadFolders)
+                    pendingRemoval = RemovalRequest(store.torrents.filter { selectedIDs.contains($0.id) }, in: store.downloadFolders, adopted: store.existingFiles.adopted)
                 } label: {
                     Image(systemName: "trash")
                         .frame(width: 44, height: 44)

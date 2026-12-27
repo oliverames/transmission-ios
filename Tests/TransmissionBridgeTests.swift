@@ -233,6 +233,7 @@ final class TransmissionBridgeTests: XCTestCase {
             paused: true,
             priority: .normal,
             unwantedFileIndexes: nil,
+            usesExistingFiles: false,
             duplicateName: &dup,
             error: &nsError
         )
@@ -338,6 +339,7 @@ final class TransmissionBridgeTests: XCTestCase {
     }
 
     /// Losing either change would leave the transfer looking for its files in the wrong place.
+    @MainActor
     func testRenamingAndMovingSurviveTheAppBeingEnded() async throws {
         let contents = Data("hello".utf8)
         let downloads = tempRoot.appendingPathComponent("downloads", isDirectory: true)
@@ -345,11 +347,8 @@ final class TransmissionBridgeTests: XCTestCase {
         var torrent = Data("d4:infod6:lengthi5e4:name8:note.txt12:piece lengthi16384e6:pieces20:".utf8)
         torrent.append(contentsOf: Insecure.SHA1.hash(data: contents))
         torrent.append(Data("ee".utf8))
-        let id = bridge.addTorrentData(
-            torrent, downloadDir: downloads.path, paused: true, priority: .normal,
-            unwantedFileIndexes: nil, duplicateName: nil, error: nil
-        )
-        XCTAssertGreaterThan(id, 0)
+        let (id, percent) = await addUsingFiles(torrent, in: downloads)
+        XCTAssertEqual(percent, 100)
 
         let renamed = await bridge.renameTorrent(id, oldPath: "note.txt", newName: "renamed.txt")
         XCTAssertTrue(renamed.0, renamed.1 ?? "")
@@ -384,7 +383,7 @@ final class TransmissionBridgeTests: XCTestCase {
         let downloads = tempRoot.appendingPathComponent("downloads", isDirectory: true)
         let id = bridge.addTorrentData(
             torrent, downloadDir: downloads.path, paused: false, priority: .normal,
-            unwantedFileIndexes: nil, duplicateName: nil, error: nil
+            unwantedFileIndexes: nil, usesExistingFiles: false, duplicateName: nil, error: nil
         )
         XCTAssertGreaterThan(id, 0)
 
@@ -665,11 +664,8 @@ final class TransmissionBridgeTests: XCTestCase {
             ) { _ in } completion: { ok, _ in continuation.resume(returning: ok) }
         }
         XCTAssertTrue(created)
-        let id = try bridge.addTorrentData(
-            Data(contentsOf: torrent), downloadDir: folder.path, paused: true, priority: .normal,
-            unwantedFileIndexes: nil, duplicateName: nil, error: nil
-        )
-        XCTAssertGreaterThan(id, 0)
+        let (id, percent) = try await addUsingFiles(Data(contentsOf: torrent), in: folder)
+        XCTAssertEqual(percent, 100)
         func fileNames() -> [String] { bridge.files(forTorrentId: id).map { TorrentFileItem(snapshot: $0).name } }
 
         let clash = await bridge.rename(id, oldPath: "mine.txt", newName: "other.txt")
@@ -689,6 +685,141 @@ final class TransmissionBridgeTests: XCTestCase {
         XCTAssertEqual(fileNames(), ["new.txt"])
         XCTAssertEqual(try String(contentsOf: folder.appending(path: "new.txt"), encoding: .utf8), "mine")
         XCTAssertEqual(try String(contentsOf: other, encoding: .utf8), "someone else's")
+    }
+
+    // MARK: Files that were there before
+
+    /// The info part of a torrent of one file, with pieces of 16 KB.
+    private func info(name: String, contents: Data) -> Data {
+        var info = Data("d6:lengthi\(contents.count)e4:name\(name.utf8.count):\(name)12:piece lengthi16384e6:pieces".utf8)
+        let pieces = stride(from: 0, to: contents.count, by: 16_384).map {
+            Data(Insecure.SHA1.hash(data: contents[$0..<min($0 + 16_384, contents.count)]))
+        }
+        info.append(Data("\(pieces.count * 20):".utf8) + pieces.joined())
+        return info + Data("e".utf8)
+    }
+
+    private func torrent(name: String, contents: Data) -> Data {
+        Data("d4:info".utf8) + info(name: name, contents: contents) + Data("e".utf8)
+    }
+
+    /// Adds a torrent whose file is already there, and waits until the engine has compared them.
+    @MainActor
+    private func addUsingFiles(_ torrent: Data, in folder: URL) async -> (id: Int, percent: Int) {
+        let checked = expectation(description: "The existing files were checked")
+        var percent = -1
+        bridge.onExistingFilesChecked = { _, result in
+            percent = result
+            checked.fulfill()
+        }
+        let id = bridge.addTorrentData(
+            torrent, downloadDir: folder.path, paused: false, priority: .normal,
+            unwantedFileIndexes: nil, usesExistingFiles: true, duplicateName: nil, error: nil
+        )
+        XCTAssertGreaterThan(id, 0)
+        await fulfillment(of: [checked], timeout: 20)
+        bridge.onExistingFilesChecked = nil
+        return (id, percent)
+    }
+
+    private func sample(seed: Int) -> Data {
+        Data((0..<40_000).map { UInt8(truncatingIfNeeded: $0 &* 31 &+ $0 >> 8 &+ seed) })
+    }
+
+    @MainActor
+    func testExistingFilesAreOnlyUsedWhenAllOfThemMatch() async throws {
+        let wanted = sample(seed: 0)
+        var different = wanted
+        different[39_999] ^= 0xFF
+        let cases = [("same", wanted, true), ("different", different, false), ("longer", wanted + Data("more".utf8), false)]
+        for (name, onDisk, matches) in cases {
+            let folder = tempRoot.appending(path: name, directoryHint: .isDirectory)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let file = folder.appending(path: "\(name).bin")
+            try onDisk.write(to: file)
+
+            let (id, percent) = await addUsingFiles(torrent(name: "\(name).bin", contents: wanted), in: folder)
+            XCTAssertEqual(percent == 100, matches, name)
+
+            // Nothing starts it, because nobody has said that the file may be overwritten.
+            bridge.startTorrentNow(id)
+            bridge.waitForQueuedWork()
+            let transfer = try XCTUnwrap(bridge.torrent(withId: id))
+            XCTAssertEqual(TorrentItem(snapshot: transfer).status, .stopped, name)
+            XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), ["\(name).bin"])
+            XCTAssertEqual(try Data(contentsOf: file), onDisk, name)
+
+            guard !matches else { continue }
+            bridge.keepApart(id)
+            XCTAssertFalse(bridge.isHoldingTransfer(transfer.hashString))
+            bridge.startTorrentNow(id)
+            bridge.waitForQueuedWork()
+            XCTAssertEqual(bridge.torrent(withId: id)?.downloadDir, folder.appending(path: "\(name) 2").path)
+            XCTAssertEqual(try Data(contentsOf: file), onDisk, name)
+        }
+    }
+
+    func testANameThatIsTakenGetsANewFolder() throws {
+        let downloads = tempRoot.appending(path: "downloads", directoryHint: .isDirectory)
+        let file = downloads.appending(path: "a.bin")
+        try sample(seed: 0).write(to: file)
+        func add(_ seed: Int, usesExistingFiles: Bool) -> String? {
+            let id = bridge.addTorrentData(
+                torrent(name: "a.bin", contents: sample(seed: seed)), downloadDir: downloads.path, paused: true, priority: .normal,
+                unwantedFileIndexes: nil, usesExistingFiles: usesExistingFiles, duplicateName: nil, error: nil
+            )
+            return bridge.torrent(withId: id)?.downloadDir
+        }
+        // Even a torrent of the very same file, since nobody chose to use it.
+        XCTAssertEqual(add(0, usesExistingFiles: false), downloads.appending(path: "a 2").path)
+        XCTAssertEqual(add(1, usesExistingFiles: false), downloads.appending(path: "a 3").path)
+        XCTAssertEqual(try Data(contentsOf: file), sample(seed: 0))
+
+        // Without the file, the name is free for one transfer, and no other may share that one's file.
+        try FileManager.default.removeItem(at: file)
+        XCTAssertEqual(add(2, usesExistingFiles: true), downloads.path)
+        XCTAssertEqual(bridge.use(ofName: "A.bin", inFolder: downloads.path), .transfer)
+        XCTAssertEqual(add(3, usesExistingFiles: true), downloads.appending(path: "a 4").path)
+    }
+
+    /// A magnet link can name another file than the one it brings, so only its details tell what would be overwritten.
+    @MainActor
+    func testAMagnetLinkWhoseRealNameIsTakenGetsANewFolder() async throws {
+        let downloads = tempRoot.appending(path: "downloads", directoryHint: .isDirectory)
+        let file = downloads.appending(path: "real.bin")
+        let mine = Data("mine".utf8)
+        try mine.write(to: file)
+
+        let info = info(name: "real.bin", contents: sample(seed: 0))
+        let hash = Data(Insecure.SHA1.hash(data: info))
+        let kept = expectation(description: "The magnet link went to a new folder")
+        bridge.onKeptApart = { _, use in
+            XCTAssertEqual(use, .files)
+            kept.fulfill()
+        }
+        let link = "magnet:?xt=urn:btih:\(hash.map { String(format: "%02x", $0) }.joined())&dn=other.bin"
+        let id = bridge.addMagnetLink(link, downloadDir: downloads.path, paused: false, priority: .normal, duplicateName: nil, error: nil)
+        XCTAssertGreaterThan(id, 0)
+        XCTAssertEqual(bridge.torrent(withId: id)?.downloadDir, downloads.path)
+
+        let peer = MetadataPeer(info: info, hash: hash, port: UInt16(bridge.sessionSettings().peerPort))
+        peer.start()
+        defer { peer.stop() }
+        await fulfillment(of: [kept], timeout: 60)
+        XCTAssertEqual(bridge.torrent(withId: id)?.downloadDir, downloads.appending(path: "real 2").path)
+        XCTAssertEqual(try Data(contentsOf: file), mine)
+
+        // Choosing the file after all compares it first.
+        let checked = expectation(description: "The existing file was checked")
+        bridge.onExistingFilesChecked = { _, percent in
+            XCTAssertLessThan(percent, 100)
+            checked.fulfill()
+        }
+        bridge.checkExistingFiles(of: id, inFolder: downloads.path)
+        await fulfillment(of: [checked], timeout: 20)
+        XCTAssertEqual(bridge.torrent(withId: id)?.downloadDir, downloads.path)
+        XCTAssertEqual(try Data(contentsOf: file), mine)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path + ".part"))
     }
 
     func testMovesNeverReplaceFilesAndCanBeUndone() throws {
@@ -1024,6 +1155,63 @@ private final class RangeServer: Sendable {
                 """
             connection.send(content: Data(head.utf8) + contents[first...last], completion: .idempotent)
             answer(connection, received: "")
+        }
+    }
+}
+
+/// A peer that gives the engine the details of a magnet link, and nothing else.
+private final class MetadataPeer: Sendable {
+    private let connection: NWConnection
+    private let info: Data
+    private let hash: Data
+
+    init(info: Data, hash: Data, port: UInt16) {
+        self.info = info
+        self.hash = hash
+        connection = NWConnection(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port)!, using: .tcp)
+    }
+
+    func start() {
+        connection.start(queue: .global())
+        // The sixth reserved byte says that this peer knows the extension messages.
+        connection.send(
+            content: Data([19]) + Data("BitTorrent protocol".utf8) + Data([0, 0, 0, 0, 0, 0x10, 0, 0]) + hash + Data("-XX0001-000000000001".utf8),
+            completion: .idempotent
+        )
+        receive(68) { [self] _ in
+            send(id: 0, Data("d1:md11:ut_metadatai3ee13:metadata_sizei\(info.count)ee".utf8))
+            readMessage(metadataID: 3)
+        }
+    }
+
+    func stop() { connection.cancel() }
+
+    private func send(id: UInt8, _ payload: Data) {
+        let length = withUnsafeBytes(of: UInt32(payload.count + 2).bigEndian) { Data($0) }
+        connection.send(content: length + Data([20, id]) + payload, completion: .idempotent)
+    }
+
+    private func receive(_ count: Int, then handle: @escaping @Sendable (Data) -> Void) {
+        connection.receive(minimumIncompleteLength: count, maximumLength: count) { data, _, _, _ in
+            if let data, data.count == count { handle(data) }
+        }
+    }
+
+    private func readMessage(metadataID: UInt8) {
+        receive(4) { [self] length in
+            let count = length.reduce(0) { $0 << 8 | Int($1) }
+            guard count > 0 else { return readMessage(metadataID: metadataID) }
+            receive(count) { [self] message in
+                var metadataID = metadataID
+                let bytes = [UInt8](message), text = String(decoding: message, as: UTF8.self)
+                if bytes.starts(with: [20, 0]) {
+                    // Its own number for these messages.
+                    if let match = text.firstMatch(of: /ut_metadatai(\d+)e/), let id = UInt8(match.1) { metadataID = id }
+                } else if bytes.starts(with: [20, 3]), text.contains("msg_typei0e") {
+                    send(id: metadataID, Data("d8:msg_typei1e5:piecei0e10:total_sizei\(info.count)ee".utf8) + info)
+                }
+                readMessage(metadataID: metadataID)
+            }
         }
     }
 }

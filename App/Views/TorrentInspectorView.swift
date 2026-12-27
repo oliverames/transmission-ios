@@ -92,7 +92,7 @@ struct TorrentInspectorView: View {
                         TransferMenu(
                             state: store.menuState(for: item),
                             rename: { pendingRename = RenameRequest(item) },
-                            remove: { pendingRemoval = RemovalRequest([item], in: store.downloadFolders) }
+                            remove: { pendingRemoval = RemovalRequest([item], in: store.downloadFolders, adopted: store.existingFiles.adopted) }
                         )
                         .equatable()
                     } label: {

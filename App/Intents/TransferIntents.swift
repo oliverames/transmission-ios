@@ -18,7 +18,7 @@ struct AddTransferIntent: AppIntent {
         guard let scheme = URL(string: text)?.scheme?.lowercased(), ["magnet", "http", "https"].contains(scheme) else {
             throw TransferIntentError.unsupportedLink
         }
-        await TransmissionStore.shared.fetchAndPrepareTorrentURL(text)
+        await TransmissionStore.shared.fetchAndPrepareTorrentURL(text, asks: false)
         return .result()
     }
 }
