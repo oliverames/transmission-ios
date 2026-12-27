@@ -2,31 +2,47 @@ import Foundation
 
 /// What was decided about files that were there before a transfer with the same name. Kept across launches.
 struct ExistingFiles: Codable, Equatable {
+    struct Place: Codable, Equatable {
+        // iOS can move the app's folder in an update, so these start at "~".
+        private let originalPath: String
+        private let madePath: String
+
+        init(original: String, made: String) {
+            originalPath = (original as NSString).abbreviatingWithTildeInPath
+            madePath = (made as NSString).abbreviatingWithTildeInPath
+        }
+
+        /// Where the files are that were there before.
+        var original: String { (originalPath as NSString).expandingTildeInPath }
+        /// The folder made for the transfer, which stays there until its files are known to match.
+        var made: String { (madePath as NSString).expandingTildeInPath }
+    }
+
     enum Step: Codable, Equatable {
         /// A magnet link says its real name only when its details arrive. Ask then if that name is taken.
         case asksWhenNamed
         /// As above, but the person already chose to use the files.
         case usesWhenNamed(starts: Bool)
-        case checking(starts: Bool)
+        case checking(starts: Bool, Place)
         /// The files don't match, and the person has been asked what to do.
-        case asked
+        case asked(Place)
     }
 
     private(set) var steps: [String: Step] = [:]
     /// Transfers that took over files that were there first.
     private(set) var adopted: Set<String> = []
 
-    /// These may not start, or they would write over the files.
-    var held: [String] {
-        steps.compactMap { hash, step in
-            switch step {
-            case .checking, .asked: hash
-            case .asksWhenNamed, .usesWhenNamed: nil
-            }
+    /// Where the files are that a transfer may still use.
+    func place(of hash: String) -> Place? {
+        switch steps[hash] {
+        case .checking(_, let place), .asked(let place): place
+        case .asksWhenNamed, .usesWhenNamed, nil: nil
         }
     }
 
-    func isHeld(_ hash: String) -> Bool { held.contains(hash) }
+    func isAsked(_ hash: String) -> Bool {
+        if case .asked = steps[hash] { true } else { false }
+    }
 
     mutating func set(_ step: Step?, for hash: String) { steps[hash] = step }
 
@@ -58,6 +74,7 @@ struct ExistingFilesQuestion: Identifiable, Equatable {
     let hash: String
     let name: String
     let kind: Kind
+    let place: ExistingFiles.Place
     var id: String { hash }
 
     var title: String {

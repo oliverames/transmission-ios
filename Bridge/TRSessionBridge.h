@@ -352,24 +352,21 @@ typedef NS_ENUM(NSInteger, TRNameUse) {
 - (TRNameUse)useOfName:(NSString*)name inFolder:(NSString*)folder;
 /// The folder that a download gets when its name is taken.
 - (NSString*)newFolderForName:(NSString*)name isFile:(BOOL)isFile inFolder:(NSString*)folder;
-/// Keeps a transfer from starting, in the app and through Remote Access. Can be called before the session starts.
-- (void)holdTransfer:(NSString*)hashString;
-- (void)releaseTransfer:(NSString*)hashString;
-- (BOOL)isHoldingTransfer:(NSString*)hashString;
-/// Holds a transfer and compares it with the files in `folder`, or in its own folder, without changing them.
-- (void)checkExistingFilesOf:(NSInteger)torrentId inFolder:(nullable NSString*)folder;
-/// Leaves the files where they are, sends the transfer to a new folder, and stops holding it.
-- (void)keepApart:(NSInteger)torrentId;
+/// Pauses a transfer and compares it with the files in `folder`, without changing them. It uses them if they all match,
+/// and otherwise stays where it is. `madeFolder` is the one it got when its name was taken, and is deleted if unused.
+- (void)checkExistingFilesOf:(NSInteger)torrentId inFolder:(NSString*)folder leaving:(NSString*)madeFolder;
+/// From 0 to 1, or -1 when no check of this transfer is running.
+- (double)progressOfExistingFilesCheck:(NSString*)hashString;
+/// Starts a transfer over files that don't match.
+- (void)overwriteExistingFilesOf:(NSInteger)torrentId inFolder:(NSString*)folder leaving:(NSString*)madeFolder;
 
 // Adding torrents (returns torrentId > 0 on success, -1 on failure; sets duplicateName if duplicate)
-// A download whose name is taken goes to a new folder. With `usesExistingFiles` it is held and checked against
-// them instead, unless the name belongs to another transfer.
+// A download whose name is taken goes to a new folder.
 - (NSInteger)addTorrentData:(NSData*)data
                 downloadDir:(nullable NSString*)downloadDir
                      paused:(BOOL)paused
                    priority:(TRPriority)priority
         unwantedFileIndexes:(nullable NSIndexSet*)unwantedFileIndexes
-          usesExistingFiles:(BOOL)usesExistingFiles
               duplicateName:(NSString* _Nullable* _Nullable)duplicateName
                       error:(NSError* _Nullable* _Nullable)error;
 

@@ -1,10 +1,9 @@
 #pragma once
 
 #include <functional>
-#include <mutex>
+#include <memory>
 #include <string>
 #include <string_view>
-#include <unordered_set>
 
 struct tr_session;
 struct tr_torrent;
@@ -17,34 +16,14 @@ enum class TRNameOwner
     transfer
 };
 
-/// The transfers that may not start, because someone has yet to decide what happens to the files that were there first.
-class TRHeldTransfers
-{
-public:
-    void hold(std::string const& hash)
-    {
-        auto const lock = std::lock_guard{ mutex_ };
-        hashes_.insert(hash);
-    }
+/// Compares files with downloads. It only reads them. Letting go of it ends the check that is running.
+struct TRFileChecker;
+[[nodiscard]] std::shared_ptr<TRFileChecker> TRMakeFileChecker();
+/// From 0 to 1, or -1 when this transfer isn't being compared.
+[[nodiscard]] double TRCheckProgress(TRFileChecker const& checker, std::string const& hash);
+void TRCancelCheck(TRFileChecker& checker, tr_torrent const* tor);
 
-    void release(std::string const& hash)
-    {
-        auto const lock = std::lock_guard{ mutex_ };
-        hashes_.erase(hash);
-    }
-
-    [[nodiscard]] bool contains(std::string const& hash) const
-    {
-        auto const lock = std::lock_guard{ mutex_ };
-        return hashes_.contains(hash);
-    }
-
-private:
-    mutable std::mutex mutex_;
-    std::unordered_set<std::string> hashes_;
-};
-
-// Hold the engine's lock while calling these. None of them writes to a file that was there before.
+// Hold the engine's lock while calling these. Only the last one writes to files that were there before.
 
 /// Who has `name` in `folder`, or in the folder for incomplete files. Leaves out `except`.
 [[nodiscard]] TRNameOwner TROwnerOfName(tr_session* session, std::string_view name, std::string_view folder, tr_torrent const* except);
@@ -63,8 +42,17 @@ void TRKeepApart(tr_torrent* tor, bool checks);
 /// without its resume file comes back in the default folder, where another file can have its name.
 void TRSaveNewTransfer(tr_torrent* tor);
 
-/// Pauses a transfer and compares it with the files in `folder`, or in its own folder when that is empty.
+/// Pauses a transfer and compares what it should download with the files in `folder`. The transfer keeps its own
+/// folder until then, so nothing the engine does meanwhile can reach the files.
 /// Reports the share that matches from the session thread, from 0 to 100. 100 means every file that is there is
-/// complete and has the right size. Files keep their names whatever the result is.
-/// A transfer that leaves its own folder first deletes what it downloaded there.
-void TRCheckExistingFiles(tr_torrent* tor, std::string folder, std::function<void(int, int)> done);
+/// complete and has the right size, and that the transfer now uses them. Otherwise nothing has changed.
+/// What it had downloaded is deleted if it is still in `made`, the folder that was made for it.
+void TRCheckExistingFiles(
+    std::shared_ptr<TRFileChecker> const& checker,
+    tr_torrent* tor,
+    std::string folder,
+    std::string made,
+    std::function<void(int, int)> done);
+
+/// Sends a transfer to files that don't match, keeps the parts that do, and starts it. The rest is overwritten.
+void TROverwriteExistingFiles(tr_torrent* tor, std::string folder, std::string made);

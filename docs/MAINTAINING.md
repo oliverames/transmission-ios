@@ -59,5 +59,6 @@ What the code and the README do not say. Open work is in the [issues](https://gi
 **Files**
 - Downloads stay in the app's own folder. A folder that iCloud Drive or another app manages is not reliable in the background, so finished files are copied to the chosen folder.
 - Nothing may write over files that were there before a download, unless the person chose it after a full check. `Bridge/TRExistingFiles.h` holds the rules, and every way of adding goes through it. A magnet link is checked when the engine reports its details, before it opens any file.
-- After a check, the engine adds ".part" to files that do not match. `TRCheckExistingFiles` gives them their names back.
+- A transfer whose name is taken stays in its own new folder until its files are known to match. The engine renames files that do not match to ".part", so never point it at files that nobody has checked. `TRCheckExistingFiles` compares them without the transfer and only reads.
+- Each magnet link without details has a mark in `MagnetsWithoutDetails`. If the app ends just as the details arrive, the next launch checks the name before anything starts.
 - Renaming and changing the location through Remote Access bypass this ([#17](https://github.com/oliverames/transmission-ios/issues/17)).

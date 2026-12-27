@@ -500,10 +500,10 @@ final class TransmissionStore {
                     self.settings = SessionSettingsModel(snapshot: bridge.sessionSettings())
                 }
                 self.refreshSnapshot()
+                self.forgetQuestionsOfRunningTransfers()
             }
         }
 
-        existingFiles.held.forEach(sessionBridge.holdTransfer)
         guard sessionBridge.start() else {
             activeAlertMessage = "Failed to initialize libtransmission session."
             return
@@ -638,7 +638,10 @@ final class TransmissionStore {
         let marked = items.map { item in
             var item = item
             item.isQuiet = quiet.contains(item.id)
-            item.awaitsFileChoice = existingFiles.steps[item.hashString] == .asked
+            item.awaitsFileChoice = existingFiles.isAsked(item.hashString)
+            if case .checking = existingFiles.steps[item.hashString] {
+                item.existingFilesProgress = bridge.map { max(0, $0.progress(ofExistingFilesCheck: item.hashString)) }
+            }
             guard item.status == .downloading, item.peersConnected == 0, item.webSeedsSendingToUs == 0 else { return item }
             let start = searchStarts[item.id] ?? now
             searches[item.id] = start
@@ -1089,6 +1092,8 @@ final class TransmissionStore {
         }
 
         guard let bridge else { return false }
+        // The transfer waits in a folder of its own until the files are known to match.
+        let checksFiles = usesExistingFiles && pending.data != nil && useOfName(of: pending, groupID: groupID) == .files
         var duplicateName: NSString?
         var nsError: NSError?
         let addedID: Int
@@ -1098,10 +1103,9 @@ final class TransmissionStore {
             addedID = bridge.addTorrentData(
                 data,
                 downloadDir: targetDir,
-                paused: !startImmediately,
+                paused: !startImmediately || checksFiles,
                 priority: trPriority,
                 unwantedFileIndexes: indexSet.isEmpty ? nil : indexSet,
-                usesExistingFiles: usesExistingFiles,
                 duplicateName: &duplicateName,
                 error: &nsError
             )
@@ -1129,8 +1133,8 @@ final class TransmissionStore {
             return false
         }
 
-        if bridge.isHoldingTransfer(pending.hashString) {
-            existingFiles.set(.checking(starts: startImmediately), for: pending.hashString)
+        if checksFiles, let made = bridge.torrent(withId: addedID)?.downloadDir {
+            check(addedID, pending.hashString, in: ExistingFiles.Place(original: targetDir, made: made), starts: startImmediately)
         } else if pending.magnetLink != nil {
             existingFiles.set(usesExistingFiles ? .usesWhenNamed(starts: startImmediately) : asks ? .asksWhenNamed : nil, for: pending.hashString)
         }
@@ -1170,10 +1174,9 @@ final class TransmissionStore {
         let addedID = bridge.addTorrentData(
             data,
             downloadDir: directory.path,
-            paused: false,
+            paused: true,
             priority: .normal,
             unwantedFileIndexes: nil,
-            usesExistingFiles: true,
             duplicateName: &duplicateName,
             error: &nsError
         )
@@ -1181,9 +1184,10 @@ final class TransmissionStore {
         if addedID < 0, duplicateName == nil {
             throw nsError ?? CocoaError(.fileReadUnknown)
         }
-        if addedID >= 0, let hash = try? TRSessionBridge.inspectTorrentData(data).hashString {
-            finishedCopies.setFolder(nil, for: hash)
-            if bridge.isHoldingTransfer(hash) { existingFiles.set(.checking(starts: true), for: hash) }
+        if addedID >= 0, let added = bridge.torrent(withId: addedID) {
+            finishedCopies.setFolder(nil, for: added.hashString)
+            let place = ExistingFiles.Place(original: directory.path, made: added.downloadDir)
+            check(addedID, added.hashString, in: place, starts: true)
         }
         refreshSnapshot()
     }
@@ -1202,16 +1206,28 @@ final class TransmissionStore {
         bridge?.newFolder(forName: pending.topName, isFile: pending.isSingleFile, inFolder: downloadDirectory(forGroupID: groupID))
     }
 
-    private func ask(_ kind: ExistingFilesQuestion.Kind, about item: TorrentItem) {
+    private func ask(_ kind: ExistingFilesQuestion.Kind, about item: TorrentItem, in place: ExistingFiles.Place) {
         existingFilesQuestions.removeAll { $0.hash == item.hashString }
-        existingFilesQuestions.append(ExistingFilesQuestion(torrentID: item.id, hash: item.hashString, name: item.name, kind: kind))
+        existingFilesQuestions.append(
+            ExistingFilesQuestion(torrentID: item.id, hash: item.hashString, name: item.name, kind: kind, place: place)
+        )
+    }
+
+    /// Compares a transfer with files that were there before. It uses them only if they all match.
+    private func check(_ id: Int, _ hash: String, in place: ExistingFiles.Place, starts: Bool) {
+        existingFiles.set(.checking(starts: starts, place), for: hash)
+        existingFilesQuestions.removeAll { $0.hash == hash }
+        bridge?.checkExistingFiles(of: id, inFolder: place.original, leaving: place.made)
+        refreshSnapshot()
     }
 
     /// Checks again whatever a quit app left unchecked, and forgets transfers that are gone.
     private func resumeExistingFilesChecks() {
         existingFiles.keepOnly(Set(torrents.map(\.hashString)))
         for item in torrents {
-            if case .checking = existingFiles.steps[item.hashString] { bridge?.checkExistingFiles(of: item.id, inFolder: nil) }
+            if case .checking(let starts, let place) = existingFiles.steps[item.hashString] {
+                check(item.id, item.hashString, in: place, starts: starts)
+            }
         }
     }
 
@@ -1219,13 +1235,13 @@ final class TransmissionStore {
         refreshSnapshot()
         guard let item = torrents.first(where: { $0.id == id }) else { return }
         let folder = DownloadFolders.shown(downloadFolders.path(of: item.downloadDir) ?? "")
+        let place = ExistingFiles.Place(original: (item.downloadDir as NSString).deletingLastPathComponent, made: item.downloadDir)
         switch existingFiles.steps[item.hashString] {
         case .usesWhenNamed(let starts) where use == .files:
-            existingFiles.set(.checking(starts: starts), for: item.hashString)
-            bridge?.checkExistingFiles(of: id, inFolder: (item.downloadDir as NSString).deletingLastPathComponent)
+            check(id, item.hashString, in: place, starts: starts)
         case .usesWhenNamed, .asksWhenNamed:
             existingFiles.set(nil, for: item.hashString)
-            ask(.keptApart(folder: folder, canUseFiles: use == .files), about: item)
+            ask(.keptApart(folder: folder, canUseFiles: use == .files), about: item, in: place)
         case .checking, .asked, nil:
             // Remote Access or a shortcut, with nobody to ask.
             note("The name of a new transfer was already used, so it went to a new folder.", about: "files")
@@ -1242,53 +1258,54 @@ final class TransmissionStore {
     }
 
     private func didCheckExistingFiles(of id: Int, percent: Int) {
-        refreshSnapshot()
-        guard let item = torrents.first(where: { $0.id == id }), existingFiles.isHeld(item.hashString) else { return }
-        guard percent == 100 else {
-            existingFiles.set(.asked, for: item.hashString)
-            ask(.mismatch(percent: percent), about: item)
-            refreshSnapshot()
-            return
+        guard let item = torrents.first(where: { $0.id == id }),
+              case .checking(let starts, let place) = existingFiles.steps[item.hashString] else { return }
+        if percent == 100 {
+            existingFiles.adopt(item.hashString)
+            if starts { startTorrent(id) }
+        } else {
+            // Remote Access may have started it while its files were compared.
+            bridge?.stopTorrent(id)
+            existingFiles.set(.asked(place), for: item.hashString)
+            ask(.mismatch(percent: percent), about: item, in: place)
         }
-        // A start through Remote Access checks again, and is a wish to start too.
-        let starts = if case .checking(let starts) = existingFiles.steps[item.hashString] { starts } else { true }
-        useFiles(of: item.id, hash: item.hashString, starts: starts)
+        refreshSnapshot()
     }
 
-    private func useFiles(of id: Int, hash: String, starts: Bool) {
-        existingFiles.adopt(hash)
-        bridge?.releaseTransfer(hash)
-        if starts { startTorrent(id) }
+    /// Remote Access started a transfer that waited for an answer. It downloads to its own folder.
+    private func forgetQuestionsOfRunningTransfers() {
+        for item in torrents where item.status.isActive && existingFiles.isAsked(item.hashString) {
+            existingFiles.set(nil, for: item.hashString)
+            existingFilesQuestions.removeAll { $0.hash == item.hashString }
+        }
     }
 
     /// Checks the existing files instead of using the new folder.
     func useExistingFiles(_ question: ExistingFilesQuestion) {
         guard let item = torrents.first(where: { $0.hashString == question.hash }) else { return }
-        existingFiles.set(.checking(starts: item.status.isActive), for: item.hashString)
-        bridge?.checkExistingFiles(of: item.id, inFolder: (item.downloadDir as NSString).deletingLastPathComponent)
-        refreshSnapshot()
+        check(item.id, item.hashString, in: question.place, starts: item.status.isActive)
     }
 
     /// Downloads over files that don't match, which the person chose after being told.
     func overwriteExistingFiles(_ question: ExistingFilesQuestion) {
         guard let item = torrents.first(where: { $0.hashString == question.hash }) else { return }
-        useFiles(of: item.id, hash: item.hashString, starts: true)
+        existingFiles.adopt(item.hashString)
+        noteStart(of: item.id)
+        bridge?.overwriteExistingFiles(of: item.id, inFolder: question.place.original, leaving: question.place.made)
+        refreshSnapshot()
     }
 
     func downloadToNewFolder(_ question: ExistingFilesQuestion) {
         guard let item = torrents.first(where: { $0.hashString == question.hash }) else { return }
         existingFiles.forget(item.hashString)
-        bridge?.keepApart(item.id)
         startTorrent(item.id)
     }
 
-    /// Checks a held transfer again, and asks again if its files still don't match.
-    /// - Returns: Whether the transfer is held.
+    /// Checks a transfer that waits for an answer again, and asks again if the files still don't match.
+    /// - Returns: Whether the transfer waits for one.
     private func checkAgain(_ id: Int, starts: Bool) -> Bool {
-        guard let hash = torrents.first(where: { $0.id == id })?.hashString, existingFiles.isHeld(hash) else { return false }
-        existingFiles.set(.checking(starts: starts), for: hash)
-        bridge?.checkExistingFiles(of: id, inFolder: nil)
-        refreshSnapshot()
+        guard let hash = torrents.first(where: { $0.id == id })?.hashString, let place = existingFiles.place(of: hash) else { return false }
+        check(id, hash, in: place, starts: starts)
         return true
     }
 
@@ -1384,7 +1401,6 @@ final class TransmissionStore {
             finishedCopies.setFolder(nil, for: item.hashString)
             existingFiles.forget(item.hashString)
             existingFilesQuestions.removeAll { $0.hash == item.hashString }
-            bridge?.releaseTransfer(item.hashString)
         }
         if selectedTorrentID == id {
             selectedTorrentID = nil

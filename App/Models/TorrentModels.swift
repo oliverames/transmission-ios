@@ -321,6 +321,8 @@ struct TorrentItem: Identifiable, Hashable, Sendable {
     var isQuiet = false
     /// Paused because the files that were there before don't match, and nobody has said what to do with them.
     var awaitsFileChoice = false
+    /// How far the comparison with files that were there before is, while it runs.
+    var existingFilesProgress: Double?
     let isSequentialDownload: Bool
     let canManualAnnounce: Bool
 
@@ -460,6 +462,7 @@ struct TorrentItem: Identifiable, Hashable, Sendable {
             if isFinished {
                 return "Seeding complete • Ratio \(TRFormat.ratio(uploadRatio))"
             }
+            if let existingFilesProgress { return "Checking existing files (\(TRFormat.percent(existingFilesProgress)))" }
             if awaitsFileChoice { return "Paused • Existing files don't match" }
             return isComplete ? "Paused • Completed" : "Paused • \(TRFormat.percent(percentDone))"
         case .checkWait:
