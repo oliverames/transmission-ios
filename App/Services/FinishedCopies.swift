@@ -17,21 +17,31 @@ final class FinishedCopies {
         let folder: CopyFolder
         /// The new file or folder, which has a number when the name was taken.
         let name: String
+        /// The size of the transfer's wanted files when they were copied. Another size means that others are wanted now.
+        let transferSize: UInt64
 
         /// Whether the copy still has all of these files in full. It may have been moved, changed or deleted since.
-        /// - Parameter files: Each file's path in the transfer, beginning with the transfer's own name.
+        /// - Parameters:
+        ///   - files: Each file's path in the transfer, beginning with the transfer's own name.
+        ///   - originals: The folder with the transfer's own files. Someone may have moved those to where the copy was.
         @concurrent
-        func holds(_ files: [(path: String, length: UInt64)]) async -> Bool {
+        func holds(_ files: [(path: String, length: UInt64)], apartFrom originals: URL) async -> Bool {
             guard !files.isEmpty else { return false }
             return (try? folder.withAccess { folder in
                 files.allSatisfy { file in
                     let inside = file.path.split(separator: "/").dropFirst().joined(separator: "/")
                     let root = folder.appending(path: name)
                     let url = inside.isEmpty ? root : root.appending(path: inside)
-                    let size = try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber
-                    return size?.uint64Value == file.length
+                    guard let copy = Self.attributes(of: url), copy[.size] as? UInt64 == file.length else { return false }
+                    guard let original = Self.attributes(of: originals.appending(path: file.path)) else { return true }
+                    return copy[.systemFileNumber] as? UInt64 != original[.systemFileNumber] as? UInt64
+                        || copy[.systemNumber] as? UInt64 != original[.systemNumber] as? UInt64
                 }
             }) ?? false
+        }
+
+        private static func attributes(of url: URL) -> [FileAttributeKey: Any]? {
+            try? FileManager.default.attributesOfItem(atPath: url.path)
         }
     }
 
@@ -99,10 +109,11 @@ final class FinishedCopies {
 
     /// - Parameters:
     ///   - files: Every wanted file and its path in the transfer, or `nil` when some are missing.
+    ///   - size: The size of the transfer's wanted files.
     ///   - stopSeeding: Called after the copy is made, if that was chosen for this transfer.
     @discardableResult
     func copy(
-        _ files: [(url: URL, path: String)]?, of name: String, hash: String, stopSeeding: @escaping () -> Void = {}
+        _ files: [(url: URL, path: String)]?, of name: String, hash: String, size: UInt64, stopSeeding: @escaping () -> Void = {}
     ) -> Task<Void, Never>? {
         guard isWaiting(hash), let folder = folders[hash] else { return nil }
         guard let files else {
@@ -124,7 +135,7 @@ final class FinishedCopies {
                 let copy = try await folder.copy(files, id: hash)
                 // The transfer may have been removed or added again with another folder in the meantime.
                 guard folders[hash] == folder else { return }
-                copies[hash] = Copy(folder: folder, name: copy.lastPathComponent)
+                copies[hash] = Copy(folder: folder, name: copy.lastPathComponent, transferSize: size)
                 let stops = stopping.contains(hash)
                 setFolder(nil, for: hash)
                 if stops { stopSeeding() }

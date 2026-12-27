@@ -482,6 +482,35 @@ final class TransmissionBridgeTests: XCTestCase {
         XCTAssertEqual(hold, UsageHold())
     }
 
+    func testATransferResumedThroughRemoteAccessKeepsRunning() {
+        var hold = UsageHold()
+        XCTAssertEqual(hold.apply(.pause, running: ["a"], speedLimitIsOn: false).pause, ["a"])
+        XCTAssertEqual(hold.apply(.pause, running: ["a"], speedLimitIsOn: false).pause, ["a"], "The engine hasn't stopped it yet")
+        XCTAssertEqual(hold.apply(.pause, running: [], speedLimitIsOn: false), .init())
+        XCTAssertEqual(hold.apply(.pause, running: ["a"], speedLimitIsOn: false), .init())
+    }
+
+    func testARuleDoesNotEndAScheduledSpeedLimit() throws {
+        var hold = UsageHold()
+        _ = hold.apply(.slowDown, running: [], speedLimitIsOn: false)
+        XCTAssertNil(hold.apply(.proceed, running: [], speedLimitIsOn: true, speedLimitIsScheduled: true).speedLimit)
+
+        var settings = SessionSettingsModel()
+        settings.altSpeedTimeBeginMinutes = 22 * 60
+        settings.altSpeedTimeEndMinutes = 6 * 60
+        settings.altSpeedTimeDayMask = 1 << 6
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        // December 26, 2026 is a Saturday.
+        let at = { (day: Int, hour: Int) in calendar.date(from: DateComponents(year: 2026, month: 12, day: day, hour: hour))! }
+        XCTAssertFalse(settings.speedLimitIsScheduled(at: at(26, 23), calendar: calendar))
+        settings.altSpeedTimeEnabled = true
+        XCTAssertTrue(settings.speedLimitIsScheduled(at: at(26, 23), calendar: calendar))
+        XCTAssertTrue(settings.speedLimitIsScheduled(at: at(27, 5), calendar: calendar))
+        XCTAssertFalse(settings.speedLimitIsScheduled(at: at(27, 23), calendar: calendar))
+        XCTAssertFalse(settings.speedLimitIsScheduled(at: at(26, 5), calendar: calendar))
+    }
+
     func testRulesLeaveSpeedLimitModeAsPeopleSetIt() {
         var hold = UsageHold()
         XCTAssertEqual(hold.apply(.slowDown, running: [], speedLimitIsOn: false).speedLimit, true)
@@ -1288,7 +1317,7 @@ final class TransmissionBridgeTests: XCTestCase {
         // The source does not exist yet, so the first copy fails.
         var copies = FinishedCopies(defaults: defaults)
         copies.setFolder(try CopyFolder(url: target), for: "a")
-        await copies.copy([(source, "song.flac")], of: "Song", hash: "a")?.value
+        await copies.copy([(source, "song.flac")], of: "Song", hash: "a", size: 4)?.value
         XCTAssertEqual(copies.unseenFailure?.id, "a")
         XCTAssertFalse(copies.isWaiting("a"), "A failed copy must not be tried again every second")
 
@@ -1296,7 +1325,7 @@ final class TransmissionBridgeTests: XCTestCase {
         copies = FinishedCopies(defaults: defaults)
         XCTAssertEqual(copies.unseenFailure?.id, "a")
         try Data("song".utf8).write(to: source)
-        await copies.copy([(source, "song.flac")], of: "Song", hash: "a")?.value
+        await copies.copy([(source, "song.flac")], of: "Song", hash: "a", size: 4)?.value
         XCTAssertNil(copies.unseenFailure)
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: target.path), ["song.flac"])
 
@@ -1319,20 +1348,30 @@ final class TransmissionBridgeTests: XCTestCase {
         var copies = FinishedCopies(defaults: defaults)
         copies.setFolder(try CopyFolder(url: target), stopsSeeding: true, for: "a")
         copies.setFolder(try CopyFolder(url: target), for: "b")
-        await copies.copy([(source, "Album/01.flac")], of: "Album", hash: "a") { stopped += 1 }?.value
+        await copies.copy([(source, "Album/01.flac")], of: "Album", hash: "a", size: 4) { stopped += 1 }?.value
         XCTAssertEqual(stopped, 1)
-        await copies.copy([(source, "Album/01.flac")], of: "Album", hash: "b") { stopped += 1 }?.value
+        await copies.copy([(source, "Album/01.flac")], of: "Album", hash: "b", size: 4) { stopped += 1 }?.value
         XCTAssertEqual(stopped, 1, "Seeding goes on unless stopping was chosen")
 
         copies = FinishedCopies(defaults: defaults)
         let copy = try XCTUnwrap(copies.finishedCopy(of: "a"))
-        let holdsAll = await copy.holds([("Album/01.flac", 4)])
+        let holdsAll = await copy.holds([("Album/01.flac", 4)], apartFrom: tempRoot)
         XCTAssertTrue(holdsAll)
-        let holdsMore = await copy.holds([("Album/01.flac", 4), ("Album/02.flac", 4)])
+        let holdsMore = await copy.holds([("Album/01.flac", 4), ("Album/02.flac", 4)], apartFrom: tempRoot)
         XCTAssertFalse(holdsMore)
         try FileManager.default.removeItem(at: target.appending(path: "Album 2/01.flac"))
-        let holdsDeleted = await copy.holds([("Album/01.flac", 4)])
+        let holdsDeleted = await copy.holds([("Album/01.flac", 4)], apartFrom: tempRoot)
         XCTAssertFalse(holdsDeleted, "Deleting the original would lose the only copy")
+
+        // The transfer itself was moved to where its copy had been.
+        let own = tempRoot.appending(path: "Downloads", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: own.appending(path: "Album"), withIntermediateDirectories: true)
+        try FileManager.default.moveItem(at: source, to: own.appending(path: "Album/01.flac"))
+        let link = target.appending(path: "Album 2")
+        try FileManager.default.removeItem(at: link)
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: own.appending(path: "Album"))
+        let holdsItself = await copy.holds([("Album/01.flac", 4)], apartFrom: own)
+        XCTAssertFalse(holdsItself, "The transfer's own file is not a copy")
 
         copies.forget("a")
         XCTAssertNil(FinishedCopies(defaults: defaults).finishedCopy(of: "a"))
@@ -1346,7 +1385,7 @@ final class TransmissionBridgeTests: XCTestCase {
         let copies = FinishedCopies(defaults: defaults)
         copies.setFolder(try CopyFolder(url: tempRoot), for: "a")
 
-        XCTAssertNil(copies.copy(nil, of: "Song", hash: "a"))
+        XCTAssertNil(copies.copy(nil, of: "Song", hash: "a", size: 4))
         let failure = try XCTUnwrap(copies.unseenFailure)
         copies.markSeen(failure)
         XCTAssertNil(copies.unseenFailure)

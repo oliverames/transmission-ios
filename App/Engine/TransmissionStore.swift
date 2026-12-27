@@ -222,8 +222,16 @@ final class TransmissionStore {
         }
     }
     @ObservationIgnored private let webInterface = WebInterfaceAnnouncer()
-    /// Downloads seen running. The engine stops a finished one to verify it, and then no longer says that it ran.
-    @ObservationIgnored private var unfinishedDownloads: Set<Int> = []
+    /// Downloads seen running, by hash. The engine stops a finished one to verify it, and then no longer says that it ran.
+    /// Kept across launches, because iOS can end the app before that is done.
+    @ObservationIgnored private var unfinishedDownloads = Set(
+        UserDefaults.standard.stringArray(forKey: Keys.unfinishedDownloads) ?? []
+    ) {
+        didSet {
+            guard unfinishedDownloads != oldValue else { return }
+            UserDefaults.standard.set(Array(unfinishedDownloads), forKey: Keys.unfinishedDownloads)
+        }
+    }
     @ObservationIgnored private var heldOrder: (key: String, places: [Int: Int], since: Date)?
 
     private enum Keys {
@@ -251,6 +259,7 @@ final class TransmissionStore {
         static let announcesWebInterface = "tr.ios.announcesWebInterface"
         static let usageRules = "tr.ios.usageRules"
         static let usageHold = "tr.ios.usageHold"
+        static let unfinishedDownloads = "tr.ios.unfinishedDownloads"
         static let verifiesByDefault = "tr.ios.verifiesByDefault"
     }
 
@@ -529,10 +538,9 @@ final class TransmissionStore {
                 guard let self else { return }
                 self.refreshSnapshot()
                 guard completeness != .leech else { return }
-                let ranBefore = self.unfinishedDownloads.remove(torrentId) != nil
-                if wasRunning || ranBefore, let item = self.torrents.first(where: { $0.id == torrentId }) {
-                    self.postCompletionNotification(for: item)
-                }
+                guard let item = self.torrents.first(where: { $0.id == torrentId }) else { return }
+                let ranBefore = self.unfinishedDownloads.remove(item.hashString) != nil
+                if wasRunning || ranBefore { self.postCompletionNotification(for: item) }
             }
         }
 
@@ -565,8 +573,10 @@ final class TransmissionStore {
             }
         }
 
-        sessionBridge.onAltSpeedChanged = { [weak self] active, _ in
+        sessionBridge.onAltSpeedChanged = { [weak self] active, byHand in
             Task { @MainActor [weak self] in
+                // The app has already noted its own changes, so this one came through Remote Access.
+                if byHand, !active, self?.settings.altSpeedEnabled == true { self?.usageHold.speedLimitTurnedOffByHand() }
                 self?.settings.altSpeedEnabled = active
                 self?.syncSystemIntegrations()
             }
@@ -577,7 +587,9 @@ final class TransmissionStore {
                 guard let self else { return }
                 // The web client may have changed a setting, and the next edit here writes all of them.
                 if let bridge = self.bridge {
-                    self.settings = SessionSettingsModel(snapshot: bridge.sessionSettings())
+                    let current = SessionSettingsModel(snapshot: bridge.sessionSettings())
+                    if self.settings.altSpeedEnabled && !current.altSpeedEnabled { self.usageHold.speedLimitTurnedOffByHand() }
+                    self.settings = current
                 }
                 self.refreshSnapshot()
                 self.forgetQuestionsOfRunningTransfers()
@@ -600,7 +612,12 @@ final class TransmissionStore {
             editableSettings.verifyOnCompletion = true
         }
         announceWebInterface()
+        let unfinished = unfinishedDownloads
         refreshSnapshot()
+        unfinishedDownloads.formIntersection(torrents.filter { !$0.isComplete }.map(\.hashString))
+        for item in torrents where item.isComplete && unfinished.contains(item.hashString) {
+            postCompletionNotification(for: item)
+        }
         resumeExistingFilesChecks()
         startPolling()
     }
@@ -639,7 +656,7 @@ final class TransmissionStore {
 
         let snapshots = bridge.allTorrents()
         torrents = noteSearches(in: snapshots.map { TorrentItem(snapshot: $0) })
-        unfinishedDownloads.formUnion(torrents.filter { $0.status == .downloading }.map(\.id))
+        unfinishedDownloads.formUnion(torrents.filter { $0.status == .downloading }.map(\.hashString))
         applyUsageRules()
         sessionStats = SessionStatsModel(snapshot: bridge.sessionStats())
         cumulativeStats = SessionStatsModel(snapshot: bridge.cumulativeStats())
@@ -728,8 +745,11 @@ final class TransmissionStore {
             if path.isExpensive { conditions.insert(.cellular) }
             if path.isConstrained { conditions.insert(.lowDataMode) }
             Task { @MainActor [conditions] in
-                self?.isOnline = isOnline
-                if isOnline { self?.connectionConditions = conditions }
+                guard let self else { return }
+                let isBack = isOnline && !self.isOnline
+                self.isOnline = isOnline
+                if isOnline { self.connectionConditions = conditions }
+                if isBack && !self.wasInBackground { self.addSharedLinks() }
             }
         }
         connection.start(queue: .global(qos: .utility))
@@ -746,7 +766,8 @@ final class TransmissionStore {
         let running = torrents.filter { [.downloading, .downloadWait, .seeding, .seedWait].contains($0.status) }
         var hold = usageHold
         let changes = hold.apply(
-            rule?.action ?? .proceed, running: Set(running.map(\.hashString)), speedLimitIsOn: settings.altSpeedEnabled
+            rule?.action ?? .proceed, running: Set(running.map(\.hashString)),
+            speedLimitIsOn: settings.altSpeedEnabled, speedLimitIsScheduled: settings.speedLimitIsScheduled(at: .now)
         )
         usageHold = hold
         for item in torrents {
@@ -778,7 +799,9 @@ final class TransmissionStore {
             var item = item
             item.isQuiet = quiet.contains(item.id)
             item.awaitsFileChoice = existingFiles.isAsked(item.hashString)
-            item.copiedTo = finishedCopies.finishedCopy(of: item.hashString)?.folder.name
+            if let copy = finishedCopies.finishedCopy(of: item.hashString), copy.transferSize == item.sizeWhenDone {
+                item.copiedTo = copy.folder.name
+            }
             if case .checking = existingFiles.steps[item.hashString] {
                 item.existingFilesProgress = bridge.map { max(0, $0.progress(ofExistingFilesCheck: item.hashString)) }
             }
@@ -994,6 +1017,11 @@ final class TransmissionStore {
         for item in SharedLinks.take() {
             switch item {
             case .torrent(let data): prepareAddTorrentData(data)
+            case .link(let url) where ["http", "https"].contains(url.scheme?.lowercased()):
+                Task {
+                    // Without a connection it waits for the next time.
+                    if await !fetchAndPrepareTorrentURL(url.absoluteString) { try? SharedLinks.save(item) }
+                }
             case .link(let url): handleIncomingURL(url)
             }
         }
@@ -1130,15 +1158,17 @@ final class TransmissionStore {
     }
 
     /// - Parameter asks: Whether someone is there to answer. A shortcut can run without anyone looking.
-    func fetchAndPrepareTorrentURL(_ rawURL: String, asks: Bool = true) async {
+    /// - Returns: `false` when there was no connection, so trying again later can work.
+    @discardableResult
+    func fetchAndPrepareTorrentURL(_ rawURL: String, asks: Bool = true) async -> Bool {
         let trimmed = rawURL.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.lowercased().hasPrefix("magnet:") {
             prepareAddMagnet(trimmed, asks: asks)
-            return
+            return true
         }
         guard let url = URL(string: trimmed) else {
             activeAlertMessage = String(localized: "Please enter a valid http, https, or magnet URL.")
-            return
+            return true
         }
 
         isFetchingTorrentURL = true
@@ -1148,11 +1178,14 @@ final class TransmissionStore {
             let (data, response) = try await URLSession.shared.data(from: url)
             if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
                 activeAlertMessage = String(localized: "Server returned HTTP \(String(http.statusCode)).")
-                return
+                return true
             }
             prepareAddTorrentData(data, asks: asks)
+            return true
         } catch {
             activeAlertMessage = String(localized: "Download failed: \(error.localizedDescription)")
+            let lost: [URLError.Code] = [.notConnectedToInternet, .networkConnectionLost, .dataNotAllowed]
+            return !lost.contains { $0 == (error as? URLError)?.code }
         }
     }
 
@@ -1529,8 +1562,8 @@ final class TransmissionStore {
             mutateDemoTorrent(id) { $0.withStatus(.stopped) }
             return
         }
-        if let hash = torrents.first(where: { $0.id == id })?.hashString { usageHold.resumedOrPausedByHand([hash]) }
-        unfinishedDownloads.remove(id)
+        exemptFromUsageRules(id)
+        if let hash = torrents.first(where: { $0.id == id })?.hashString { unfinishedDownloads.remove(hash) }
         bridge?.stopTorrent(id)
         refreshSnapshot()
     }
@@ -1589,6 +1622,7 @@ final class TransmissionStore {
             removeWhenFinishedSeedingHashes.remove(item.hashString)
             finishedCopies.forget(item.hashString)
             usageHold.forget(item.hashString)
+            unfinishedDownloads.remove(item.hashString)
             existingFiles.forget(item.hashString)
             existingFilesQuestions.removeAll { $0.hash == item.hashString }
         }
@@ -1596,7 +1630,6 @@ final class TransmissionStore {
             selectedTorrentID = nil
         }
         torrents.removeAll { $0.id == id }
-        unfinishedDownloads.remove(id)
         if isDemoMode {
             return
         }
@@ -1764,7 +1797,9 @@ final class TransmissionStore {
         // One that still counts as downloading is about to be verified.
         for item in torrents where item.isComplete && item.currentDir == item.downloadDir
             && [.stopped, .seedWait, .seeding].contains(item.status) && finishedCopies.isWaiting(item.hashString) {
-            finishedCopies.copy(wantedFiles(of: item), of: item.name, hash: item.hashString) { [weak self] in
+            finishedCopies.copy(
+                wantedFiles(of: item), of: item.name, hash: item.hashString, size: item.sizeWhenDone
+            ) { [weak self] in
                 guard let self, let item = torrents.first(where: { $0.hashString == item.hashString }) else { return }
                 stopTorrent(item.id)
             }
@@ -1774,17 +1809,17 @@ final class TransmissionStore {
     /// The folder that has complete copies of all these transfers, as a phrase, or `nil` when any copy is missing.
     /// A folder of another app can take long to answer, and then its copy doesn't count.
     func placeOfCopies(of items: [TorrentItem]) async -> String? {
-        let copies = items.compactMap { item -> (FinishedCopies.Copy, [(path: String, length: UInt64)])? in
+        let copies = items.compactMap { item -> (FinishedCopies.Copy, [(path: String, length: UInt64)], URL)? in
             guard item.isComplete, let copy = finishedCopies.finishedCopy(of: item.hashString) else { return nil }
             // A file that finished before it was unchecked has no copy, and deleting would lose it.
             let files = files(for: item.id).filter { $0.wanted || ($0.isFinished && $0.length > 0) }
-            return (copy, files.map { ($0.name, $0.length) })
+            return (copy, files.map { ($0.name, $0.length) }, URL(filePath: item.currentDir, directoryHint: .isDirectory))
         }
         guard !copies.isEmpty, copies.count == items.count else { return nil }
 
         let (answers, answer) = AsyncStream.makeStream(of: Bool.self)
         Task {
-            for (copy, files) in copies where await !copy.holds(files) {
+            for (copy, files, originals) in copies where await !copy.holds(files, apartFrom: originals) {
                 answer.yield(false)
                 return
             }
