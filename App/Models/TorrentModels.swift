@@ -480,7 +480,7 @@ struct TorrentItem: Identifiable, Hashable, Sendable {
         case .downloading where phase.isSearching:
             return phase.label
         case .downloading:
-            let etaText = eta >= 0 ? " · \(TRFormat.eta(eta))" : ""
+            let etaText = eta > 0 ? " · \(TRFormat.eta(eta))" : ""
             let webSeedText = webSeedsSendingToUs > 0 ? " · \(webSeedsSendingToUs) web seed\(webSeedsSendingToUs == 1 ? "" : "s")" : ""
             return "Downloading from \(peersPhrase)\(webSeedText)\(etaText)"
         case .seedWait:
@@ -495,7 +495,7 @@ struct TorrentItem: Identifiable, Hashable, Sendable {
     var shortStatusLine: String {
         guard !hasFileError else { return statusLine }
         switch phase {
-        case .downloading: return eta >= 0 ? "\(peersSummary) peers · \(TRFormat.eta(eta))" : "From \(peersPhrase)"
+        case .downloading: return eta > 0 ? "\(peersSummary) peers · \(TRFormat.eta(eta))" : "From \(peersPhrase)"
         case .seeding: return "Seeding to \(peersPhrase)"
         case .finishing: return phase.label
         default: return statusLine

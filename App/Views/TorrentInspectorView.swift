@@ -245,11 +245,6 @@ struct TorrentInspectorView: View {
         if advice != nil || item.trackerMessage != nil {
             VStack(alignment: .leading, spacing: 4) {
                 if let advice {
-                    // The state is above already, unless the time left has its place.
-                    if item.status == .downloading && item.eta >= 0 {
-                        Text(item.phase.label)
-                            .font(.subheadline.weight(.semibold))
-                    }
                     Text(advice)
                         .foregroundStyle(.secondary)
                 }
@@ -270,7 +265,7 @@ struct TorrentInspectorView: View {
     }
 
     private func stateText(_ item: TorrentItem) -> some View {
-        Text(item.status == .downloading && item.eta >= 0 ? "\(TRFormat.eta(item.eta)) left" : item.phase.label)
+        Text(item.phase == .downloading && item.eta > 0 ? "\(TRFormat.eta(item.eta)) left" : item.phase.label)
             .font(.subheadline)
             .foregroundStyle(.secondary)
     }
@@ -326,7 +321,7 @@ struct TorrentInspectorView: View {
     }
 
     private var metricColumns: [GridItem] {
-        [GridItem(.adaptive(minimum: dynamicTypeSize.isAccessibilitySize ? 220 : 130), spacing: 8, alignment: .leading)]
+        [GridItem(.adaptive(minimum: dynamicTypeSize.isAccessibilitySize ? 220 : 130), spacing: 8, alignment: .topLeading)]
     }
 
     private func metric(_ title: String, _ value: String) -> some View {
