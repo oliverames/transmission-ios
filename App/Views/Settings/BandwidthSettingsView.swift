@@ -25,7 +25,7 @@ struct BandwidthSettingsView: View {
             } header: {
                 Text("Speed Limit Mode")
             } footer: {
-                Text("While it's on, these limits replace the global ones. The bar below your transfers shows when it is on, and tapping that bar has the same switch.")
+                Text("While it's on, these limits replace the global ones. The turtle in the bar below your transfers turns it on and off too.")
             }
 
             Section {
