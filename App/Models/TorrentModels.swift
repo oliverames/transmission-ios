@@ -774,6 +774,10 @@ struct TorrentFileItem: Identifiable, Hashable, Sendable {
         (name as NSString).lastPathComponent
     }
 
+    /// As on the Mac, a finished file is always checked.
+    var isChecked: Bool { wanted || isFinished }
+    var isFinished: Bool { have >= length }
+
     init(snapshot s: TRFileSnapshot) {
         id = Int(s.index)
         name = s.name
@@ -812,6 +816,7 @@ struct FileTreeNode: Identifiable, Hashable, Sendable {
         totalSize > 0 ? Double(haveSize) / Double(totalSize) : 1.0
     }
 
+    var isFinished: Bool { haveSize >= totalSize }
     var allWanted: Bool { !fileIndexes.isEmpty && wantedCount == fileIndexes.count }
     var noneWanted: Bool { wantedCount == 0 }
 
@@ -838,7 +843,7 @@ struct FileTreeNode: Identifiable, Hashable, Sendable {
                         fileIndexes: [file.id],
                         totalSize: file.length,
                         haveSize: file.have,
-                        wantedCount: file.wanted ? 1 : 0,
+                        wantedCount: file.isChecked ? 1 : 0,
                         priority: file.priority,
                         children: []
                     )

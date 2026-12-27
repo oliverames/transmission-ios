@@ -683,9 +683,11 @@ struct TorrentInspectorView: View {
             Button("Check All") {
                 store.setFilesWanted(files.map(\.id), wanted: true, for: item.id)
             }
+            .disabled(files.allSatisfy(\.isChecked))
             Button("Uncheck All") {
                 store.setFilesWanted(files.map(\.id), wanted: false, for: item.id)
             }
+            .disabled(files.count == 1 || files.allSatisfy { $0.isFinished || !$0.wanted })
         }
         .font(.caption.weight(.semibold))
     }
@@ -722,6 +724,7 @@ struct TorrentInspectorView: View {
                         FileNodeRow(
                             torrentID: item.id,
                             node: node,
+                            isOnlyFile: files.count == 1,
                             depth: 0,
                             onPreview: { fileIndex in
                                 preview(fileIndex, of: item, files: files)
@@ -1011,6 +1014,7 @@ struct TorrentInspectorView: View {
 private struct FileNodeRow: View {
     let torrentID: Int
     let node: FileTreeNode
+    let isOnlyFile: Bool
     let depth: Int
     let onPreview: (Int) -> Void
     let onCheckOnly: ([Int]) -> Void
@@ -1032,7 +1036,7 @@ private struct FileNodeRow: View {
                         HStack(spacing: 10) {
                             controls
                             Spacer(minLength: 4)
-                            menu
+                            FileMenu(commands: commands).equatable()
                         }
                         details
                     }
@@ -1041,18 +1045,21 @@ private struct FileNodeRow: View {
                         controls
                         details
                         Spacer(minLength: 4)
-                        menu
+                        FileMenu(commands: commands).equatable()
                     }
                 }
             }
             .padding(12)
             .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .contentShape(.contextMenuPreview, .rect(cornerRadius: 14))
+            .contextMenu { commands.equatable() }
 
             if node.isFolder && isExpanded {
                 ForEach(node.children) { child in
                     FileNodeRow(
                         torrentID: torrentID,
                         node: child,
+                        isOnlyFile: isOnlyFile,
                         depth: depth + 1,
                         onPreview: onPreview,
                         onCheckOnly: onCheckOnly,
@@ -1062,6 +1069,9 @@ private struct FileNodeRow: View {
             }
         }
     }
+
+    /// As on the Mac, there is nothing to choose for a finished file or the only one.
+    private var canChoose: Bool { !isOnlyFile && !node.isFinished }
 
     @ViewBuilder
     private var controls: some View {
@@ -1075,10 +1085,11 @@ private struct FileNodeRow: View {
         } label: {
             Image(systemName: checkSymbol)
                 .font(.title3)
-                .foregroundStyle(node.noneWanted ? Color.secondary : TransmissionTheme.actionTint)
+                .foregroundStyle(node.noneWanted || !canChoose ? Color.secondary : TransmissionTheme.actionTint)
                 .contentShape(Rectangle().inset(by: -10))
         }
         .buttonStyle(.plain)
+        .disabled(!canChoose)
         .accessibilityLabel("Download \(node.name)")
         .accessibilityValue(node.allWanted ? "On" : (node.noneWanted ? "Off" : "Some files"))
 
@@ -1136,10 +1147,11 @@ private struct FileNodeRow: View {
         .accessibilityAddTraits(.isButton)
     }
 
-    private var menu: some View {
-        FileMenu(
+    private var commands: FileCommands {
+        FileCommands(
             name: node.name,
             path: node.fullPath,
+            canChoose: canChoose,
             priority: node.priority,
             finishedFile: node.fileIndex.flatMap { node.progress >= 1 ? store.fileURL(for: torrentID, fileIndex: $0) : nil },
             preview: node.fileIndex.map { index in { onPreview(index) } },
@@ -1150,7 +1162,6 @@ private struct FileNodeRow: View {
             rename: { onRename(node.fullPath, node.isFolder) },
             setPriority: { store.setFilesPriority(node.fileIndexes, priority: $0, for: torrentID) }
         )
-        .equatable()
     }
 
     /// The Mac app shows the Finder's icon for each type.
@@ -1170,11 +1181,29 @@ private struct FileNodeRow: View {
     }
 }
 
-/// A view of its own, so a file's progress doesn't build an open menu again.
+/// The same commands for the button and for touching and holding the file.
 private struct FileMenu: View, Equatable {
+    let commands: FileCommands
+
+    var body: some View {
+        Menu {
+            commands
+        } label: {
+            Image(systemName: "ellipsis.circle")
+                .foregroundStyle(.secondary)
+                .frame(minWidth: 32, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel("Options for \(commands.name)")
+    }
+}
+
+/// A view of its own, so a file's progress doesn't build an open menu again.
+private struct FileCommands: View, Equatable {
     let name: String
     /// Changes when a folder above the file is renamed, and the commands need the new one.
     let path: String
+    let canChoose: Bool
     let priority: TorrentPriorityLevel?
     let finishedFile: URL?
     /// `nil` for a folder.
@@ -1185,37 +1214,32 @@ private struct FileMenu: View, Equatable {
     let setPriority: (TorrentPriorityLevel) -> Void
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.path == rhs.path && lhs.priority == rhs.priority && lhs.finishedFile == rhs.finishedFile
+        lhs.path == rhs.path && lhs.canChoose == rhs.canChoose && lhs.priority == rhs.priority && lhs.finishedFile == rhs.finishedFile
     }
 
     var body: some View {
-        Menu {
-            if let preview {
-                Button("Quick Look", systemImage: "eye", action: preview)
-                if let finishedFile {
-                    ShareLink(item: finishedFile) { Label("Share…", systemImage: "square.and.arrow.up") }
-                } else {
-                    Button("Share…", systemImage: "square.and.arrow.up") {}
-                        .disabled(true)
-                }
+        if let preview {
+            Button("Quick Look", systemImage: "eye", action: preview)
+            if let finishedFile {
+                ShareLink(item: finishedFile) { Label("Share…", systemImage: "square.and.arrow.up") }
+            } else {
+                Button("Share…", systemImage: "square.and.arrow.up") {}
+                    .disabled(true)
             }
-            Divider()
-            Button("Only Check This", systemImage: "checkmark.circle", action: checkOnly)
-            Menu("Priority", systemImage: "arrow.up.arrow.down") {
-                ForEach(TorrentPriorityLevel.allCases) { level in
-                    MenuChoice(level.label, isSelected: priority == level) { setPriority(level) }
-                }
-            }
-            Divider()
-            Button("Show in Files", systemImage: "folder", action: showInFiles)
-            Button("Rename File…", systemImage: "pencil", action: rename)
-        } label: {
-            Image(systemName: "ellipsis.circle")
-                .foregroundStyle(.secondary)
-                .frame(minWidth: 32, minHeight: 44)
-                .contentShape(Rectangle())
         }
-        .accessibilityLabel("Options for \(name)")
+        Divider()
+        Button("Only Check This", systemImage: "checkmark.circle", action: checkOnly)
+            .disabled(!canChoose)
+        Menu("Priority", systemImage: "arrow.up.arrow.down") {
+            ForEach(TorrentPriorityLevel.allCases) { level in
+                // iOS ignores this on the submenu itself.
+                MenuChoice(level.label, isSelected: priority == level) { setPriority(level) }
+                    .disabled(!canChoose)
+            }
+        }
+        Divider()
+        Button("Show in Files", systemImage: "folder", action: showInFiles)
+        Button("Rename File…", systemImage: "pencil", action: rename)
     }
 }
 
