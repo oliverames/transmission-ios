@@ -30,6 +30,49 @@ final class TransmissionBridgeTests: XCTestCase {
         try super.tearDownWithError()
     }
 
+    func testSavedLogOutlivesTheAppAndStaysSmall() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        for batch in 0..<20 {
+            await SavedLog(folder: folder, sizeLimit: 20_000).append((0..<20).map {
+                LogEntryItem(level: .info, name: "test", message: "message \(batch * 20 + $0)")
+            })
+        }
+        let reopened = SavedLog(folder: folder, sizeLimit: 20_000)
+        let entries = await reopened.last(50)
+        XCTAssertEqual(entries.map(\.message), (350..<400).map { "message \($0)" })
+        let size = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.fileSizeKey])
+            .reduce(0) { $0 + (try $1.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0) }
+        XCTAssertLessThanOrEqual(size, 20_000)
+
+        await reopened.clear()
+        let cleared = await reopened.last(50)
+        XCTAssertTrue(cleared.isEmpty)
+    }
+
+    /// What happened before the saved log was read matters most after a crash.
+    @MainActor
+    func testAFullSavedLogKeepsTheMessagesOfThisLaunch() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        await SavedLog(folder: folder).append((0..<1000).map { LogEntryItem(level: .info, name: "test", message: "earlier \($0)") })
+
+        let store = TransmissionStore(demoMode: true)
+        store.note("before", about: "test")
+        let load = Task { await store.loadSavedLog(in: folder) }
+        await Task.yield()
+        store.note("during", about: "test")
+        await load.value
+
+        let saved = await SavedLog(folder: folder).last(3).map(\.message)
+        XCTAssertEqual(saved, ["earlier 999", "before", "during"])
+        XCTAssertEqual(store.logEntries.count, 1000)
+        XCTAssertEqual(store.logEntries.suffix(2).map(\.message), ["before", "during"])
+    }
+
     func testSessionStartsAndAppliesSettings() {
         XCTAssertTrue(bridge.isRunning)
         XCTAssertFalse(TRSessionBridge.shortVersionString.isEmpty)
@@ -328,6 +371,12 @@ final class TransmissionBridgeTests: XCTestCase {
             unwantedFileIndexes: nil, duplicateName: nil, error: nil
         )
         XCTAssertGreaterThan(id, 0)
+        // The engine checks the file that was there already, and names files by what it finds.
+        let deadline = Date.now.addingTimeInterval(30)
+        while bridge.torrent(withId: id)?.leftUntilDone != 0, Date.now < deadline {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTAssertEqual(bridge.torrent(withId: id)?.leftUntilDone, 0)
 
         let renamed = await bridge.renameTorrent(id, oldPath: "note.txt", newName: "renamed.txt")
         XCTAssertTrue(renamed.0, renamed.1 ?? "")
@@ -610,6 +659,63 @@ final class TransmissionBridgeTests: XCTestCase {
         try FileManager.default.createSymbolicLink(at: folders.root.appending(path: "link"), withDestinationURL: tempRoot)
         XCTAssertNil(folders.url(for: "link"))
         XCTAssertNil(folders.url(for: "link/new"))
+    }
+
+    /// The engine calls such a rename a success, and the transfer then owns the other file.
+    func testARenameNeverTakesAnotherFilesName() throws {
+        let folder = tempRoot.appending(path: "names", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for name in ["film.mp4", "someone else.mp4", "unfinished.mp4.part"] {
+            try Data().write(to: folder.appending(path: name))
+        }
+        func isTaken(_ name: String) throws -> Bool { try DownloadFolders.isTaken(name, renaming: "film.mp4", in: [folder.path]) }
+        XCTAssertTrue(try isTaken("someone else.mp4"))
+        XCTAssertTrue(try isTaken("unfinished.mp4"))
+        XCTAssertFalse(try isTaken("Film.mp4"))
+        XCTAssertFalse(try isTaken("new.mp4"))
+    }
+
+    @MainActor
+    func testRenamingARealTransferLeavesOtherFilesAlone() async throws {
+        let folder = tempRoot.appending(path: "rename", directoryHint: .isDirectory)
+        let manager = FileManager.default
+        try manager.createDirectory(at: folder, withIntermediateDirectories: true)
+        let mine = folder.appending(path: "mine.txt"), other = folder.appending(path: "other.txt")
+        try Data("mine".utf8).write(to: mine)
+        try Data("someone else's".utf8).write(to: other)
+
+        let torrent = tempRoot.appending(path: "mine.torrent")
+        let created = await withCheckedContinuation { continuation in
+            _ = TRSessionBridge.createTorrent(
+                fromPath: mine.path, outputPath: torrent.path, trackers: [], comment: nil, source: nil,
+                pieceSize: 32_768, isPrivate: false, anonymize: false
+            ) { _ in } completion: { ok, _ in continuation.resume(returning: ok) }
+        }
+        XCTAssertTrue(created)
+        let id = try bridge.addTorrentData(
+            Data(contentsOf: torrent), downloadDir: folder.path, paused: true, priority: .normal,
+            unwantedFileIndexes: nil, duplicateName: nil, error: nil
+        )
+        XCTAssertGreaterThan(id, 0)
+        func fileNames() -> [String] { bridge.files(forTorrentId: id).map { TorrentFileItem(snapshot: $0).name } }
+
+        let clash = await bridge.rename(id, oldPath: "mine.txt", newName: "other.txt")
+        XCTAssertNotNil(clash)
+
+        try manager.setAttributes([.posixPermissions: 0o300], ofItemAtPath: folder.path)
+        let unreadable = await bridge.rename(id, oldPath: "mine.txt", newName: "new.txt")
+        try manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
+        XCTAssertNotNil(unreadable)
+
+        XCTAssertEqual(try String(contentsOf: mine, encoding: .utf8), "mine")
+        XCTAssertEqual(try String(contentsOf: other, encoding: .utf8), "someone else's")
+        XCTAssertEqual(fileNames(), ["mine.txt"])
+
+        let renamed = await bridge.rename(id, oldPath: "mine.txt", newName: "new.txt")
+        XCTAssertNil(renamed)
+        XCTAssertEqual(fileNames(), ["new.txt"])
+        XCTAssertEqual(try String(contentsOf: folder.appending(path: "new.txt"), encoding: .utf8), "mine")
+        XCTAssertEqual(try String(contentsOf: other, encoding: .utf8), "someone else's")
     }
 
     func testMovesNeverReplaceFilesAndCanBeUndone() throws {

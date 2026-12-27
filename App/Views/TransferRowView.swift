@@ -48,7 +48,16 @@ struct TransferRowView: View {
             }
 
             detailLayout {
-                Text(item.statusLine)
+                Group {
+                    if stacksDetails {
+                        Text(item.statusLine)
+                    } else {
+                        ViewThatFits(in: .horizontal) {
+                            Text(item.statusLine)
+                            Text(item.shortStatusLine)
+                        }
+                    }
+                }
                     .font(.caption)
                     .foregroundStyle(item.hasFileError ? TransmissionTheme.errorRed : .secondary)
                     .lineLimit(stacksDetails ? 3 : 1)

@@ -1,6 +1,7 @@
 import Charts
 import QuickLook
 import SwiftUI
+import UniformTypeIdentifiers
 
 enum InspectorTab: String, CaseIterable, Identifiable {
     case overview = "Overview"
@@ -10,6 +11,11 @@ enum InspectorTab: String, CaseIterable, Identifiable {
     case options = "Options"
 
     var id: String { rawValue }
+}
+
+private struct PreviewedFile: Identifiable {
+    let url: URL
+    var id: URL { url }
 }
 
 struct TorrentInspectorView: View {
@@ -23,13 +29,15 @@ struct TorrentInspectorView: View {
     @State private var piecesMode: PiecesDisplayMode = .progress
     @State private var showsPiecesMap = false
     @State private var copiedHash = false
-    @State private var isConfirmingRemove = false
+    @State private var pendingRemoval: RemovalRequest? = nil
     @State private var isShowingAddTracker = false
     @State private var newTrackerURL = ""
     @State private var isShowingEditTrackers = false
     @State private var editableTrackerText = ""
     @State private var pendingRename: RenameRequest? = nil
-    @State private var quickLookURL: URL? = nil
+    @State private var previewedFile: PreviewedFile?
+    @State private var unshownFile: PreviewedFile?
+    @State private var sharedFile: PreviewedFile?
 
     private var item: TorrentItem? {
         store.torrents.first { $0.id == torrentID }
@@ -81,83 +89,18 @@ struct TorrentInspectorView: View {
                     }
 
                     Menu {
-                        if horizontalSizeClass == .regular {
-                            playPauseButton(item)
-                        }
-
-                        if item.status == .downloadWait || item.status == .seedWait || item.status == .stopped {
-                            Button {
-                                store.startTorrentNow(item.id)
-                            } label: {
-                                Label("Resume Now (Bypass Queue)", systemImage: "bolt.fill")
-                            }
-                        }
-
-                        Button {
-                            store.verifyTorrent(item.id)
-                        } label: {
-                            Label("Verify Local Data", systemImage: "checkmark.shield")
-                        }
-
-                        if item.canManualAnnounce {
-                            Button {
-                                store.reannounceTorrent(item.id)
-                            } label: {
-                                Label("Ask Tracker for More Peers", systemImage: "antenna.radiowaves.left.and.right")
-                            }
-                        }
-
-                        Divider()
-
-                        Button {
-                            UIPasteboard.general.string = store.magnetLink(for: item.id)
-                        } label: {
-                            Label("Copy Magnet Link", systemImage: "link")
-                        }
-
-                        if let torrentURL = store.torrentFileURL(for: item.id) {
-                            ShareLink(item: torrentURL) {
-                                Label("Export .torrent File", systemImage: "square.and.arrow.up")
-                            }
-                        }
-
-                        Button {
-                            pendingRename = RenameRequest(item)
-                        } label: {
-                            Label("Rename…", systemImage: "pencil")
-                        }
-
-                        Button {
-                            store.requestMove([item.id])
-                        } label: {
-                            Label("Move to Folder…", systemImage: "folder")
-                        }
-
-                        TransferFilesButtons(item: item)
-
-                        Divider()
-
-                        Button(role: .destructive) {
-                            isConfirmingRemove = true
-                        } label: {
-                            Label("Remove Transfer…", systemImage: "trash")
-                        }
+                        TransferMenu(
+                            state: store.menuState(for: item),
+                            rename: { pendingRename = RenameRequest($0) },
+                            remove: { pendingRemoval = RemovalRequest([$0], in: store.downloadFolders) }
+                        )
+                        .equatable()
                     } label: {
                         Label("More Actions", systemImage: "ellipsis")
                     }
                     .tint(.primary)
+                    .removalQuestion($pendingRemoval)
                 }
-            }
-            .confirmationDialog("Remove Transfer?", isPresented: $isConfirmingRemove, titleVisibility: .visible) {
-                Button("Remove from List", role: .destructive) {
-                    store.removeTorrent(item.id, deleteLocalData: false)
-                }
-                Button("Remove & Delete Data", role: .destructive) {
-                    store.removeTorrent(item.id, deleteLocalData: true)
-                }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("\"\(item.name)\" will be removed from Transmission.")
             }
             .alert("Add Tracker", isPresented: $isShowingAddTracker) {
                 TextField("https://tracker.example.com/announce", text: $newTrackerURL)
@@ -203,7 +146,16 @@ struct TorrentInspectorView: View {
                 }
             }
             .modifier(RenameAlert(request: $pendingRename))
-            .quickLookPreview($quickLookURL)
+            .fullScreenCover(item: $previewedFile) { file in
+                FilePreview(url: file.url).ignoresSafeArea()
+            }
+            .alert("iOS Can't Show This File", item: $unshownFile) { file in
+                Button("Share…") { sharedFile = file }
+                Button("Cancel", role: .cancel) {}
+            } message: { _ in
+                Text("Share it to open it in another app.")
+            }
+            .sheet(item: $sharedFile) { ShareFileView(url: $0.url).ignoresSafeArea() }
         } else {
             ContentUnavailableView("Transfer Removed", systemImage: "tray")
         }
@@ -263,12 +215,7 @@ struct TorrentInspectorView: View {
                 metric("Ratio", TRFormat.ratio(item.uploadRatio))
             }
 
-            if item.isComplete {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 10) { finishedFilesButtons(item) }
-                    VStack(alignment: .leading, spacing: 10) { finishedFilesButtons(item) }
-                }
-            }
+            locationRow(item)
         }
         .padding(14)
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
@@ -298,8 +245,11 @@ struct TorrentInspectorView: View {
         if advice != nil || item.trackerMessage != nil {
             VStack(alignment: .leading, spacing: 4) {
                 if let advice {
-                    Text(item.phase.label)
-                        .font(.subheadline.weight(.semibold))
+                    // The state is above already, unless the time left has its place.
+                    if item.status == .downloading && item.eta >= 0 {
+                        Text(item.phase.label)
+                            .font(.subheadline.weight(.semibold))
+                    }
                     Text(advice)
                         .foregroundStyle(.secondary)
                 }
@@ -338,14 +288,41 @@ struct TorrentInspectorView: View {
         }
     }
 
-    @ViewBuilder
-    private func finishedFilesButtons(_ item: TorrentItem) -> some View {
-        if let url = store.filesAppURL(for: item) {
-            Button("Show in Files", systemImage: "folder") { openURL(url) }
-                .buttonStyle(.glass)
+    /// Where the files are, and the way there.
+    private func locationRow(_ item: TorrentItem) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Divider()
+            Button {
+                if let url = store.filesAppURL(for: item) { openURL(url) }
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "folder")
+                        .foregroundStyle(TransmissionTheme.actionTint)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(store.downloadFolders.path(of: item.currentDir).map(DownloadFolders.shown)
+                            ?? (item.currentDir as NSString).lastPathComponent)
+                            .font(.subheadline.weight(.semibold))
+                            .multilineTextAlignment(.leading)
+                        Text("Show in Files")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 8)
+                    Image(systemName: "arrow.up.forward")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(!item.hasMetadata)
+
+            if item.isComplete {
+                Button("Copy to Another Folder…", systemImage: "folder.badge.plus") { store.saveToFiles(item) }
+                    .buttonStyle(.glass)
+            }
         }
-        Button("Copy to Another Folder…", systemImage: "folder.badge.plus") { store.saveToFiles(item) }
-            .buttonStyle(.glass)
     }
 
     private var metricColumns: [GridItem] {
@@ -635,8 +612,6 @@ struct TorrentInspectorView: View {
                     Divider()
                     infoRow("Source", item.source)
                 }
-                Divider()
-                infoRow("Location", (item.downloadDir as NSString).lastPathComponent)
             }
 
             infoCard(title: "Info Hash") {
@@ -673,26 +648,26 @@ struct TorrentInspectorView: View {
             }
 
             GlassEffectContainer(spacing: 10) {
-                HStack(spacing: 10) {
-                    Button {
-                        UIPasteboard.general.string = store.magnetLink(for: item.id)
-                    } label: {
-                        Label("Copy Magnet", systemImage: "link")
-                            .font(.subheadline.weight(.medium))
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.glass)
-
-                    Button {
-                        store.verifyTorrent(item.id)
-                    } label: {
-                        Label("Verify Data", systemImage: "checkmark.shield")
-                            .font(.subheadline.weight(.medium))
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.glass)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) { dataButtons(item).lineLimit(1) }
+                    VStack(spacing: 10) { dataButtons(item) }
                 }
+                .buttonStyle(.glass)
             }
+        }
+    }
+
+    @ViewBuilder
+    private func dataButtons(_ item: TorrentItem) -> some View {
+        Button { UIPasteboard.general.string = store.magnetLink(for: item.id) } label: {
+            Label("Copy Magnet Link", systemImage: "link")
+                .font(.subheadline.weight(.medium))
+                .frame(maxWidth: .infinity)
+        }
+        Button { store.verifyTorrent(item.id) } label: {
+            Label("Verify Local Data", systemImage: "checkmark.shield")
+                .font(.subheadline.weight(.medium))
+                .frame(maxWidth: .infinity)
         }
     }
 
@@ -716,10 +691,10 @@ struct TorrentInspectorView: View {
                         .foregroundStyle(.secondary)
                     Spacer()
                     HStack(spacing: 14) {
-                        Button("Select All") {
+                        Button("Check All") {
                             store.setFilesWanted(files.map(\.id), wanted: true, for: item.id)
                         }
-                        Button("Deselect All") {
+                        Button("Uncheck All") {
                             store.setFilesWanted(files.map(\.id), wanted: false, for: item.id)
                         }
                     }
@@ -734,11 +709,12 @@ struct TorrentInspectorView: View {
                             node: node,
                             depth: 0,
                             onPreview: { fileIndex in
-                                if let url = store.fileURL(for: item.id, fileIndex: fileIndex) {
-                                    quickLookURL = url
-                                } else {
-                                    store.activeAlertMessage = "Nothing of this file has arrived yet."
-                                }
+                                preview(fileIndex, of: item, files: files)
+                            },
+                            onCheckOnly: { indexes in
+                                let others = Set(files.map(\.id)).subtracting(indexes)
+                                store.setFilesWanted(Array(others), wanted: false, for: item.id)
+                                store.setFilesWanted(indexes, wanted: true, for: item.id)
                             },
                             onRename: { path, isFolder in
                                 pendingRename = RenameRequest(transferID: item.id, path: path, isFolder: isFolder)
@@ -747,6 +723,25 @@ struct TorrentInspectorView: View {
                     }
                 }
             }
+        }
+    }
+
+    private func preview(_ index: Int, of item: TorrentItem, files: [TorrentFileItem]) {
+        guard let file = files.first(where: { $0.id == index }) else { return }
+        guard let url = store.fileURL(for: item.id, fileIndex: index) else {
+            store.activeAlertMessage = file.progress >= 1
+                ? "\"\(file.displayName)\" was renamed, moved or deleted outside Transmission."
+                : "Nothing of this file has arrived yet."
+            return
+        }
+        if QLPreviewController.canPreview(url as NSURL) {
+            previewedFile = PreviewedFile(url: url)
+        } else if file.progress < 1 {
+            store.activeAlertMessage = "This file can be opened when it has finished downloading."
+        } else if let text = FilePreview.textCopy(of: url) {
+            previewedFile = PreviewedFile(url: text)
+        } else {
+            unshownFile = PreviewedFile(url: url)
         }
     }
 
@@ -901,17 +896,16 @@ struct TorrentInspectorView: View {
                     }
                     .buttonStyle(.glass)
 
-                    if item.canManualAnnounce {
-                        Button {
-                            store.reannounceTorrent(item.id)
-                        } label: {
-                            Label("Update", systemImage: "arrow.clockwise")
-                                .font(.subheadline.weight(.semibold))
-                                .lineLimit(1)
-                                .frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(.glass)
+                    Button {
+                        store.reannounceTorrent(item.id)
+                    } label: {
+                        Label("Update", systemImage: "arrow.clockwise")
+                            .font(.subheadline.weight(.semibold))
+                            .lineLimit(1)
+                            .frame(maxWidth: .infinity)
                     }
+                    .buttonStyle(.glass)
+                    .disabled(!item.canManualAnnounce)
                 }
             }
 
@@ -1004,9 +998,11 @@ private struct FileNodeRow: View {
     let node: FileTreeNode
     let depth: Int
     let onPreview: (Int) -> Void
+    let onCheckOnly: ([Int]) -> Void
     let onRename: (String, Bool) -> Void
 
     @Environment(TransmissionStore.self) private var store
+    @Environment(\.openURL) private var openURL
     @State private var isExpanded = true
 
     var body: some View {
@@ -1046,8 +1042,9 @@ private struct FileNodeRow: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel(isExpanded ? "Collapse \(node.name)" : "Expand \(node.name)")
                 } else {
-                    Image(systemName: "doc.fill")
+                    Image(systemName: Self.symbol(for: node.name))
                         .foregroundStyle(.secondary)
+                        .frame(width: 22)
                 }
 
                 VStack(alignment: .leading, spacing: 3) {
@@ -1068,38 +1065,33 @@ private struct FileNodeRow: View {
                         isCompact: true
                     )
                 }
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    if let index = node.fileIndex {
+                        onPreview(index)
+                    } else {
+                        withAnimation(.snappy) { isExpanded.toggle() }
+                    }
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isButton)
 
                 Spacer(minLength: 4)
 
-                Menu {
-                    Section("Priority") {
-                        ForEach(TorrentPriorityLevel.allCases) { level in
-                            MenuChoice(level.label, isSelected: node.priority == level) {
-                                store.setFilesPriority(node.fileIndexes, priority: level, for: torrentID)
-                            }
-                        }
-                    }
-
-                    if let fileIndex = node.fileIndex {
-                        Button {
-                            onPreview(fileIndex)
-                        } label: {
-                            Label("Quick Look", systemImage: "eye")
-                        }
-                    }
-
-                    Button {
-                        onRename(node.fullPath, node.isFolder)
-                    } label: {
-                        Label("Rename…", systemImage: "pencil")
-                    }
-                } label: {
-                    Image(systemName: "ellipsis.circle")
-                        .foregroundStyle(.secondary)
-                        .frame(minWidth: 32, minHeight: 44)
-                        .contentShape(Rectangle())
-                }
-                .accessibilityLabel("Options for \(node.name)")
+                FileMenu(
+                    name: node.name,
+                    path: node.fullPath,
+                    priority: node.priority,
+                    finishedFile: node.fileIndex.flatMap { node.progress >= 1 ? store.fileURL(for: torrentID, fileIndex: $0) : nil },
+                    preview: node.fileIndex.map { index in { onPreview(index) } },
+                    showInFiles: {
+                        if let url = store.filesAppURL(forFile: node.fileIndexes.first, inTorrent: torrentID) { openURL(url) }
+                    },
+                    checkOnly: { onCheckOnly(node.fileIndexes) },
+                    rename: { onRename(node.fullPath, node.isFolder) },
+                    setPriority: { store.setFilesPriority(node.fileIndexes, priority: $0, for: torrentID) }
+                )
+                .equatable()
             }
             .padding(12)
             .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
@@ -1111,6 +1103,7 @@ private struct FileNodeRow: View {
                         node: child,
                         depth: depth + 1,
                         onPreview: onPreview,
+                        onCheckOnly: onCheckOnly,
                         onRename: onRename
                     )
                 }
@@ -1118,10 +1111,69 @@ private struct FileNodeRow: View {
         }
     }
 
+    /// The Mac app shows the Finder's icon for each type.
+    private static func symbol(for name: String) -> String {
+        guard let type = UTType(filenameExtension: (name as NSString).pathExtension) else { return "doc.fill" }
+        let symbols: [(UTType, String)] = [
+            (.movie, "film.fill"), (.audio, "music.note"), (.image, "photo.fill"), (.pdf, "doc.richtext.fill"),
+            (.diskImage, "opticaldisc.fill"), (.archive, "doc.zipper"), (.epub, "book.fill"), (.text, "doc.text.fill"),
+        ]
+        return symbols.first { type.conforms(to: $0.0) }?.1 ?? "doc.fill"
+    }
+
     private var checkSymbol: String {
         if node.allWanted { return "checkmark.circle.fill" }
         if node.noneWanted { return "circle" }
         return "minus.circle.fill"
+    }
+}
+
+/// A view of its own, so a file's progress doesn't build an open menu again.
+private struct FileMenu: View, Equatable {
+    let name: String
+    /// Changes when a folder above the file is renamed, and the commands need the new one.
+    let path: String
+    let priority: TorrentPriorityLevel?
+    let finishedFile: URL?
+    /// `nil` for a folder.
+    let preview: (() -> Void)?
+    let showInFiles: () -> Void
+    let checkOnly: () -> Void
+    let rename: () -> Void
+    let setPriority: (TorrentPriorityLevel) -> Void
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.path == rhs.path && lhs.priority == rhs.priority && lhs.finishedFile == rhs.finishedFile
+    }
+
+    var body: some View {
+        Menu {
+            if let preview {
+                Button("Quick Look", systemImage: "eye", action: preview)
+                if let finishedFile {
+                    ShareLink(item: finishedFile) { Label("Share…", systemImage: "square.and.arrow.up") }
+                } else {
+                    Button("Share…", systemImage: "square.and.arrow.up") {}
+                        .disabled(true)
+                }
+            }
+            Divider()
+            Button("Only Check This", systemImage: "checkmark.circle", action: checkOnly)
+            Menu("Priority", systemImage: "arrow.up.arrow.down") {
+                ForEach(TorrentPriorityLevel.allCases) { level in
+                    MenuChoice(level.label, isSelected: priority == level) { setPriority(level) }
+                }
+            }
+            Divider()
+            Button("Show in Files", systemImage: "folder", action: showInFiles)
+            Button("Rename File…", systemImage: "pencil", action: rename)
+        } label: {
+            Image(systemName: "ellipsis.circle")
+                .foregroundStyle(.secondary)
+                .frame(minWidth: 32, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel("Options for \(name)")
     }
 }
 

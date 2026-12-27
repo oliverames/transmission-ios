@@ -33,6 +33,9 @@ final class BackgroundTransferCoordinator {
     /// for them only after someone opens it, never while it stays in the background.
     private var declinedDownloadIDs: Set<Int> = []
     private var retriesWhenActive = false
+    /// iOS can refuse for a moment, as in Split View while the other app has the keyboard.
+    private var nextRequest: Date = .distantPast
+    private var refusals = 0
     private var uiBackgroundTaskID: UIBackgroundTaskIdentifier = .invalid
     private var backgroundTimeWatch: Task<Void, Never>?
     private weak var store: TransmissionStore?
@@ -94,7 +97,7 @@ final class BackgroundTransferCoordinator {
             if activeContinuedTaskIdentifier != nil {
                 pauseInBackground(.nothingArriving)
             }
-            backgroundStatusSummary = "Nothing arriving"
+            backgroundStatusSummary = "Waiting for data"
             return
         }
 
@@ -103,12 +106,12 @@ final class BackgroundTransferCoordinator {
             if download.isStandingStill() {
                 pauseInBackground(.nothingArriving)
                 pulse.forgetStarts()
-                backgroundStatusSummary = "Nothing arriving"
+                backgroundStatusSummary = "Waiting for data"
             }
             return
         }
 
-        guard activeContinuedTaskIdentifier == nil,
+        guard activeContinuedTaskIdentifier == nil, Date.now >= nextRequest,
               UIApplication.shared.applicationState != .background,
               moving.contains(where: { !declinedDownloadIDs.contains($0.id) }) else { return }
         let requestedIDs = Set(activeDownloads.map(\.id))
@@ -155,9 +158,10 @@ final class BackgroundTransferCoordinator {
             } catch {
                 guard self.activeContinuedTaskIdentifier == taskID else { return }
                 self.activeContinuedTaskIdentifier = nil
-                self.declinedDownloadIDs.formUnion(requestedIDs)
-                self.retriesWhenActive = true
+                self.nextRequest = .now.addingTimeInterval(min(15 * pow(2, Double(self.refusals)), 120))
+                self.refusals += 1
                 self.backgroundStatusSummary = "Ready (Standard)"
+                self.store?.note("iOS refused background time: \(error.localizedDescription)", about: "Background")
             }
         }
     }
@@ -166,6 +170,11 @@ final class BackgroundTransferCoordinator {
     func userDidStartTransfer(_ id: Int) {
         pulse.start(id)
         declinedDownloadIDs.remove(id)
+    }
+
+    private func resetRefusals() {
+        nextRequest = .distantPast
+        refusals = 0
     }
 
     func handleSceneDidEnterBackground(enabled: Bool, hasActiveTransfers: Bool) {
@@ -200,6 +209,7 @@ final class BackgroundTransferCoordinator {
 
     func handleSceneDidBecomeActive() {
         endUIBackgroundAssertion()
+        resetRefusals()
         if retriesWhenActive {
             retriesWhenActive = false
             declinedDownloadIDs.removeAll()
@@ -224,12 +234,15 @@ final class BackgroundTransferCoordinator {
         self.download = download
         isContinuedTaskRunning = true
         backgroundStatusSummary = "Running in background"
+        resetRefusals()
+        store?.note("iOS gave background time", about: "Background")
 
         task.expirationHandler = { @Sendable [weak self] in
             Task { @MainActor in
                 guard let self, self.download === download else { return }
                 self.declinedDownloadIDs.formUnion(self.store?.torrents.map(\.id) ?? [])
                 self.retriesWhenActive = true
+                self.store?.note("iOS ended the background time", about: "Background")
                 self.pauseInBackground(.endedBySystem)
                 self.backgroundStatusSummary = "Ready (Standard)"
                 self.scheduleBackgroundProcessing()
@@ -245,6 +258,7 @@ final class BackgroundTransferCoordinator {
 
     /// Hands the task back and leaves a note, if anyone could have missed it.
     private func pauseInBackground(_ reason: BackgroundPause) {
+        store?.note(reason.message, about: "Background")
         store?.saveSessionState()
         let isInBackground = UIApplication.shared.applicationState == .background
         if isInBackground {

@@ -1,3 +1,4 @@
+import QuickLook
 import SwiftUI
 import UIKit
 
@@ -49,20 +50,61 @@ struct SaveToFilesView: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: UIDocumentPickerViewController, context: Context) {}
 }
 
-/// Menu commands for the files of a transfer.
-struct TransferFilesButtons: View {
-    let item: TorrentItem
-    @Environment(TransmissionStore.self) private var store
-    @Environment(\.openURL) private var openURL
+/// Quick Look without Markup and Trim, which would change a file that is being seeded.
+struct FilePreview: UIViewControllerRepresentable {
+    let url: URL
+    @Environment(\.dismiss) private var dismiss
 
-    var body: some View {
-        if item.isComplete {
-            Button("Copy to Another Folder…", systemImage: "folder.badge.plus") {
-                store.saveToFiles(item)
-            }
+    /// Subtitles, .nfo files and checksums are plain text that Quick Look doesn't recognize by name,
+    /// so it gets a copy it does recognize.
+    static func textCopy(of url: URL) -> URL? {
+        guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size <= 2_000_000,
+              let data = try? Data(contentsOf: url), !data.contains(0),
+              let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .windowsCP1252)
+        else { return nil }
+        let copy = FileManager.default.temporaryDirectory.appending(path: "\(url.lastPathComponent).txt")
+        return (try? Data(text.utf8).write(to: copy)).map { copy }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(url: url) }
+
+    func makeUIViewController(context: Context) -> UINavigationController {
+        let preview = QLPreviewController()
+        preview.dataSource = context.coordinator
+        preview.delegate = context.coordinator
+        preview.navigationItem.leftBarButtonItem = UIBarButtonItem(
+            systemItem: .close, primaryAction: UIAction { _ in dismiss() }
+        )
+        return UINavigationController(rootViewController: preview)
+    }
+
+    func updateUIViewController(_ controller: UINavigationController, context: Context) {}
+
+    final class Coordinator: NSObject, QLPreviewControllerDataSource, @MainActor QLPreviewControllerDelegate {
+        let url: URL
+
+        init(url: URL) { self.url = url }
+
+        func numberOfPreviewItems(in controller: QLPreviewController) -> Int { 1 }
+
+        func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> any QLPreviewItem {
+            url as NSURL
         }
-        if item.hasMetadata, let url = store.filesAppURL(for: item) {
-            Button("Show in Files", systemImage: "arrow.up.forward.app") { openURL(url) }
+
+        func previewController(
+            _ controller: QLPreviewController, editingModeFor previewItem: any QLPreviewItem
+        ) -> QLPreviewItemEditingMode {
+            .disabled
         }
     }
+}
+
+struct ShareFileView: UIViewControllerRepresentable {
+    let url: URL
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: [url], applicationActivities: nil)
+    }
+
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }

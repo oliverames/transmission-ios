@@ -39,7 +39,9 @@ struct FolderChoices: View {
         .task { reload() }
         .alert("New Folder", isPresented: $isNaming) {
             TextField("Name", text: $newName)
+                .autocorrectionDisabled()
             Button("Add") { addFolder() }
+                .disabled(newName.trimmingCharacters(in: .whitespaces).isEmpty)
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("It goes inside \"\(DownloadFolders.Folder(path: selection ?? "").name)\".")
@@ -157,7 +159,7 @@ struct MoveToFolderSheet: View {
                     if items.count == 1 { copySection(items[0]) }
                 }
             }
-            .navigationTitle(movedTo == nil ? "Move to Folder" : "Moved")
+            .navigationTitle(movedTo == nil ? "Move Data File To" : "Moved")
             .navigationBarTitleDisplayMode(.inline)
             .interactiveDismissDisabled(isMoving)
             .toolbar {
@@ -183,7 +185,7 @@ struct MoveToFolderSheet: View {
                     }
                 }
             }
-            .alert("Not Moved", item: $problem) { _ in
+            .alert("There Was an Error Moving the Data File", item: $problem) { _ in
                 Button("OK", role: .cancel) {}
             } message: { Text($0) }
             .sensoryFeedback(.success, trigger: movedTo) { _, new in new != nil }
@@ -196,9 +198,7 @@ struct MoveToFolderSheet: View {
         return "Now in \(described(current))"
     }
 
-    private func described(_ path: String) -> String {
-        (["Downloads"] + path.split(separator: "/").map(String.init)).joined(separator: " › ")
-    }
+    private func described(_ path: String) -> String { DownloadFolders.shown(path) }
 
     @ViewBuilder
     private func result(_ path: String) -> some View {
@@ -231,7 +231,9 @@ struct MoveToFolderSheet: View {
         } header: {
             Text("Outside Transmission")
         } footer: {
-            Text("Use this for iCloud Drive or another app. The original stays in Downloads, so seeding continues.")
+            Text("Use this for iCloud Drive or another app. The original stays where it is, so seeding continues. "
+                + "A copy on this device needs another \(TRFormat.bytes(item.sizeWhenDone))"
+                + (store.downloadFolders.freeSpace.map { "; \(TRFormat.bytes($0)) is free." } ?? "."))
         }
         .disabled(isMoving)
     }
@@ -271,8 +273,9 @@ struct RenameAlert: ViewModifier {
             .onChange(of: request) { _, new in
                 if let new { text = new.editableName }
             }
-            .alert("Rename", item: $request) { request in
+            .alert("Rename File", item: $request) { request in
                 TextField("Name", text: $text)
+                    .autocorrectionDisabled()
                 Button("Rename") {
                     guard let name = request.newName(from: text) else {
                         store.activeAlertMessage = "A name can't be empty, start with a period or contain a slash."

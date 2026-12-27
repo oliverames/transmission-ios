@@ -346,23 +346,28 @@ struct GlobalSpeedAccessoryBar: View {
     @State private var isShowingQuickLimits = false
 
     var body: some View {
-        Button {
-            isShowingQuickLimits = true
-        } label: {
-            ViewThatFits(in: .horizontal) {
-                row(showsCount: true)
-                row(showsCount: false)
+        HStack(spacing: 6) {
+            Button {
+                isShowingQuickLimits = true
+            } label: {
+                ViewThatFits(in: .horizontal) {
+                    summary(showsCount: true)
+                    summary(showsCount: false)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
             }
-            .frame(maxHeight: .infinity)
-            .contentShape(Rectangle())
+            .accessibilityLabel("Speed Limits")
+            .accessibilityValue(spokenSummary)
+            .accessibilityShowsLargeContentViewer {
+                Text(spokenSummary)
+            }
+
+            speedLimitButton
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Speed Limits")
-        .accessibilityValue(spokenSummary)
-        .accessibilityShowsLargeContentViewer {
-            Text(spokenSummary)
-        }
-        .padding(.horizontal, 14)
+        .padding(.leading, 14)
+        .padding(.trailing, 6)
         .dynamicTypeSize(...largestTextSize)
         // Cards scrolling behind clear glass would make the speeds hard to read.
         .background(Color(.secondarySystemGroupedBackground).opacity(0.94), in: .capsule)
@@ -377,19 +382,12 @@ struct GlobalSpeedAccessoryBar: View {
     private var isMoving: Bool { store.totalDownloadSpeed > 0 || store.totalUploadSpeed > 0 }
 
     private var spokenSummary: String {
-        var parts: [String] = []
-        if store.settings.altSpeedEnabled { parts.append("Speed Limit Mode is on") }
-        if isMoving {
-            parts.append("Download \(TRFormat.compactSpeed(store.totalDownloadSpeed))")
-            parts.append("Upload \(TRFormat.compactSpeed(store.totalUploadSpeed))")
-            parts.append(store.transferCountSummary)
-        } else {
-            parts.append(store.activitySummary)
-        }
-        return parts.joined(separator: ", ")
+        guard isMoving else { return store.activitySummary }
+        return "Download \(TRFormat.compactSpeed(store.totalDownloadSpeed)), upload \(TRFormat.compactSpeed(store.totalUploadSpeed)), "
+            + store.transferCountSummary
     }
 
-    private func row(showsCount: Bool) -> some View {
+    private func summary(showsCount: Bool) -> some View {
         HStack(spacing: 10) {
             if isMoving {
                 if store.totalDownloadSpeed > 0 {
@@ -398,35 +396,50 @@ struct GlobalSpeedAccessoryBar: View {
                 if store.totalUploadSpeed > 0 {
                     speed(store.totalUploadSpeed, symbol: "arrow.up", color: TransmissionTheme.seedingGreen)
                 }
+                if showsCount {
+                    Spacer(minLength: 4)
+                    Text(store.transferCountSummary)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .fixedSize()
+                }
             } else {
                 Text(store.activitySummary)
                     .font(.caption.weight(.semibold))
                     .lineLimit(1)
             }
+        }
+    }
 
-            Spacer(minLength: 4)
-
-            if store.settings.altSpeedEnabled {
-                Label("Speed Limit On", systemImage: "tortoise.fill")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(TransmissionTheme.turtleTeal)
-                    .lineLimit(1)
-                    .fixedSize()
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 3)
-                    .background(TransmissionTheme.turtleTeal.opacity(0.14), in: Capsule())
-            } else if isMoving && showsCount {
-                Text(store.transferCountSummary)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .fixedSize()
+    /// The Mac app's turtle. Its name and filled color appear only when it is on, so nobody has to know the picture.
+    private var speedLimitButton: some View {
+        let isOn = store.settings.altSpeedEnabled
+        return Button {
+            withAnimation(.snappy) { store.toggleTurtleMode() }
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: isOn ? "tortoise.fill" : "tortoise")
+                    .font(.subheadline.weight(.semibold))
+                if isOn {
+                    Text("Speed Limit")
+                        .font(.caption.weight(.semibold))
+                        .lineLimit(1)
+                        .fixedSize()
+                }
             }
-
-            // Shows that the bar opens something, now that it has no buttons of its own.
-            Image(systemName: "slider.horizontal.3")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
+            .foregroundStyle(isOn ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary))
+            .padding(.horizontal, 10)
+            .frame(minWidth: 40, minHeight: 32)
+            .background(isOn ? AnyShapeStyle(TransmissionTheme.turtleTeal) : AnyShapeStyle(.clear), in: .capsule)
+            .frame(minWidth: 44, maxHeight: .infinity)
+            .contentShape(Rectangle())
+        }
+        .accessibilityLabel("Speed Limit")
+        .accessibilityValue(isOn ? "On" : "Off")
+        .accessibilityAddTraits(.isToggle)
+        .accessibilityShowsLargeContentViewer {
+            Label(isOn ? "Speed Limit On" : "Speed Limit Off", systemImage: isOn ? "tortoise.fill" : "tortoise")
         }
     }
 
