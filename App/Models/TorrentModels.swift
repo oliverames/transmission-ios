@@ -319,6 +319,8 @@ struct TorrentItem: Identifiable, Hashable, Sendable {
     let isStalled: Bool
     /// Connected to peers, but nothing has arrived for a while.
     var isQuiet = false
+    /// Paused because the files that were there before don't match, and nobody has said what to do with them.
+    var awaitsFileChoice = false
     let isSequentialDownload: Bool
     let canManualAnnounce: Bool
 
@@ -458,6 +460,7 @@ struct TorrentItem: Identifiable, Hashable, Sendable {
             if isFinished {
                 return "Seeding complete • Ratio \(TRFormat.ratio(uploadRatio))"
             }
+            if awaitsFileChoice { return "Paused • Existing files don't match" }
             return isComplete ? "Paused • Completed" : "Paused • \(TRFormat.percent(percentDone))"
         case .checkWait:
             return "Waiting to check existing data…"

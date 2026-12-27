@@ -630,6 +630,7 @@ final class TransmissionStore {
         let marked = items.map { item in
             var item = item
             item.isQuiet = quiet.contains(item.id)
+            item.awaitsFileChoice = existingFiles.steps[item.hashString] == .asked
             guard item.status == .downloading, item.peersConnected == 0, item.webSeedsSendingToUs == 0 else { return item }
             let start = searchStarts[item.id] ?? now
             searches[item.id] = start
@@ -1238,6 +1239,7 @@ final class TransmissionStore {
         guard percent == 100 else {
             existingFiles.set(.asked, for: item.hashString)
             ask(.mismatch(percent: percent), about: item)
+            refreshSnapshot()
             return
         }
         // A start through Remote Access checks again, and is a wish to start too.

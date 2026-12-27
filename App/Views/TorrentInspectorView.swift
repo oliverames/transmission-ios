@@ -673,6 +673,25 @@ struct TorrentInspectorView: View {
 
     // MARK: - 2. Files Tab (Hierarchical Tree + QuickLook + Priorities)
 
+    private func filesTotal(_ item: TorrentItem, count: Int) -> some View {
+        Text("\(count) \(count == 1 ? "file" : "files") · \(TRFormat.bytes(item.totalSize))")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+    }
+
+    @ViewBuilder
+    private func checkButtons(_ item: TorrentItem, files: [TorrentFileItem]) -> some View {
+        Group {
+            Button("Check All") {
+                store.setFilesWanted(files.map(\.id), wanted: true, for: item.id)
+            }
+            Button("Uncheck All") {
+                store.setFilesWanted(files.map(\.id), wanted: false, for: item.id)
+            }
+        }
+        .font(.caption.weight(.semibold))
+    }
+
     private func filesSection(_ item: TorrentItem) -> some View {
         let files = store.files(for: item.id)
         let nodes = FileTreeNode.buildTree(from: files)
@@ -685,20 +704,18 @@ struct TorrentInspectorView: View {
                     description: Text(item.hasMetadata ? "This torrent has no files." : "The files appear here as soon as someone sends the details of this link.")
                 )
             } else {
-                HStack(spacing: 12) {
-                    Text("\(files.count) \(files.count == 1 ? "file" : "files") · \(TRFormat.bytes(item.totalSize))")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Spacer()
+                ViewThatFits(in: .horizontal) {
                     HStack(spacing: 14) {
-                        Button("Check All") {
-                            store.setFilesWanted(files.map(\.id), wanted: true, for: item.id)
-                        }
-                        Button("Uncheck All") {
-                            store.setFilesWanted(files.map(\.id), wanted: false, for: item.id)
-                        }
+                        filesTotal(item, count: files.count)
+                        Spacer()
+                        checkButtons(item, files: files)
                     }
-                    .font(.caption.weight(.semibold))
+                    .lineLimit(1)
+                    VStack(alignment: .leading, spacing: 10) {
+                        filesTotal(item, count: files.count)
+                        checkButtons(item, files: files)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .padding(.horizontal, 4)
 
@@ -753,7 +770,7 @@ struct TorrentInspectorView: View {
 
         return VStack(spacing: 14) {
             infoCard(title: "Peer Discovery Sources") {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 90), spacing: 8)], spacing: 8) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: dynamicTypeSize.isAccessibilitySize ? 220 : 90), spacing: 8)], spacing: 8) {
                     peerSourceChip("Tracker", count: item.peersFromTracker)
                     peerSourceChip("PEX", count: item.peersFromPEX)
                     peerSourceChip("DHT", count: item.peersFromDHT)
@@ -1003,94 +1020,30 @@ private struct FileNodeRow: View {
 
     @Environment(TransmissionStore.self) private var store
     @Environment(\.openURL) private var openURL
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var isExpanded = true
 
     var body: some View {
         VStack(spacing: 6) {
-            HStack(spacing: 10) {
-                if depth > 0 {
-                    Spacer().frame(width: CGFloat(depth) * 14)
-                }
-
-                Button {
-                    let targetWanted = !node.allWanted
-                    store.setFilesWanted(node.fileIndexes, wanted: targetWanted, for: torrentID)
-                } label: {
-                    Image(systemName: checkSymbol)
-                        .font(.title3)
-                        .foregroundStyle(node.noneWanted ? Color.secondary : TransmissionTheme.actionTint)
-                        .contentShape(Rectangle().inset(by: -10))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Download \(node.name)")
-                .accessibilityValue(node.allWanted ? "On" : (node.noneWanted ? "Off" : "Some files"))
-
-                if node.isFolder {
-                    Button {
-                        withAnimation(.snappy) { isExpanded.toggle() }
-                    } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
-                                .font(.caption2.weight(.semibold))
-                                .foregroundStyle(.tertiary)
-                                .frame(width: 10)
-                            Image(systemName: isExpanded ? "folder.fill" : "folder")
-                                .foregroundStyle(.blue)
+            Group {
+                if typeSize.isAccessibilitySize {
+                    // Beside the controls, the largest text has no room for a whole word.
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(spacing: 10) {
+                            controls
+                            Spacer(minLength: 4)
+                            menu
                         }
-                        .contentShape(Rectangle().inset(by: -10))
+                        details
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(isExpanded ? "Collapse \(node.name)" : "Expand \(node.name)")
                 } else {
-                    Image(systemName: Self.symbol(for: node.name))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 22)
-                }
-
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(node.name)
-                        .font(.subheadline.weight(node.isFolder ? .semibold : .regular))
-                        .lineLimit(2)
-                        .truncationMode(.middle)
-                    HStack(spacing: 8) {
-                        Text(TRFormat.bytes(node.totalSize))
-                        Text("•")
-                        Text(TRFormat.percent(node.progress))
-                    }
-                    .font(.caption2.monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    TransmissionProgressBar(
-                        progress: node.progress,
-                        color: node.progress >= 1.0 ? TransmissionTheme.seedingGreen : TransmissionTheme.downloadingBlue,
-                        isCompact: true
-                    )
-                }
-                .contentShape(Rectangle())
-                .onTapGesture {
-                    if let index = node.fileIndex {
-                        onPreview(index)
-                    } else {
-                        withAnimation(.snappy) { isExpanded.toggle() }
+                    HStack(spacing: 10) {
+                        controls
+                        details
+                        Spacer(minLength: 4)
+                        menu
                     }
                 }
-                .accessibilityElement(children: .combine)
-                .accessibilityAddTraits(.isButton)
-
-                Spacer(minLength: 4)
-
-                FileMenu(
-                    name: node.name,
-                    priority: node.priority,
-                    finishedFile: node.fileIndex.flatMap { node.progress >= 1 ? store.fileURL(for: torrentID, fileIndex: $0) : nil },
-                    preview: node.fileIndex.map { index in { onPreview(index) } },
-                    showInFiles: {
-                        if let url = store.filesAppURL(forFile: node.fileIndexes.first, inTorrent: torrentID) { openURL(url) }
-                    },
-                    checkOnly: { onCheckOnly(node.fileIndexes) },
-                    rename: { onRename(node.fullPath, node.isFolder) },
-                    setPriority: { store.setFilesPriority(node.fileIndexes, priority: $0, for: torrentID) }
-                )
-                .equatable()
             }
             .padding(12)
             .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
@@ -1108,6 +1061,95 @@ private struct FileNodeRow: View {
                 }
             }
         }
+    }
+
+    @ViewBuilder
+    private var controls: some View {
+        if depth > 0 {
+            Spacer().frame(width: CGFloat(depth) * 14)
+        }
+
+        Button {
+            let targetWanted = !node.allWanted
+            store.setFilesWanted(node.fileIndexes, wanted: targetWanted, for: torrentID)
+        } label: {
+            Image(systemName: checkSymbol)
+                .font(.title3)
+                .foregroundStyle(node.noneWanted ? Color.secondary : TransmissionTheme.actionTint)
+                .contentShape(Rectangle().inset(by: -10))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Download \(node.name)")
+        .accessibilityValue(node.allWanted ? "On" : (node.noneWanted ? "Off" : "Some files"))
+
+        if node.isFolder {
+            Button {
+                withAnimation(.snappy) { isExpanded.toggle() }
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                        .frame(width: 10)
+                    Image(systemName: isExpanded ? "folder.fill" : "folder")
+                        .foregroundStyle(.blue)
+                }
+                .contentShape(Rectangle().inset(by: -10))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(isExpanded ? "Collapse \(node.name)" : "Expand \(node.name)")
+        } else {
+            Image(systemName: Self.symbol(for: node.name))
+                .foregroundStyle(.secondary)
+                .frame(width: 22)
+        }
+    }
+
+    private var details: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(node.name)
+                .font(.subheadline.weight(node.isFolder ? .semibold : .regular))
+                .lineLimit(2)
+                .truncationMode(.middle)
+            HStack(spacing: 8) {
+                Text(TRFormat.bytes(node.totalSize))
+                Text("•")
+                Text(TRFormat.percent(node.progress))
+            }
+            .font(.caption2.monospacedDigit())
+            .foregroundStyle(.secondary)
+            TransmissionProgressBar(
+                progress: node.progress,
+                color: node.progress >= 1.0 ? TransmissionTheme.seedingGreen : TransmissionTheme.downloadingBlue,
+                isCompact: true
+            )
+        }
+        .contentShape(Rectangle())
+        .onTapGesture {
+            if let index = node.fileIndex {
+                onPreview(index)
+            } else {
+                withAnimation(.snappy) { isExpanded.toggle() }
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+    }
+
+    private var menu: some View {
+        FileMenu(
+            name: node.name,
+            priority: node.priority,
+            finishedFile: node.fileIndex.flatMap { node.progress >= 1 ? store.fileURL(for: torrentID, fileIndex: $0) : nil },
+            preview: node.fileIndex.map { index in { onPreview(index) } },
+            showInFiles: {
+                if let url = store.filesAppURL(forFile: node.fileIndexes.first, inTorrent: torrentID) { openURL(url) }
+            },
+            checkOnly: { onCheckOnly(node.fileIndexes) },
+            rename: { onRename(node.fullPath, node.isFolder) },
+            setPriority: { store.setFilesPriority(node.fileIndexes, priority: $0, for: torrentID) }
+        )
+        .equatable()
     }
 
     /// The Mac app shows the Finder's icon for each type.
