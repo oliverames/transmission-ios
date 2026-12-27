@@ -107,7 +107,7 @@ final class BackgroundDownload {
         now.timeIntervalSince(progressedAt) >= DownloadPulse.patience
     }
 
-    func update(downloads: [TorrentItem], all torrents: [TorrentItem], speed: UInt64, at now: Date = .now) {
+    func update(downloads: [TorrentItem], all torrents: [TorrentItem], speed: UInt64, namesTransfers: Bool = true, at now: Date = .now) {
         guard !isEnded, let first = downloads.first else { return }
         coveredIDs.formUnion(downloads.map(\.id))
         var done = 0.0
@@ -143,9 +143,15 @@ final class BackgroundDownload {
             downloads.count == 1 ? first.phase.label : "Finding peers"
         }
         task.updateTitle(
-            downloads.count == 1 ? first.name : "Downloading \(downloads.count) transfers",
+            Self.title(for: downloads, namesTransfers: namesTransfers),
             subtitle: "\(TRFormat.percent(fraction)) • \(detail)"
         )
+    }
+
+    /// iOS shows this beside the app's own Live Activities, so it doesn't repeat a name that is there already.
+    static func title(for downloads: [TorrentItem], namesTransfers: Bool) -> String {
+        guard downloads.count == 1 else { return "Downloading \(downloads.count) transfers" }
+        return namesTransfers ? downloads[0].name : "Downloading in the background"
     }
 
     private static func work(of item: TorrentItem) -> (done: Double, total: Double) {

@@ -1,10 +1,20 @@
 import AppIntents
 
+/// The address a Live Activity opens. It only ever reaches this app.
+enum TransferLink {
+    static let scheme = "transmission-transfer"
+
+    static func url(for transferID: String?) -> URL? {
+        transferID.flatMap { URL(string: "\(scheme):\($0)") }
+    }
+}
+
 /// Lets intents compiled into both the app and its widgets reach the engine, which only the app has.
 @MainActor
 enum TransferControl {
     enum Command {
         case pauseAll
+        case pause(transferID: String)
         case setSpeedLimits(Bool)
     }
 
@@ -38,6 +48,28 @@ struct PauseAllTransfersIntent: LiveActivityIntent {
     @MainActor
     func perform() async throws -> some IntentResult {
         try await TransferControl.perform(.pauseAll)
+        return .result()
+    }
+}
+
+/// The Pause button of one transfer's Live Activity. Shortcuts has its own action, which lets people pick a transfer.
+struct PauseOneTransferIntent: LiveActivityIntent {
+    static let title: LocalizedStringResource = "Pause This Transfer"
+    static let isDiscoverable = false
+    static var allowedExecutionTargets: IntentExecutionTargets { .main }
+
+    @Parameter(title: "Transfer")
+    var transferID: String
+
+    init() {}
+
+    init(transferID: String) {
+        self.transferID = transferID
+    }
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        try await TransferControl.perform(.pause(transferID: transferID))
         return .result()
     }
 }

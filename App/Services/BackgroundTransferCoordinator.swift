@@ -71,7 +71,7 @@ final class BackgroundTransferCoordinator {
     }
 
     /// Requests an iOS 26/27 Continued Processing Task so user-initiated downloads keep running in background.
-    func ensureContinuedProcessingIfNeeded(enabled: Bool, torrents: [TorrentItem], totalDownloadSpeed: UInt64) {
+    func ensureContinuedProcessingIfNeeded(enabled: Bool, torrents: [TorrentItem], totalDownloadSpeed: UInt64, namesTransfers: Bool) {
         let activeDownloads = torrents.filter {
             $0.status == .downloading || $0.status == .downloadWait
                 // A finished download is still being checked.
@@ -99,7 +99,7 @@ final class BackgroundTransferCoordinator {
         }
 
         if let download {
-            download.update(downloads: activeDownloads, all: torrents, speed: totalDownloadSpeed)
+            download.update(downloads: activeDownloads, all: torrents, speed: totalDownloadSpeed, namesTransfers: namesTransfers)
             if download.isStandingStill() {
                 pauseInBackground(.nothingArriving)
                 pulse.forgetStarts()
@@ -129,9 +129,7 @@ final class BackgroundTransferCoordinator {
             return
         }
 
-        let title = activeDownloads.count == 1
-            ? activeDownloads[0].name
-            : "Downloading \(activeDownloads.count) transfers"
+        let title = BackgroundDownload.title(for: activeDownloads, namesTransfers: namesTransfers)
         let subtitle = "↓ \(TRFormat.compactSpeed(totalDownloadSpeed))"
 
         let request = BGContinuedProcessingTaskRequest(
@@ -240,7 +238,8 @@ final class BackgroundTransferCoordinator {
 
         if let store {
             let active = store.torrents.filter { $0.status == .downloading || $0.status == .downloadWait }
-            download.update(downloads: active, all: store.torrents, speed: store.totalDownloadSpeed)
+            download.update(downloads: active, all: store.torrents, speed: store.totalDownloadSpeed,
+                            namesTransfers: !store.liveActivity.isActivityActive)
         }
     }
 

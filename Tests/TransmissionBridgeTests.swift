@@ -504,6 +504,14 @@ final class TransmissionBridgeTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(fractions.last), 1, accuracy: 0.001)
     }
 
+    func testLiveActivitiesStayWithTheirTransfersAndTheRestShareOne() {
+        let items = (1...7).map { downloading($0, left: 50) }
+        let plan = LiveActivityPlan(candidates: items, shown: ["6", "7"], limit: 5)
+        XCTAssertEqual(plan.own, ["6", "7", "1", "2"])
+        XCTAssertEqual(plan.rest, ["3", "4", "5"])
+        XCTAssertEqual(LiveActivityPlan(candidates: Array(items.prefix(5)), shown: [], limit: 5).rest, [])
+    }
+
     func testFoldersOutsideDownloadsAreRefused() throws {
         let folders = DownloadFolders(root: tempRoot.appending(path: "downloads", directoryHint: .isDirectory))
         for path in ["..", "../Other", "Movies/../..", "./x", ".hidden", "a//b"] {

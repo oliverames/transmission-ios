@@ -484,7 +484,7 @@ final class TransmissionStore {
     func shutdownEngine() {
         pollTask?.cancel()
         pollTask = nil
-        liveActivity.endActivity()
+        liveActivity.endAll()
         bridge?.stop(withTimeout: 3.0)
     }
 
@@ -599,7 +599,9 @@ final class TransmissionStore {
         backgroundCoordinator.ensureContinuedProcessingIfNeeded(
             enabled: backgroundDownloadsEnabled,
             torrents: torrents,
-            totalDownloadSpeed: totalDownloadSpeed
+            totalDownloadSpeed: totalDownloadSpeed,
+            // Each transfer then has its own Live Activity with its name.
+            namesTransfers: !liveActivity.isActivityActive
         )
     }
 
@@ -607,10 +609,8 @@ final class TransmissionStore {
         liveActivity.sync(
             enabled: liveActivitiesEnabled,
             torrents: torrents,
-            totalDownloadSpeed: totalDownloadSpeed,
-            totalUploadSpeed: totalUploadSpeed,
-            isTurtleMode: settings.altSpeedEnabled,
-            isPaused: backgroundCoordinator.pause != nil && UIApplication.shared.applicationState == .background
+            speedLimitsEnabled: settings.altSpeedEnabled,
+            isSuspended: backgroundCoordinator.pause != nil && UIApplication.shared.applicationState == .background
         )
     }
 
@@ -622,6 +622,8 @@ final class TransmissionStore {
             refreshSnapshot()
             switch command {
             case .pauseAll: pauseAll()
+            case .pause(let hash):
+                if let item = torrents.first(where: { $0.hashString == hash }) { stopTorrent(item.id) }
             case .setSpeedLimits(let isOn): setSpeedLimitMode(isOn)
             }
             await finishSystemRequest()
@@ -754,6 +756,11 @@ final class TransmissionStore {
     func handleIncomingURL(_ url: URL) {
         if url.scheme?.lowercased() == "magnet" {
             prepareAddMagnet(url.absoluteString)
+            return
+        }
+
+        if url.scheme?.lowercased() == TransferLink.scheme {
+            openTransfer(hash: url.absoluteString.replacingOccurrences(of: "\(TransferLink.scheme):", with: ""))
             return
         }
 
@@ -1049,7 +1056,7 @@ final class TransmissionStore {
         if selectsAddedTorrents {
             selectedTorrentID = addedID
         }
-        if startImmediately { backgroundCoordinator.userDidStartTransfer(addedID) }
+        if startImmediately { noteStart(of: addedID) }
         refreshSnapshot()
         if completionNotificationsEnabled {
             Task { await requestNotificationPermission() }
@@ -1083,12 +1090,17 @@ final class TransmissionStore {
 
     // MARK: - Torrent Controls
 
+    private func noteStart(of id: Int) {
+        backgroundCoordinator.userDidStartTransfer(id)
+        if let item = torrents.first(where: { $0.id == id }) { liveActivity.userDidStartTransfer(item.hashString) }
+    }
+
     func startTorrent(_ id: Int) {
         if isDemoMode {
             mutateDemoTorrent(id) { $0.withStatus(.downloading) }
             return
         }
-        backgroundCoordinator.userDidStartTransfer(id)
+        noteStart(of: id)
         bridge?.startTorrent(id)
         refreshSnapshot()
     }
@@ -1098,7 +1110,7 @@ final class TransmissionStore {
             mutateDemoTorrent(id) { $0.withStatus(.downloading) }
             return
         }
-        backgroundCoordinator.userDidStartTransfer(id)
+        noteStart(of: id)
         bridge?.startTorrentNow(id)
         refreshSnapshot()
     }
