@@ -6,10 +6,8 @@
 #import "TREngineLock.h"
 #import "TRExistingFiles.h"
 
-#include <sys/stat.h>
 
 #include <atomic>
-#include <cerrno>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -383,9 +381,6 @@ NSError* TRError(NSInteger code, NSString* message)
 
 @end
 
-/// Takes transfers whose file no longer exists out of the saved list. The engine would report each one as an error at
-/// every launch and never drop it. Files that exist but can't be read stay, so the engine still reports those.
-///
 /// A magnet link gets another file when its details arrive, but the engine doesn't save the list again for that. The
 /// transfer would lose its place, so the list gets the name of the new file.
 static void TRRepairSavedOrder(NSString* configDir, NSString* torrentFolder)
@@ -398,26 +393,21 @@ static void TRRepairSavedOrder(NSString* configDir, NSString* torrentFolder)
         return;
     }
 
-    auto const isMissing = [torrentFolder](NSString* name)
+    auto const exists = [torrentFolder](NSString* name)
     {
-        struct stat info;
-        char const* const file = [torrentFolder stringByAppendingPathComponent:name].fileSystemRepresentation;
-        return stat(file, &info) != 0 && errno == ENOENT;
+        return [NSFileManager.defaultManager fileExistsAtPath:[torrentFolder stringByAppendingPathComponent:name]];
     };
 
     NSMutableOrderedSet* repaired = [NSMutableOrderedSet orderedSetWithCapacity:saved.count];
     for (id entry in saved)
     {
-        if (![entry isKindOfClass:NSString.class] || !isMissing(entry))
+        if ([entry isKindOfClass:NSString.class] && [[entry pathExtension] isEqualToString:@"magnet"] && !exists(entry))
         {
-            [repaired addObject:entry];
+            NSString* withDetails = [[entry stringByDeletingPathExtension] stringByAppendingPathExtension:@"torrent"];
+            [repaired addObject:exists(withDetails) ? withDetails : entry];
             continue;
         }
-        NSString* withDetails = [[entry stringByDeletingPathExtension] stringByAppendingPathExtension:@"torrent"];
-        if ([[entry pathExtension] isEqualToString:@"magnet"] && !isMissing(withDetails))
-        {
-            [repaired addObject:withDetails];
-        }
+        [repaired addObject:entry];
     }
     if (![repaired.array isEqualToArray:saved])
     {
@@ -1843,8 +1833,6 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
         TRCancelCheck(*_checker, tor);
         TRForgetMagnetMark(_configDir, tor);
         tr_torrentRemove(tor, deleteLocalData ? true : false);
-        // An app that ends before the engine's next save would look for the removed transfer again.
-        TRSaveTransferListAfterQueuedWork(_session);
     }
 }
 

@@ -149,7 +149,7 @@ xcodebuild test \
 
 All BitTorrent protocol logic comes straight from Transmission via the `Vendor/transmission` git submodule (tracking [oliverames/transmission-ios-engine-fork](https://github.com/oliverames/transmission-ios-engine-fork), a fork of [transmission/transmission](https://github.com/transmission/transmission)).
 
-To keep upstream merging clean, iOS portability is isolated to 7 files. [`patches/libtransmission-ios.patch`](patches/libtransmission-ios.patch) records them, plus one fix that stops a rename from taking over another file:
+To keep upstream merging clean, iOS portability is isolated to 7 files. [`patches/libtransmission-ios.patch`](patches/libtransmission-ios.patch) records them, plus fixes that keep a rename or a move from taking over other files and removed transfers out of the saved list:
 
 - **`libtransmission/web-nsurlsession.mm`**: Replaces `libcurl` on iOS with a native `NSURLSession` implementation of `tr_web`, selected automatically by CMake via `-DWITH_WEB=nsurlsession`.
 - **Apple CommonCrypto**: Uses Transmission's existing `-DWITH_CCRYPTO` backend instead of bundling OpenSSL.

@@ -6,7 +6,7 @@ What the code and the README do not say. Open work is in the [issues](https://gi
 
 - Keep the transfer card design in `App/Views/TransferRowView.swift`. Changes there fix problems and do not restyle it.
 - This repository is public. Team IDs, signing profiles, API keys and private bundle identifiers stay out of it. `Config/Local.xcconfig` and `ExportOptions*.plist` are ignored for that reason.
-- Transfer logic belongs in upstream `libtransmission`. `patches/libtransmission-ios.patch` records every change to it: seven files for iOS, and a rename fix with its test that also belongs upstream.
+- Transfer logic belongs in upstream `libtransmission`. `patches/libtransmission-ios.patch` records every change to it: seven files for iOS, and fixes for renaming, moving and the saved queue, with tests, that also belong upstream.
 
 ## Build and test
 
@@ -49,7 +49,7 @@ What the code and the README do not say. Open work is in the [issues](https://gi
 
 **Engine**
 - Take the bridge's `_sessionMutex` before the engine's lock. Never wait for the engine while holding its lock.
-- Save the engine's state after adding, starting, renaming, moving or removing, or a restart loses it. The engine itself saves every six minutes and at a clean stop, and iOS rarely gives it one. A new transfer without its resume file comes back in the default folder. The bridge also drops missing transfers before the engine loads ([#16](https://github.com/oliverames/transmission-ios/issues/16)).
+- Save the engine's state after adding, starting, renaming, moving or removing, or a restart loses it. The engine itself saves every six minutes and at a clean stop, and iOS rarely gives it one. A new transfer without its resume file comes back in the default folder.
 - The engine accepts peers on 127.0.0.1 only when they connect to it, never from a tracker, and turns them away until the transfer has started. `MetadataPeer` in the tests works that way.
 - The `NSURLSession` backend has to apply speed limits and check for status 206 itself, as `libcurl` did.
 
@@ -58,4 +58,4 @@ What the code and the README do not say. Open work is in the [issues](https://gi
 - Nothing may write over files that were there before a download, unless the person chose it after a full check. `Bridge/TRExistingFiles.h` holds the rules, and every way of adding goes through it. A magnet link is checked when the engine reports its details, before it opens any file.
 - A transfer whose name is taken stays in its own new folder until its files are known to match. The engine renames files that do not match to ".part", so never point it at files that nobody has checked. `TRCheckExistingFiles` compares them without the transfer and only reads.
 - Each magnet link without details has a mark in `MagnetsWithoutDetails`. If the app ends just as the details arrive, the next launch checks the name before anything starts.
-- Changing the location through Remote Access bypasses this ([#17](https://github.com/oliverames/transmission-ios/issues/17)).
+- Remote Access bypasses these rules, but the engine refuses to rename or move onto other files. When a client only changes the location, the engine verifies what is in the new folder first. Parts that don't match are then downloaded over.

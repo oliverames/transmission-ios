@@ -60,6 +60,21 @@ index dbe8ed385..0c7b8e16b 100644
          endif()
  
          if(ANDROID)
+diff --git a/docs/rpc-spec.md b/docs/rpc-spec.md
+index f49087612..9ee68433a 100644
+--- a/docs/rpc-spec.md
++++ b/docs/rpc-spec.md
+@@ -550,6 +550,10 @@ Request parameters:
+ 
+ Response parameters: none
+ 
++The response is sent when the torrents have been moved. If `location` already has
++a file with the name of one of a torrent's files, that torrent isn't moved and the
++response is an error. Other torrents in `ids` can still have been moved.
++
+ ### 3.7 Renaming a torrent's path
+ Method name: `torrent_rename_path`
+ 
 diff --git a/libtransmission/CMakeLists.txt b/libtransmission/CMakeLists.txt
 index 35ba3df8d..947fbb821 100644
 --- a/libtransmission/CMakeLists.txt
@@ -127,6 +142,248 @@ index 6d673575a..15bc09330 100644
      {
          if (session->useAnnounceIP())
          {
+diff --git a/libtransmission/file-utils.cc b/libtransmission/file-utils.cc
+index 8124f6a83..dbbd34729 100644
+--- a/libtransmission/file-utils.cc
++++ b/libtransmission/file-utils.cc
+@@ -180,9 +180,15 @@ bool tr_file_move(std::string_view oldpath, std::string_view newpath, bool allow
+     }
+ 
+     /* Otherwise, copy the file. */
++    bool const is_replacing = tr_sys_path_exists(newpath);
+     if (!tr_sys_path_copy(oldpath, newpath, error))
+     {
+         error->prefix_message("Unable to copy: ");
++        if (!is_replacing)
++        {
++            // it's an incomplete copy
++            tr_sys_path_remove(newpath);
++        }
+         return false;
+     }
+ 
+diff --git a/libtransmission/local-data.cc b/libtransmission/local-data.cc
+index 805ca460a..a69a06c8f 100644
+--- a/libtransmission/local-data.cc
++++ b/libtransmission/local-data.cc
+@@ -3,6 +3,7 @@
+ // or any future license endorsed by Mnemosyne LLC.
+ // License text can be found in the licenses/ folder.
+ 
++#include <array>
+ #include <cerrno>
+ #include <memory>
+ #include <span>
+@@ -180,7 +181,7 @@ public:
+         }
+ 
+         auto error = tr_error{};
+-        if (tor->files().move(old_parent, parent, parent_name, &error))
++        if (tor->files().move(std::array{ old_parent }, parent, parent_name, &error))
+         {
+             return 0;
+         }
+diff --git a/libtransmission/quark.cc b/libtransmission/quark.cc
+index 52391f54a..f9c4ff7d2 100644
+--- a/libtransmission/quark.cc
++++ b/libtransmission/quark.cc
+@@ -728,6 +728,7 @@ auto constexpr MyStatic = std::array<std::string_view, TR_N_KEYS>{
+     "utp-enabled"sv, // daemon, rpc, tr_session::Settings
+     "utp_enabled"sv, // daemon, rpc, tr_session::Settings
+     "v"sv, // BEP0010; BT protocol
++    "verify_needed"sv, // .resume
+     "version"sv, // rpc
+     "wanted"sv, // rpc
+     "watch-dir"sv, // daemon, gtk app, qt app
+diff --git a/libtransmission/quark.h b/libtransmission/quark.h
+index e8be8aeb1..55edaca19 100644
+--- a/libtransmission/quark.h
++++ b/libtransmission/quark.h
+@@ -739,6 +739,7 @@ enum // NOLINT(performance-enum-size)
+     TR_KEY_utp_enabled_kebab_APICOMPAT,
+     TR_KEY_utp_enabled,
+     TR_KEY_v,
++    TR_KEY_verify_needed,
+     TR_KEY_version,
+     TR_KEY_wanted,
+     TR_KEY_watch_dir_kebab_APICOMPAT,
+diff --git a/libtransmission/resume.cc b/libtransmission/resume.cc
+index 6883755f4..d4e769a70 100644
+--- a/libtransmission/resume.cc
++++ b/libtransmission/resume.cc
+@@ -792,6 +792,15 @@ tr_resume::fields_t load_from_file(tr_torrent* tor, tr_torrent::ResumeHelper& he
+         }
+     }
+ 
++    if ((fields_to_load & tr_resume::VerifyNeeded) != 0)
++    {
++        if (auto const val = map.value_if<bool>(TR_KEY_verify_needed); val)
++        {
++            helper.load_needs_verify(*val);
++            fields_loaded |= tr_resume::VerifyNeeded;
++        }
++    }
++
+     if ((fields_to_load & tr_resume::Peers) != 0)
+     {
+         fields_loaded |= load_peers(map, tor);
+@@ -978,6 +987,11 @@ void save(tr_torrent* const tor, tr_torrent::ResumeHelper const& helper)
+     map.try_emplace(TR_KEY_sequential_download_from_piece, tor->sequential_download_from_piece());
+     save_peers(map, tor);
+ 
++    if (helper.needs_verify())
++    {
++        map.try_emplace(TR_KEY_verify_needed, true);
++    }
++
+     if (tor->has_metainfo())
+     {
+         save_file_priorities(map, tor);
+diff --git a/libtransmission/resume.h b/libtransmission/resume.h
+index 501b8ed97..8b816d0fb 100644
+--- a/libtransmission/resume.h
++++ b/libtransmission/resume.h
+@@ -44,6 +44,7 @@ auto inline constexpr Labels = fields_t{ 1 << 22 };
+ auto inline constexpr Group = fields_t{ 1 << 23 };
+ auto inline constexpr SequentialDownload = fields_t{ 1 << 24 };
+ auto inline constexpr SequentialDownloadFromPiece = fields_t{ 1 << 25 };
++auto inline constexpr VerifyNeeded = fields_t{ 1 << 26 };
+ 
+ auto inline constexpr All = ~fields_t{ 0 };
+ 
+diff --git a/libtransmission/rpcimpl.cc b/libtransmission/rpcimpl.cc
+index 840380c0e..c5b29e9d0 100644
+--- a/libtransmission/rpcimpl.cc
++++ b/libtransmission/rpcimpl.cc
+@@ -1423,32 +1423,57 @@ namespace make_torrent_field_helpers
+     return { err, std::move(errmsg) };
+ }
+ 
+-[[nodiscard]] std::pair<JsonRpc::Error::Code, std::string> torrentSetLocation(
+-    tr_session* session,
+-    tr_variant::Map const& args_in,
+-    tr_variant::Map& /*args_out*/)
++void torrentSetLocation(tr_session* session, tr_variant::Map const& args_in, struct tr_rpc_idle_data* idle_data)
+ {
+     using namespace JsonRpc;
+ 
+     auto const location = args_in.value_if<std::string_view>(TR_KEY_location);
+     if (!location)
+     {
+-        return { Error::INVALID_PARAMS, "no location"s };
++        tr_rpc_idle_done(idle_data, Error::INVALID_PARAMS, "no location"sv);
++        return;
+     }
+ 
+     if (tr_sys_path_is_relative(*location))
+     {
+-        return { Error::PATH_NOT_ABSOLUTE, "new location path is not absolute"s };
++        tr_rpc_idle_done(idle_data, Error::PATH_NOT_ABSOLUTE, "new location path is not absolute"sv);
++        return;
+     }
+ 
++    auto const torrents = getTorrents(session, args_in);
++    if (std::empty(torrents))
++    {
++        tr_rpc_idle_done(idle_data, Error::SUCCESS, {});
++        return;
++    }
++
++    // Answer after the last torrent is done, with the first error, if any.
++    struct Progress
++    {
++        size_t n_left;
++        std::string errmsg;
++    };
++    auto const progress = std::make_shared<Progress>(Progress{ .n_left = std::size(torrents), .errmsg = {} });
++    auto const on_done = [idle_data, progress](tr_error const& error)
++    {
++        if (error && std::empty(progress->errmsg))
++        {
++            progress->errmsg = error.message();
++        }
++
++        if (--progress->n_left == 0U)
++        {
++            auto const ok = std::empty(progress->errmsg);
++            tr_rpc_idle_done(idle_data, ok ? Error::SUCCESS : Error::SYSTEM_ERROR, progress->errmsg);
++        }
++    };
++
+     auto const move_flag = args_in.value_if<bool>(TR_KEY_move).value_or(false);
+-    for (auto* tor : getTorrents(session, args_in))
++    for (auto* tor : torrents)
+     {
+-        tor->set_location(*location, move_flag, nullptr);
++        tor->set_location(*location, move_flag, on_done);
+         session->rpcNotify(TR_RPC_TORRENT_MOVED, tor->id());
+     }
+-
+-    return { Error::SUCCESS, std::string{} };
+ }
+ 
+ // ---
+@@ -2806,7 +2831,7 @@ using SessionAccessors = std::pair<SessionGetter, SessionSetter>;
+ 
+ using SyncHandler = std::pair<JsonRpc::Error::Code, std::string> (*)(tr_session*, tr_variant::Map const&, tr_variant::Map&);
+ 
+-auto const sync_handlers = small::max_size_map<tr_quark, std::pair<SyncHandler, bool /*has_side_effects*/>, 20U>{ {
++auto const sync_handlers = small::max_size_map<tr_quark, std::pair<SyncHandler, bool /*has_side_effects*/>, 19U>{ {
+     { TR_KEY_free_space, { freeSpace, false } },
+     { TR_KEY_group_get, { groupGet, false } },
+     { TR_KEY_group_set, { groupSet, true } },
+@@ -2822,7 +2847,6 @@ auto const sync_handlers = small::max_size_map<tr_quark, std::pair<SyncHandler,
+     { TR_KEY_torrent_reannounce, { torrentReannounce, true } },
+     { TR_KEY_torrent_remove, { torrentRemove, true } },
+     { TR_KEY_torrent_set, { torrentSet, true } },
+-    { TR_KEY_torrent_set_location, { torrentSetLocation, true } },
+     { TR_KEY_torrent_start, { torrentStart, true } },
+     { TR_KEY_torrent_start_now, { torrentStartNow, true } },
+     { TR_KEY_torrent_stop, { torrentStop, true } },
+@@ -2831,11 +2855,12 @@ auto const sync_handlers = small::max_size_map<tr_quark, std::pair<SyncHandler,
+ 
+ using AsyncHandler = void (*)(tr_session*, tr_variant::Map const&, tr_rpc_idle_data*);
+ 
+-auto const async_handlers = small::max_size_map<tr_quark, std::pair<AsyncHandler, bool /*has_side_effects*/>, 4U>{ {
++auto const async_handlers = small::max_size_map<tr_quark, std::pair<AsyncHandler, bool /*has_side_effects*/>, 5U>{ {
+     { TR_KEY_blocklist_update, { blocklistUpdate, true } },
+     { TR_KEY_port_test, { portTest, false } },
+     { TR_KEY_torrent_add, { torrentAdd, true } },
+     { TR_KEY_torrent_rename_path, { torrentRenamePath, true } },
++    { TR_KEY_torrent_set_location, { torrentSetLocation, true } },
+ } };
+ 
+ void noop_response_callback(tr_variant&& /*response*/)
+diff --git a/libtransmission/session.cc b/libtransmission/session.cc
+index 97b2d0215..0a5ecfc53 100644
+--- a/libtransmission/session.cc
++++ b/libtransmission/session.cc
+@@ -256,6 +256,13 @@ std::string tr_session::QueueMediator::store_filename(tr_torrent_id_t id) const
+     return tor != nullptr ? tor->store_filename() : std::string{};
+ }
+ 
++bool tr_session::QueueMediator::is_missing(std::string_view const store_filename) const
++{
++    auto error = tr_error{};
++    auto const path = tr_pathbuf{ session_.torrentDir(), '/', store_filename };
++    return !tr_sys_path_get_info(path, 0, &error) && tr_error_is_enoent(error.code());
++}
++
+ // ---
+ 
+ bool tr_session::LpdMediator::onPeerFound(std::string_view info_hash_str, tr_address address, tr_port port)
+diff --git a/libtransmission/session.h b/libtransmission/session.h
+index 7dc6d6f05..04c506aa3 100644
+--- a/libtransmission/session.h
++++ b/libtransmission/session.h
+@@ -245,6 +245,7 @@ private:
+         }
+ 
+         [[nodiscard]] std::string store_filename(tr_torrent_id_t id) const override;
++        [[nodiscard]] bool is_missing(std::string_view store_filename) const override;
+ 
+     private:
+         tr_session& session_;
 diff --git a/libtransmission/subprocess-posix.cc b/libtransmission/subprocess-posix.cc
 index cc78d4cdb..e0d601c49 100644
 --- a/libtransmission/subprocess-posix.cc
@@ -162,11 +419,578 @@ index cc78d4cdb..e0d601c49 100644
      return tr_spawn_async_in_parent(pipe_fds[0], error);
 +#endif
  }
+diff --git a/libtransmission/torrent-files.cc b/libtransmission/torrent-files.cc
+index 51564d690..f664f6666 100644
+--- a/libtransmission/torrent-files.cc
++++ b/libtransmission/torrent-files.cc
+@@ -5,6 +5,7 @@
+ 
+ #include <algorithm> // std::find()
+ #include <array>
++#include <cerrno>
+ #include <cstddef>
+ #include <cctype>
+ #include <functional>
+@@ -12,9 +13,11 @@
+ #include <optional>
+ #include <ranges>
+ #include <set>
++#include <span>
+ #include <string>
+ #include <string_view>
+ #include <utility>
++#include <vector>
+ 
+ #include <fmt/format.h>
+ 
+@@ -114,6 +117,18 @@ bool is_junk_file(std::string_view filename)
+     return std::ranges::find(Files, base) != std::ranges::end(Files);
+ }
+ 
++bool set_taken_error(std::string_view const path, tr_error* const error)
++{
++    error->set_from_errno(EEXIST);
++    error->prefix_message(fmt::format("'{:s}': ", path));
++    return false;
++}
++
++bool move_without_replacing(std::string_view const old_path, std::string_view const path, tr_error* const error)
++{
++    return tr_sys_path_exists(path) ? set_taken_error(path, error) : tr_file_move(old_path, path, true, error);
++}
++
+ } // unnamed namespace
+ 
+ // ---
+@@ -186,83 +201,160 @@ std::string_view tr_torrent_files::primary_mime_type() const
+ 
+ // ---
+ 
++std::optional<tr_torrent_files::moves_t> tr_torrent_files::plan_moves(
++    std::span<std::string_view const> const old_parents,
++    std::string_view const parent,
++    tr_error* const error) const
++{
++    auto moves = moves_t{};
++
++    for (tr_file_index_t i = 0, n = file_count(); i < n; ++i)
++    {
++        auto found = std::optional<FoundFile>{};
++        for (auto const& old_parent : old_parents)
++        {
++            auto other = find(i, &old_parent, 1U);
++            if (!other)
++            {
++                continue;
++            }
++
++            // If two folders have the file, only one of the two is the torrent's.
++            if (found && !tr_sys_path_is_same(found->filename(), other->filename()))
++            {
++                set_taken_error(other->filename(), error);
++                return {};
++            }
++
++            found = std::move(other);
++        }
++
++        auto const target = found ? tr_pathbuf{ parent, '/', found->subpath() } : tr_pathbuf{};
++        if (found && tr_sys_path_is_same(found->filename(), target))
++        {
++            continue; // it's already there
++        }
++
++        // This includes the names of files that aren't downloaded yet:
++        // the torrent would adopt a file that has one, and write to it.
++        for (auto const suffix : { ""sv, PartialFileSuffix })
++        {
++            if (auto const name = tr_pathbuf{ parent, '/', path(i), suffix }; tr_sys_path_exists(name))
++            {
++                set_taken_error(name, error);
++                return {};
++            }
++        }
++
++        if (found)
++        {
++            moves.emplace_back(found->filename().sv(), target.sv());
++        }
++    }
++
++    return moves;
++}
++
+ bool tr_torrent_files::move(
+-    std::string_view old_parent_in,
++    std::span<std::string_view const> const old_parents,
+     std::string_view parent_in,
+     std::string_view parent_name,
+     tr_error* error) const
+ {
+-    auto const old_parent = tr_pathbuf{ old_parent_in };
+     auto const parent = tr_pathbuf{ parent_in };
+-    tr_logAddTrace(fmt::format("Moving files from '{:s}' to '{:s}'", old_parent, parent), parent_name);
++    auto const is_parent = [&parent](std::string_view const dir)
++    {
++        return tr_sys_path_is_same(dir, parent);
++    };
+ 
+-    if (tr_sys_path_is_same(old_parent, parent))
++    if (std::ranges::all_of(old_parents, is_parent))
+     {
+         return true;
+     }
+ 
+-    if (!tr_sys_dir_create(parent, TR_SYS_DIR_CREATE_PARENTS, 0777, error))
++    auto local_error = tr_error{};
++    if (error == nullptr)
+     {
+-        return false;
++        error = &local_error;
+     }
+ 
+-    auto const paths = std::array<std::string_view, 1>{ old_parent.sv() };
+-
+-    auto err = bool{};
++    auto const moves = plan_moves(old_parents, parent, error);
++    if (!moves || !tr_sys_dir_create(parent, TR_SYS_DIR_CREATE_PARENTS, 0777, error))
++    {
++        return false;
++    }
+ 
+-    for (tr_file_index_t i = 0, n = file_count(); i < n; ++i)
++    auto moved = moves_t{};
++    for (auto const& [old_path, path] : *moves)
+     {
+-        auto const found = find(i, std::data(paths), std::size(paths));
+-        if (!found)
++        // On a case-insensitive volume, names that differ only in case
++        // share a file, which moves with the first of them.
++        if (!tr_sys_path_exists(old_path))
+         {
+             continue;
+         }
+ 
+-        auto const& old_path = found->filename();
+-        auto const path = tr_pathbuf{ parent, '/', found->subpath() };
+-        tr_logAddTrace(fmt::format("Found file #{:d} '{:s}'", i, old_path), parent_name);
+-
+-        if (tr_sys_path_is_same(old_path, path))
++        // Checked again for each file: something may have appeared since, or two
++        // names may differ only in case and the new folder doesn't tell them apart.
++        tr_logAddTrace(fmt::format("Moving file '{:s}' to '{:s}'", old_path, path), parent_name);
++        if (move_without_replacing(old_path, path, error))
+         {
++            moved.emplace_back(old_path, path);
+             continue;
+         }
+ 
+-        tr_logAddTrace(fmt::format("Moving file #{:d} to '{:s}'", i, old_path, path), parent_name);
+-        if (!tr_file_move(old_path, path, true, error))
++        // the torrent stays in its old folders, so its files have to be there too
++        for (auto const& [moved_from, moved_to] : std::views::reverse(moved))
+         {
+-            err = true;
+-            break;
++            if (auto log_error = tr_error{}; !move_without_replacing(moved_to, moved_from, &log_error))
++            {
++                tr_logAddError(
++                    fmt::format(
++                        fmt::runtime(_("Couldn't move '{old_path}' to '{path}': {error} ({error_code})")),
++                        fmt::arg("old_path", moved_to),
++                        fmt::arg("path", moved_from),
++                        fmt::arg("error", log_error.message()),
++                        fmt::arg("error_code", log_error.code())),
++                    parent_name);
++            }
+         }
++
++        return false;
+     }
+ 
+     // after moving the files, remove any leftover empty directories
+-    if (!err)
++    auto const remove_empty_directories = [](std::string_view const path, tr_error* /*err*/)
+     {
+-        auto const remove_empty_directories = [](std::string_view const path, tr_error* /*err*/)
++        if (is_empty_folder(path))
+         {
+-            if (is_empty_folder(path))
++            // Since the files have already been moved, errors in this step
++            // are considered secondary and aren't propagated back in `error`.
++            // Log them instead.
++            if (auto log_error = tr_error{}; !tr_sys_path_remove(path, &log_error))
+             {
+-                // Since the files have already been moved, errors in this step
+-                // are considered secondary and aren't propagated back in `err`.
+-                // Log them instead.
+-                if (auto log_error = tr_error{}; !tr_sys_path_remove(path, &log_error))
+-                {
+-                    tr_logAddWarn(
+-                        fmt::format(
+-                            fmt::runtime(_("Couldn't remove '{path}': {error} ({error_code})")),
+-                            fmt::arg("path", path),
+-                            fmt::arg("error", log_error.message()),
+-                            fmt::arg("error_code", log_error.code())));
+-                }
++                tr_logAddWarn(
++                    fmt::format(
++                        fmt::runtime(_("Couldn't remove '{path}': {error} ({error_code})")),
++                        fmt::arg("path", path),
++                        fmt::arg("error", log_error.message()),
++                        fmt::arg("error_code", log_error.code())));
+             }
++        }
+ 
+-            return true;
+-        };
++        return true;
++    };
+ 
+-        remove(old_parent, parent_name, remove_empty_directories);
++    for (auto const& old_parent : old_parents)
++    {
++        // remove() sets the torrent's files aside before it cleans up, so skip
++        // a folder that still has some, e.g. because the new folder links to it.
++        if (!is_parent(old_parent) && !has_any_local_data(&old_parent, 1U))
++        {
++            remove(old_parent, parent_name, remove_empty_directories);
++        }
+     }
+ 
+-    return !err;
++    return true;
+ }
+ 
+ // ---
+diff --git a/libtransmission/torrent-files.h b/libtransmission/torrent-files.h
+index bb28f0214..951bd8201 100644
+--- a/libtransmission/torrent-files.h
++++ b/libtransmission/torrent-files.h
+@@ -11,6 +11,7 @@
+ #include <functional>
+ #include <iterator>
+ #include <optional>
++#include <span>
+ #include <string>
+ #include <string_view>
+ #include <utility>
+@@ -108,8 +109,11 @@ public:
+         return ret;
+     }
+ 
++    // Moves the torrent's files from all of `old_parents` to `parent_in`.
++    // `old_parents` are the folders the torrent uses; `parent_in` can be one of them.
++    // Refuses to replace files. If a file can't be moved, puts the others back.
+     bool move(
+-        std::string_view old_parent_in,
++        std::span<std::string_view const> old_parents,
+         std::string_view parent_in,
+         std::string_view parent_name = "",
+         tr_error* error = nullptr) const;
+@@ -174,6 +178,14 @@ public:
+     static constexpr std::string_view PartialFileSuffix = ".part";
+ 
+ private:
++    // pairs of old and new filenames
++    using moves_t = std::vector<std::pair<std::string, std::string>>;
++
++    [[nodiscard]] std::optional<moves_t> plan_moves(
++        std::span<std::string_view const> old_parents,
++        std::string_view parent,
++        tr_error* error) const;
++
+     struct file_t
+     {
+     public:
+diff --git a/libtransmission/torrent-queue.cc b/libtransmission/torrent-queue.cc
+index d0cd6b631..93e227605 100644
+--- a/libtransmission/torrent-queue.cc
++++ b/libtransmission/torrent-queue.cc
+@@ -7,6 +7,7 @@
+ #include <ranges>
+ #include <string>
+ #include <string_view>
++#include <utility>
+ #include <vector>
+ 
+ #include "libtransmission/torrent-queue.h"
+@@ -21,6 +22,18 @@ using namespace std::literals;
+ {
+     return tr_pathbuf{ config_dir, '/', "queue.json"sv };
+ }
++
++bool save_names(std::vector<std::string> const& names, std::string_view const config_dir)
++{
++    auto vec = tr_variant::Vector{};
++    vec.reserve(std::size(names));
++    for (auto const& name : names)
++    {
++        vec.emplace_back(name);
++    }
++
++    return tr_variant_serde::json().to_file(std::move(vec), get_file_path(config_dir));
++}
+ } // namespace
+ 
+ size_t tr_torrent_queue::add(tr_torrent_id_t const id)
+@@ -112,14 +125,14 @@ bool tr_torrent_queue::to_file()
+     }
+     set_dirty(false);
+ 
+-    auto vec = tr_variant::Vector{};
+-    vec.reserve(std::size(queue_));
++    auto names = std::vector<std::string>{};
++    names.reserve(std::size(queue_));
+     for (auto const id : queue_)
+     {
+-        vec.emplace_back(mediator_.store_filename(id));
++        names.emplace_back(mediator_.store_filename(id));
+     }
+ 
+-    return tr_variant_serde::json().to_file(std::move(vec), get_file_path(mediator_.config_dir()));
++    return save_names(names, mediator_.config_dir());
+ }
+ 
+ std::vector<std::string> tr_torrent_queue::from_file()
+@@ -146,5 +159,10 @@ std::vector<std::string> tr_torrent_queue::from_file()
+         }
+     }
+ 
++    if (std::erase_if(ret, [this](std::string const& name) { return mediator_.is_missing(name); }) != 0U)
++    {
++        save_names(ret, mediator_.config_dir());
++    }
++
+     return ret;
+ }
+diff --git a/libtransmission/torrent-queue.h b/libtransmission/torrent-queue.h
+index b576f8c47..5df0254fd 100644
+--- a/libtransmission/torrent-queue.h
++++ b/libtransmission/torrent-queue.h
+@@ -11,6 +11,7 @@
+ 
+ #include <cstddef>
+ #include <string>
++#include <string_view>
+ #include <vector>
+ 
+ #include "libtransmission/tr-macros.h"
+@@ -25,6 +26,9 @@ public:
+ 
+         [[nodiscard]] virtual std::string config_dir() const = 0;
+         [[nodiscard]] virtual std::string store_filename(tr_torrent_id_t id) const = 0;
++
++        // Returns false if it can't tell, e.g. because of a read error.
++        [[nodiscard]] virtual bool is_missing(std::string_view store_filename) const = 0;
+     };
+ 
+     explicit tr_torrent_queue(Mediator const& mediator)
+@@ -49,6 +53,8 @@ public:
+     }
+ 
+     bool to_file(); // NOLINT(modernize-use-nodiscard)
++
++    // Drops the names of files that are missing, also from the saved queue.
+     [[nodiscard]] std::vector<std::string> from_file();
+ 
+     static auto constexpr MinQueuePosition = size_t{};
 diff --git a/libtransmission/torrent.cc b/libtransmission/torrent.cc
-index a1f2a9eeb..0f70c27da 100644
+index a1f2a9eeb..1f517ffe3 100644
 --- a/libtransmission/torrent.cc
 +++ b/libtransmission/torrent.cc
-@@ -2389,8 +2389,36 @@ auto renameFindAffectedFiles(tr_torrent const* tor, std::string_view oldpath)
+@@ -594,6 +594,7 @@ void freeTorrent(tr_torrent* tor)
+     if (!session->isClosing())
+     {
+         session->torrent_queue().remove(tor->id());
++        session->torrent_queue().to_file();
+     }
+ 
+     delete tor;
+@@ -646,6 +647,13 @@ void tr_torrent::start(bool bypass_queue, std::optional<bool> has_any_local_data
+         return;
+     }
+ 
++    if (needs_verify_)
++    {
++        start_when_stable_ = true;
++        tr_torrentVerify(this);
++        return;
++    }
++
+     /* allow finished torrents to be resumed */
+     if (tr_torrentIsSeedRatioDone(this))
+     {
+@@ -1086,24 +1094,49 @@ tr_torrent* tr_torrentNew(tr_ctor* ctor, tr_torrent** setme_duplicate_of)
+ 
+ // --- Location
+ 
+-void tr_torrent::set_location_in_session_thread(std::string_view const path, bool move_from_old_path, int volatile* setme_state)
++namespace
++{
++namespace location_helpers
++{
++size_t buildSearchPathArray(tr_torrent const* tor, std::string_view* paths)
++{
++    auto* walk = paths;
++
++    if (auto const& path = tor->download_dir(); !std::empty(path))
++    {
++        *walk++ = path.sv();
++    }
++
++    if (auto const& path = tor->incomplete_dir(); !std::empty(path))
++    {
++        *walk++ = path.sv();
++    }
++
++    return walk - paths;
++}
++} // namespace location_helpers
++} // namespace
++
++void tr_torrent::set_location_in_session_thread(
++    std::string_view const path,
++    bool move_from_old_path,
++    SetLocationDoneCallback const& callback)
+ {
++    using namespace location_helpers;
++
+     TR_ASSERT(session->am_in_session_thread());
+ 
++    auto error = tr_error{};
+     auto ok = true;
+     if (move_from_old_path)
+     {
+-        if (setme_state != nullptr)
+-        {
+-            *setme_state = TR_LOC_MOVING;
+-        }
+-
+         // ensure the files are all closed and idle before moving
+         session->close_torrent_files(id());
+         session->verify_remove(this);
+ 
+-        auto error = tr_error{};
+-        ok = files().move(current_dir(), path, name(), &error);
++        auto old_dirs = std::array<std::string_view, 4>{};
++        auto const n_old_dirs = buildSearchPathArray(this, std::data(old_dirs));
++        ok = files().move(std::span{ old_dirs }.first(n_old_dirs), path, name(), &error);
+         if (error)
+         {
+             this->error().set_local_error(
+@@ -1120,6 +1153,12 @@ void tr_torrent::set_location_in_session_thread(std::string_view const path, boo
+     // tell the torrent where the files are
+     if (ok)
+     {
++        if (!move_from_old_path && !tr_sys_path_is_same(path, download_dir()) && files().has_any_local_data(&path, 1U))
++        {
++            session->verify_remove(this);
++            needs_verify_ = true;
++        }
++
+         set_download_dir(path);
+ 
+         if (move_from_old_path)
+@@ -1127,46 +1166,23 @@ void tr_torrent::set_location_in_session_thread(std::string_view const path, boo
+             incomplete_dir_.clear();
+             current_dir_ = download_dir();
+         }
+-    }
+-
+-    if (setme_state != nullptr)
+-    {
+-        *setme_state = ok ? TR_LOC_DONE : TR_LOC_ERROR;
+-    }
+-}
+-
+-namespace
+-{
+-namespace location_helpers
+-{
+-size_t buildSearchPathArray(tr_torrent const* tor, std::string_view* paths)
+-{
+-    auto* walk = paths;
+ 
+-    if (auto const& path = tor->download_dir(); !std::empty(path))
+-    {
+-        *walk++ = path.sv();
++        if (needs_verify_)
++        {
++            tr_torrentVerify(this);
++        }
+     }
+ 
+-    if (auto const& path = tor->incomplete_dir(); !std::empty(path))
++    if (callback)
+     {
+-        *walk++ = path.sv();
++        callback(error);
+     }
+-
+-    return walk - paths;
+ }
+-} // namespace location_helpers
+-} // namespace
+ 
+-void tr_torrent::set_location(std::string_view location, bool move_from_old_path, int volatile* setme_state)
++void tr_torrent::set_location(std::string_view location, bool move_from_old_path, SetLocationDoneCallback&& callback)
+ {
+-    if (setme_state != nullptr)
+-    {
+-        *setme_state = TR_LOC_MOVING;
+-    }
+-
+-    session->run_in_session_thread([this, loc = std::string(location), move_from_old_path, setme_state]()
+-                                   { set_location_in_session_thread(loc, move_from_old_path, setme_state); });
++    session->run_in_session_thread([this, loc = std::string(location), move_from_old_path, cb = std::move(callback)]()
++                                   { set_location_in_session_thread(loc, move_from_old_path, cb); });
+ }
+ 
+ void tr_torrentSetLocation(tr_torrent* tor, char const* location, bool move_from_old_path, int volatile* setme_state)
+@@ -1175,7 +1191,17 @@ void tr_torrentSetLocation(tr_torrent* tor, char const* location, bool move_from
+     tr_return_if_fail(location != nullptr);
+     tr_return_if_fail(*location != '\0');
+ 
+-    tor->set_location(location, move_from_old_path, setme_state);
++    if (setme_state == nullptr)
++    {
++        tor->set_location(location, move_from_old_path, {});
++        return;
++    }
++
++    *setme_state = TR_LOC_MOVING;
++    tor->set_location(
++        location,
++        move_from_old_path,
++        [setme_state](tr_error const& error) { *setme_state = error ? TR_LOC_ERROR : TR_LOC_DONE; });
+ }
+ 
+ std::optional<tr_torrent_files::FoundFile> tr_torrent::find_file(tr_file_index_t file_index) const
+@@ -1746,6 +1772,13 @@ void tr_torrent::VerifyMediator::on_verify_done(bool const aborted)
+                     return;
+                 }
+ 
++                // unless another verification has been queued since
++                if (tor->needs_verify_ && tor->verify_state_ == VerifyState::None)
++                {
++                    tor->needs_verify_ = false;
++                    tor->set_dirty();
++                }
++
+                 for (tr_file_index_t file = 0, n_files = tor->file_count(); file < n_files; ++file)
+                 {
+                     tor->update_file_path(file, {});
+@@ -1886,7 +1919,7 @@ void tr_torrent::recheck_completeness()
+ 
+             if (current_dir() == incomplete_dir())
+             {
+-                set_location(download_dir(), true, nullptr);
++                set_location(download_dir(), true, {});
+             }
+ 
+             done_(this, recent_change);
+@@ -2389,8 +2422,36 @@ auto renameFindAffectedFiles(tr_torrent const* tor, std::string_view oldpath)
      return indices;
  }
  
@@ -203,7 +1027,7 @@ index a1f2a9eeb..0f70c27da 100644
      tr_error_code_t err = 0;
  
      auto const base = tor->is_done() || std::empty(tor->incomplete_dir()) ? tor->download_dir() : tor->incomplete_dir();
-@@ -2409,21 +2437,14 @@ auto renamePath(tr_torrent const* tor, std::string_view oldpath, std::string_vie
+@@ -2409,21 +2470,14 @@ auto renamePath(tr_torrent const* tor, std::string_view oldpath, std::string_vie
              tr_pathbuf{ parent, '/', newname, tr_torrent_files::PartialFileSuffix } :
              tr_pathbuf{ parent, '/', newname };
  
@@ -230,6 +1054,86 @@ index a1f2a9eeb..0f70c27da 100644
      }
  
      return err;
+@@ -2659,6 +2713,18 @@ void tr_torrent::ResumeHelper::load_date_added(time_t when) noexcept
+ 
+ // ---
+ 
++bool tr_torrent::ResumeHelper::needs_verify() const noexcept
++{
++    return tor_.needs_verify_;
++}
++
++void tr_torrent::ResumeHelper::load_needs_verify(bool const val) noexcept
++{
++    tor_.needs_verify_ = val;
++}
++
++// ---
++
+ time_t tr_torrent::ResumeHelper::date_done() const noexcept
+ {
+     return tor_.date_done_;
+diff --git a/libtransmission/torrent.h b/libtransmission/torrent.h
+index 96da983df..2c20da0c5 100644
+--- a/libtransmission/torrent.h
++++ b/libtransmission/torrent.h
+@@ -77,6 +77,7 @@ struct tr_torrent
+         void load_date_done(time_t when) noexcept;
+         void load_download_dir(std::string_view dir) noexcept;
+         void load_incomplete_dir(std::string_view dir) noexcept;
++        void load_needs_verify(bool val) noexcept;
+         void load_seconds_downloading_before_current_start(time_t when) noexcept;
+         void load_seconds_seeding_before_current_start(time_t when) noexcept;
+         void load_start_when_stable(bool val) noexcept;
+@@ -87,6 +88,7 @@ struct tr_torrent
+         [[nodiscard]] time_t date_active() const noexcept;
+         [[nodiscard]] time_t date_added() const noexcept;
+         [[nodiscard]] time_t date_done() const noexcept;
++        [[nodiscard]] bool needs_verify() const noexcept;
+         [[nodiscard]] time_t seconds_downloading(time_t now) const noexcept;
+         [[nodiscard]] time_t seconds_seeding(time_t now) const noexcept;
+         [[nodiscard]] bool start_when_stable() const noexcept;
+@@ -146,6 +148,7 @@ struct tr_torrent
+ 
+     using labels_t = std::vector<tr_interned_string>;
+ 
++    using SetLocationDoneCallback = std::function<void(tr_error const&)>;
+     using VerifyDoneCallback = std::function<void(tr_torrent*)>;
+ 
+     class VerifyMediator : public tr_verify_worker::Mediator
+@@ -179,7 +182,8 @@ struct tr_torrent
+     {
+     }
+ 
+-    void set_location(std::string_view location, bool move_from_old_path, int volatile* setme_state);
++    // The callback is called in the session thread, with an error if the files couldn't be moved.
++    void set_location(std::string_view location, bool move_from_old_path, SetLocationDoneCallback&& callback);
+ 
+     void rename_path(std::string_view oldpath, std::string_view newname, tr_torrent_rename_done_func&& callback);
+ 
+@@ -1336,7 +1340,10 @@ private:
+ 
+     void update_file_path(tr_file_index_t file, std::optional<bool> has_file) const;
+ 
+-    void set_location_in_session_thread(std::string_view path, bool move_from_old_path, int volatile* setme_state);
++    void set_location_in_session_thread(
++        std::string_view path,
++        bool move_from_old_path,
++        SetLocationDoneCallback const& callback);
+ 
+     void rename_path_in_session_thread(
+         std::string_view oldpath,
+@@ -1446,6 +1453,10 @@ private:
+ 
+     bool needs_completeness_check_ = true;
+ 
++    // The torrent adopted files that it may not have written.
++    // Don't start until they're verified, to know which pieces to keep.
++    bool needs_verify_ = false;
++
+     bool sequential_download_ = false;
+ 
+     tr_piece_index_t sequential_download_from_piece_ = 0;
 diff --git a/libtransmission/utils.cc b/libtransmission/utils.cc
 index bacf78877..85e9538b7 100644
 --- a/libtransmission/utils.cc
@@ -873,6 +1777,290 @@ index 000000000..378bffcc1
 +{
 +    return impl_->is_idle();
 +}
+diff --git a/tests/libtransmission/move-test.cc b/tests/libtransmission/move-test.cc
+index 223728701..e42e09876 100644
+--- a/tests/libtransmission/move-test.cc
++++ b/tests/libtransmission/move-test.cc
+@@ -4,6 +4,7 @@
+ // License text can be found in the licenses/ folder.
+ 
+ #include <algorithm>
++#include <future>
+ #include <memory>
+ #include <string>
+ #include <string_view>
+@@ -14,6 +15,7 @@
+ #include <libtransmission/transmission.h>
+ 
+ #include <libtransmission/block-info.h>
++#include <libtransmission/file-utils.h> // tr_file_read()
+ #include <libtransmission/file.h> // tr_sys_path_*()
+ #include <libtransmission/inout.h>
+ #include <libtransmission/quark.h>
+@@ -196,4 +198,263 @@ TEST_F(MoveTest, setLocation)
+     tr_torrentRemove(tor, true);
+ }
+ 
++class SetLocationTest : public MoveTest
++{
++protected:
++    [[nodiscard]] static int setLocationAndWait(tr_torrent* tor, std::string_view const dir, bool const move)
++    {
++        auto volatile state = int{ TR_LOC_MOVING };
++        tr_torrentSetLocation(tor, tr_pathbuf{ dir }, move, &state);
++        EXPECT_TRUE(waitFor([&state]() { return state != TR_LOC_MOVING; }, MaxWaitMsec));
++        return state;
++    }
++
++    static void expectAllFilesIn(tr_torrent const* tor, std::string_view const dir)
++    {
++        for (tr_file_index_t i = 0, n = tr_torrentFileCount(tor); i < n; ++i)
++        {
++            auto const expected = tr_pathbuf{ dir, '/', tr_torrentFile(tor, i).name };
++            EXPECT_EQ(expected, tr_torrentFindFile(tor, i));
++        }
++    }
++
++    static void expectContents(std::string_view const filename, std::string_view const expected)
++    {
++        auto contents = std::vector<char>{};
++        EXPECT_TRUE(tr_file_read(filename, contents));
++        EXPECT_EQ(expected, std::string_view(std::data(contents), std::size(contents)));
++    }
++};
++
++TEST_F(SetLocationTest, refusesFolderWhereNameIsTaken)
++{
++    auto const target_dir = tr_pathbuf{ session_->configDir(), "/target"sv };
++    auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
++    blockingTorrentVerify(tor);
++    auto const old_dir = std::string{ tr_torrentGetDownloadDir(tor) };
++
++    // the last file, so that a move that starts anyway is noticed
++    auto const last = tr_torrentFileCount(tor) - 1U;
++    for (auto const suffix : { ""sv, tr_torrent_files::PartialFileSuffix })
++    {
++        auto const taken = tr_pathbuf{ target_dir, '/', tr_torrentFile(tor, last).name, suffix };
++        createFileWithContents(taken, "not ours"sv);
++
++        EXPECT_EQ(TR_LOC_ERROR, setLocationAndWait(tor, target_dir, true));
++        EXPECT_EQ(old_dir, tr_torrentGetDownloadDir(tor));
++        expectAllFilesIn(tor, old_dir);
++        expectContents(taken, "not ours"sv);
++        EXPECT_FALSE(tr_sys_path_exists(tr_pathbuf{ target_dir, '/', tr_torrentFile(tor, 0).name }));
++
++        EXPECT_TRUE(tr_sys_path_remove(taken));
++    }
++
++    // the folder it is already in
++    EXPECT_EQ(TR_LOC_DONE, setLocationAndWait(tor, old_dir, true));
++    expectAllFilesIn(tor, old_dir);
++
++    // the names are free again
++    EXPECT_EQ(TR_LOC_DONE, setLocationAndWait(tor, target_dir, true));
++    expectAllFilesIn(tor, target_dir);
++
++    tr_torrentRemove(tor, true);
++}
++
++TEST_F(SetLocationTest, refusesNameOfFileThatIsNotDownloadedYet)
++{
++    auto const target_dir = tr_pathbuf{ session_->configDir(), "/target"sv };
++    auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
++    blockingTorrentVerify(tor);
++    auto const old_dir = std::string{ tr_torrentGetDownloadDir(tor) };
++
++    EXPECT_TRUE(tr_sys_path_remove(tr_pathbuf{ old_dir, '/', tr_torrentFile(tor, 0).name }));
++    auto const taken = tr_pathbuf{ target_dir, '/', tr_torrentFile(tor, 0).name };
++    createFileWithContents(taken, "not ours"sv);
++
++    EXPECT_EQ(TR_LOC_ERROR, setLocationAndWait(tor, target_dir, true));
++    EXPECT_EQ(old_dir, tr_torrentGetDownloadDir(tor));
++    expectContents(taken, "not ours"sv);
++
++    tr_torrentRemove(tor, true);
++}
++
++TEST_F(SetLocationTest, usesFilesThatAreAlreadyThereWithoutMoving)
++{
++    auto const target_dir = tr_pathbuf{ session_->configDir(), "/target"sv };
++    auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
++    blockingTorrentVerify(tor);
++    auto const old_dir = std::string{ tr_torrentGetDownloadDir(tor) };
++
++    for (tr_file_index_t i = 0, n = tr_torrentFileCount(tor); i < n; ++i)
++    {
++        auto const file = tr_torrentFile(tor, i);
++        createFileWithContents(tr_pathbuf{ target_dir, '/', file.name }, std::string(file.length, '\0'));
++    }
++
++    EXPECT_EQ(TR_LOC_DONE, setLocationAndWait(tor, target_dir, false));
++    expectAllFilesIn(tor, target_dir);
++    EXPECT_TRUE(tr_sys_path_exists(tr_pathbuf{ old_dir, '/', tr_torrentFile(tor, 0).name }));
++    blockingTorrentVerify(tor);
++    EXPECT_EQ(0, tr_torrentStat(tor).left_until_done);
++
++    tr_torrentRemove(tor, true);
++}
++
++TEST_F(SetLocationTest, putsFilesBackWhenMoveFails)
++{
++    auto const target_dir = tr_pathbuf{ session_->configDir(), "/target"sv };
++    auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
++    blockingTorrentVerify(tor);
++    auto const old_dir = std::string{ tr_torrentGetDownloadDir(tor) };
++
++    // a folder can't be moved as a file, so the move fails after the other files
++    auto const last = tr_torrentFileCount(tor) - 1U;
++    auto const blocker = tr_pathbuf{ old_dir, '/', tr_torrentFile(tor, last).name };
++    EXPECT_TRUE(tr_sys_path_remove(blocker));
++    EXPECT_TRUE(tr_sys_dir_create(blocker, 0, 0777));
++
++    EXPECT_EQ(TR_LOC_ERROR, setLocationAndWait(tor, target_dir, true));
++    EXPECT_EQ(old_dir, tr_torrentGetDownloadDir(tor));
++    expectAllFilesIn(tor, old_dir);
++    for (tr_file_index_t i = 0; i <= last; ++i)
++    {
++        EXPECT_FALSE(tr_sys_path_exists(tr_pathbuf{ target_dir, '/', tr_torrentFile(tor, i).name }));
++    }
++
++    // nothing of the failed move is in the way of the next one
++    EXPECT_TRUE(tr_sys_path_remove(blocker));
++    EXPECT_EQ(TR_LOC_DONE, setLocationAndWait(tor, target_dir, true));
++
++    tr_torrentRemove(tor, true);
++}
++
++TEST_F(SetLocationTest, verifiesFilesInTheNewFolder)
++{
++    tr_sessionSetIncompleteFileNamingEnabled(session_, false); // it would rename the file
++    auto const target_dir = tr_pathbuf{ session_->configDir(), "/target"sv };
++    auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
++    blockingTorrentVerify(tor);
++    ASSERT_EQ(0U, tr_torrentStat(tor).left_until_done);
++
++    // the new folder has other data in one of the files
++    auto const other = std::string(tr_torrentFile(tor, 0).length, 'x');
++    auto const filename = tr_pathbuf{ target_dir, '/', tr_torrentFile(tor, 0).name };
++    createFileWithContents(filename, other);
++
++    EXPECT_EQ(TR_LOC_DONE, setLocationAndWait(tor, target_dir, false));
++    auto const is_checked = [tor]()
++    {
++        auto const stat = tr_torrentStat(tor);
++        return stat.activity == TR_STATUS_STOPPED && stat.left_until_done != 0U;
++    };
++    EXPECT_TRUE(waitFor(is_checked, MaxWaitMsec));
++    EXPECT_EQ(tor->total_size(), tr_torrentStat(tor).left_until_done);
++    expectContents(filename, other);
++
++    tr_torrentRemove(tor, false);
++}
++
++TEST_F(SetLocationTest, verifiesBeforeStartingIfInterrupted)
++{
++    auto const target_dir = std::string{ session_->configDir() } + "/target";
++    auto* tor = zeroTorrentInit(ZeroTorrentState::Complete);
++    blockingTorrentVerify(tor);
++    for (tr_file_index_t i = 0, n = tr_torrentFileCount(tor); i < n; ++i)
++    {
++        auto const file = tr_torrentFile(tor, i);
++        createFileWithContents(tr_pathbuf{ target_dir, '/', file.name }, std::string(file.length, 'x'));
++    }
++
++    // In one go, so that the result of the check can't be used in between.
++    auto const store_file = std::string{ tor->store_file() };
++    auto const resume_file = std::string{ tor->resume_file() };
++    auto store = std::vector<char>{};
++    auto resume = std::vector<char>{};
++    auto done = std::promise<void>{};
++    session_->run_in_session_thread(
++        [&]()
++        {
++            tor->set_location(target_dir, false, {});
++            tr_torrentStop(tor);
++            EXPECT_TRUE(tr_file_read(store_file, store));
++            EXPECT_TRUE(tr_file_read(resume_file, resume));
++            done.set_value();
++        });
++    done.get_future().wait();
++
++    // load it again, as after a restart
++    tr_torrentRemove(tor, false);
++    ASSERT_TRUE(waitFor([this]() { return std::size(session_->torrents()) == 0U; }, MaxWaitMsec));
++    createFileWithContents(store_file, std::data(store), std::size(store));
++    createFileWithContents(resume_file, std::data(resume), std::size(resume));
++    auto* const ctor = tr_ctorNew(session_);
++    EXPECT_TRUE(ctor->set_metainfo_from_file(store_file));
++    tr_ctorSetPaused(ctor, TR_FORCE, false);
++    tor = createTorrentAndWaitForVerifyDone(ctor);
++    tr_ctorFree(ctor);
++
++    EXPECT_TRUE(waitFor([tor]() { return tr_torrentStat(tor).activity == TR_STATUS_DOWNLOAD; }, MaxWaitMsec));
++    EXPECT_EQ(tor->total_size(), tr_torrentStat(tor).left_until_done);
++
++    tr_torrentRemove(tor, true);
++}
++
++class SplitTorrentTest : public SetLocationTest
++{
++protected:
++    void SetUp() override
++    {
++        auto* const map = settings()->get_if<tr_variant::Map>();
++        map->insert_or_assign(TR_KEY_download_dir, "Downloads"sv);
++        map->insert_or_assign(TR_KEY_incomplete_dir, "Incomplete"sv);
++        map->insert_or_assign(TR_KEY_incomplete_dir_enabled, true);
++        SetLocationTest::SetUp();
++    }
++};
++
++// Without its first file, a torrent uses the incomplete dir for new files,
++// and still uses its other files in the download dir.
++TEST_F(SplitTorrentTest, finishesWhenItsOtherFilesAreInTheDownloadDir)
++{
++    auto const download_dir = std::string{ tr_sessionGetDownloadDir(session_) };
++    auto const incomplete_dir = std::string{ tr_sessionGetIncompleteDir(session_) };
++    auto* const tor = zeroTorrentInit(ZeroTorrentState::NoFiles);
++    ASSERT_EQ(incomplete_dir, tr_torrentGetCurrentDir(tor));
++
++    for (tr_file_index_t i = 0, n = tr_torrentFileCount(tor); i < n; ++i)
++    {
++        auto const file = tr_torrentFile(tor, i);
++        auto const& dir = i == 0 ? incomplete_dir : download_dir;
++        createFileWithContents(tr_pathbuf{ dir, '/', file.name }, std::string(file.length, '\0'));
++    }
++
++    blockingTorrentVerify(tor);
++    EXPECT_TRUE(waitFor([tor, &download_dir]() { return tr_torrentGetCurrentDir(tor) == download_dir; }, MaxWaitMsec));
++    EXPECT_EQ(0, tr_torrentStat(tor).left_until_done);
++    EXPECT_EQ(tr_stat::Error::Ok, tr_torrentStat(tor).error);
++    expectAllFilesIn(tor, download_dir);
++    EXPECT_FALSE(tr_sys_path_exists(tr_pathbuf{ incomplete_dir, '/', tr_torrentFile(tor, 0).name }));
++
++    tr_torrentRemove(tor, true);
++}
++
++TEST_F(SplitTorrentTest, movesFilesFromBothFolders)
++{
++    auto const download_dir = std::string{ tr_sessionGetDownloadDir(session_) };
++    auto const incomplete_dir = std::string{ tr_sessionGetIncompleteDir(session_) };
++    auto const target_dir = tr_pathbuf{ session_->configDir(), "/target"sv };
++    auto* const tor = zeroTorrentInit(ZeroTorrentState::NoFiles);
++    createFileWithContents(tr_pathbuf{ incomplete_dir, '/', tr_torrentFile(tor, 0).name }, "not finished"sv);
++    createFileWithContents(tr_pathbuf{ download_dir, '/', tr_torrentFile(tor, 1).name }, std::string(4096U, '\0'));
++
++    EXPECT_EQ(TR_LOC_DONE, setLocationAndWait(tor, target_dir, true));
++    for (tr_file_index_t i = 0; i < 2; ++i)
++    {
++        auto const expected = tr_pathbuf{ target_dir, '/', tr_torrentFile(tor, i).name };
++        EXPECT_EQ(expected, tr_torrentFindFile(tor, i));
++    }
++
++    tr_torrentRemove(tor, true);
++}
++
+ } // namespace tr::test
 diff --git a/tests/libtransmission/rename-test.cc b/tests/libtransmission/rename-test.cc
 index cf5525e88..dad247bf9 100644
 --- a/tests/libtransmission/rename-test.cc
@@ -904,3 +2092,301 @@ index cf5525e88..dad247bf9 100644
      // cleanup
      tr_ctorFree(ctor);
      torrentRemoveAndWait(tor, 0);
+diff --git a/tests/libtransmission/rpc-test.cc b/tests/libtransmission/rpc-test.cc
+index 59d17bef3..53fcf4a4a 100644
+--- a/tests/libtransmission/rpc-test.cc
++++ b/tests/libtransmission/rpc-test.cc
+@@ -302,11 +302,55 @@ TEST_F(RpcTest, idAsync)
+         }
+ 
+         // cleanup
+-        tr_torrentRemove(tor, false);
++        tr_torrentRemove(tor, true);
+         EXPECT_TRUE(waitFor([this] { return std::empty(session_->torrents()); }, 5s));
+     }
+ }
+ 
++TEST_F(RpcTest, torrentSetLocationReportsRefusedMove)
++{
++    auto const location = tr_pathbuf{ session_->configDir(), "/target"sv };
++    auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
++    ASSERT_NE(nullptr, tor);
++
++    auto const set_location = [this, tor, &location]()
++    {
++        auto params_map = tr_variant::Map{ 3U };
++        params_map.try_emplace(TR_KEY_ids, tor->id());
++        params_map.try_emplace(TR_KEY_location, location.sv());
++        params_map.try_emplace(TR_KEY_move, true);
++        auto request_map = tr_variant::Map{ 4U };
++        request_map.try_emplace(TR_KEY_jsonrpc, JsonRpc::Version);
++        request_map.try_emplace(TR_KEY_id, 1);
++        request_map.try_emplace(TR_KEY_method, tr_variant::unmanaged_string(TR_KEY_torrent_set_location));
++        request_map.try_emplace(TR_KEY_params, std::move(params_map));
++
++        auto request = tr_variant{ std::move(request_map) };
++        auto promise = std::promise<tr_variant>{};
++        auto future = promise.get_future();
++        tr_rpc_request_exec(session_, request, [&promise](tr_variant&& resp) { promise.set_value(std::move(resp)); });
++        return future.get();
++    };
++
++    auto const taken = tr_pathbuf{ location, '/', tr_torrentFile(tor, 0).name };
++    createFileWithContents(taken, "not ours"sv);
++    auto response = set_location();
++    auto const* response_map = response.get_if<tr_variant::Map>();
++    ASSERT_NE(nullptr, response_map);
++    auto const* const error = response_map->find_if<tr_variant::Map>(TR_KEY_error);
++    ASSERT_NE(nullptr, error);
++    EXPECT_EQ(JsonRpc::Error::SYSTEM_ERROR, error->value_if<int64_t>(TR_KEY_code));
++
++    EXPECT_TRUE(tr_sys_path_remove(taken));
++    response = set_location();
++    response_map = response.get_if<tr_variant::Map>();
++    ASSERT_NE(nullptr, response_map);
++    EXPECT_EQ(std::end(*response_map), response_map->find(TR_KEY_error));
++    EXPECT_EQ(location, tr_torrentGetCurrentDir(tor));
++
++    tr_torrentRemove(tor, true);
++}
++
+ TEST_F(RpcTest, tagAsyncLegacy)
+ {
+     auto* tor = zeroTorrentInit(ZeroTorrentState::Complete);
+diff --git a/tests/libtransmission/session-test.cc b/tests/libtransmission/session-test.cc
+index b00894314..ae2408e77 100644
+--- a/tests/libtransmission/session-test.cc
++++ b/tests/libtransmission/session-test.cc
+@@ -7,16 +7,19 @@
+ #include <cstdlib>
+ #include <cstring>
+ #include <ctime>
++#include <future>
+ #include <initializer_list>
+ #include <memory>
+ #include <string>
+ #include <string_view>
++#include <vector>
+ 
+ #include <gtest/gtest.h>
+ 
+ #include <libtransmission/transmission.h>
+ 
+ #include <libtransmission/crypto-utils.h>
++#include <libtransmission/file-utils.h>
+ #include <libtransmission/quark.h>
+ #include <libtransmission/session-id.h>
+ #include <libtransmission/session.h>
+@@ -372,6 +375,37 @@ namespace
+ // Two sessions on one config dir overwrite each other's settings, resume files
+ // and stats. The second still starts; all it can do is report. `session_`
+ // already holds this dir.
++TEST_F(SessionTest, removedTorrentLeavesTheSavedQueue)
++{
++    auto* const removed = zeroTorrentInit(ZeroTorrentState::NoFiles);
++    auto* const kept = torrentInitFromFile("ubuntu-20.04.4-desktop-amd64.iso.torrent"sv);
++    auto const expected = "[\n    \"" + kept->store_filename() + "\"\n]";
++    tr_torrentRemove(removed, false);
++    ASSERT_TRUE(waitFor([this]() { return std::size(session_->torrents()) == 1U; }, 5s));
++
++    auto contents = std::vector<char>{};
++    auto done = std::promise<void>{};
++    session_->run_in_session_thread(
++        [this, &contents, &done]()
++        {
++            EXPECT_TRUE(tr_file_read(tr_pathbuf{ session_->configDir(), "/queue.json"sv }, contents));
++            done.set_value();
++        });
++    done.get_future().wait();
++    EXPECT_EQ(expected, std::string(std::data(contents), std::size(contents)));
++}
++
++TEST_F(SessionTest, queueKeepsNamesOfFilesThatCannotBeLoaded)
++{
++    createFileWithContents(tr_pathbuf{ session_->torrentDir(), "/broken.torrent"sv }, "not a torrent"sv);
++    auto const queue_file = tr_pathbuf{ session_->configDir(), "/queue.json"sv };
++    createFileWithContents(queue_file, R"(["gone.torrent", "broken.torrent"])"sv);
++
++    auto const expected = std::vector<std::string>{ "broken.torrent" };
++    EXPECT_EQ(expected, session_->torrent_queue().from_file());
++    EXPECT_EQ(expected, session_->torrent_queue().from_file());
++}
++
+ TEST_F(SessionTest, doesNotOwnAConfigDirAnotherSessionHolds)
+ {
+     EXPECT_FALSE(startsOwningConfigDir(sandboxDir(), quietSettings()));
+diff --git a/tests/libtransmission/torrent-files-test.cc b/tests/libtransmission/torrent-files-test.cc
+index ebaddc008..a2dfd0bcb 100644
+--- a/tests/libtransmission/torrent-files-test.cc
++++ b/tests/libtransmission/torrent-files-test.cc
+@@ -5,6 +5,7 @@
+ 
+ #include <array>
+ #include <cassert>
++#include <cerrno>
+ #include <cstddef> // size_t
+ #include <cstdint> // uint64_t
+ #include <string>
+@@ -12,10 +13,16 @@
+ #include <utility>
+ #include <vector>
+ 
++#ifndef _WIN32
++#include <unistd.h> // symlink()
++#endif
++
+ #include <gtest/gtest.h>
+ 
+ #include <libtransmission/transmission.h>
+ 
++#include <libtransmission/error.h>
++#include <libtransmission/file-utils.h>
+ #include <libtransmission/file.h>
+ #include <libtransmission/torrent-files.h>
+ #include <libtransmission/torrent-metainfo.h>
+@@ -137,6 +144,97 @@ TEST_F(TorrentFilesTest, find)
+     EXPECT_FALSE(files.find(file_index, std::data(search_path), std::size(search_path)));
+ }
+ 
++TEST_F(TorrentFilesTest, moveKeepsFilesInTheNewFolder)
++{
++    auto const old_dir = tr_pathbuf{ sandboxDir(), "/old"sv };
++    auto const new_dir = tr_pathbuf{ sandboxDir(), "/new"sv };
++    auto files = tr_torrent_files{};
++    files.add("a", 1);
++    files.add("b", 1);
++    createFileWithContents(tr_pathbuf{ old_dir, "/a"sv }, "1"sv);
++    createFileWithContents(tr_pathbuf{ new_dir, "/b"sv }, "2"sv);
++
++    // "b" could be anyone's
++    auto const only_old = std::array{ old_dir.sv() };
++    auto error = tr_error{};
++    EXPECT_FALSE(files.move(only_old, new_dir, "", &error));
++    EXPECT_EQ(EEXIST, error.code());
++    EXPECT_TRUE(tr_sys_path_exists(tr_pathbuf{ old_dir, "/a"sv }));
++    EXPECT_FALSE(tr_sys_path_exists(tr_pathbuf{ new_dir, "/a"sv }));
++
++    // "a" is in both folders, so one of them isn't the torrent's
++    createFileWithContents(tr_pathbuf{ new_dir, "/a"sv }, "3"sv);
++    auto const both = std::array{ old_dir.sv(), new_dir.sv() };
++    EXPECT_FALSE(files.move(both, new_dir));
++    EXPECT_FALSE(files.move(both, tr_pathbuf{ sandboxDir(), "/third"sv }));
++    auto contents = std::vector<char>{};
++    EXPECT_TRUE(tr_file_read(tr_pathbuf{ new_dir, "/a"sv }, contents));
++    EXPECT_EQ("3"sv, std::string_view(std::data(contents), std::size(contents)));
++    EXPECT_TRUE(tr_sys_path_remove(tr_pathbuf{ new_dir, "/a"sv }));
++
++    // "b" is the torrent's own
++    EXPECT_TRUE(files.move(both, new_dir));
++    EXPECT_TRUE(tr_sys_path_exists(tr_pathbuf{ new_dir, "/a"sv }));
++    EXPECT_TRUE(tr_sys_path_exists(tr_pathbuf{ new_dir, "/b"sv }));
++}
++
++TEST_F(TorrentFilesTest, moveCollectsFilesFromAllOldFolders)
++{
++    auto const dirs = std::array{ tr_pathbuf{ sandboxDir(), "/one"sv }, tr_pathbuf{ sandboxDir(), "/two"sv } };
++    auto const old_dirs = std::array{ dirs[0].sv(), dirs[1].sv() };
++    auto const new_dir = tr_pathbuf{ sandboxDir(), "/new"sv };
++    auto files = tr_torrent_files{};
++    files.add("t/a", 1);
++    files.add("t/b", 1);
++    createFileWithContents(tr_pathbuf{ dirs[0], "/t/a"sv }, "1"sv);
++    createFileWithContents(tr_pathbuf{ dirs[1], "/t/b.part"sv }, "2"sv);
++
++    EXPECT_TRUE(files.move(old_dirs, new_dir, "t"));
++    EXPECT_TRUE(tr_sys_path_exists(tr_pathbuf{ new_dir, "/t/a"sv }));
++    EXPECT_TRUE(tr_sys_path_exists(tr_pathbuf{ new_dir, "/t/b.part"sv }));
++    EXPECT_FALSE(tr_sys_path_exists(tr_pathbuf{ dirs[0], "/t"sv }));
++    EXPECT_FALSE(tr_sys_path_exists(tr_pathbuf{ dirs[1], "/t"sv }));
++}
++
++// Has to hold whether or not the volume tells the names apart.
++TEST_F(TorrentFilesTest, moveHandlesNamesThatDifferOnlyInCase)
++{
++    auto const old_dir = tr_pathbuf{ sandboxDir(), "/old"sv };
++    auto files = tr_torrent_files{};
++    files.add("t/A", 1);
++    files.add("t/a", 1);
++    createFileWithContents(tr_pathbuf{ old_dir, "/t/A"sv }, "1"sv);
++    createFileWithContents(tr_pathbuf{ old_dir, "/t/a"sv }, "1"sv);
++
++    // to another folder, and then to the same name in capitals
++    auto const new_dir = tr_pathbuf{ sandboxDir(), "/new"sv };
++    auto const new_dir_in_capitals = tr_pathbuf{ sandboxDir(), "/NEW"sv };
++    EXPECT_TRUE(files.move(std::array{ old_dir.sv() }, new_dir, "t"));
++    EXPECT_TRUE(files.move(std::array{ new_dir.sv() }, new_dir_in_capitals, "t"));
++    for (auto const name : { "/t/A"sv, "/t/a"sv })
++    {
++        EXPECT_FALSE(tr_sys_path_exists(tr_pathbuf{ old_dir, name }));
++        EXPECT_TRUE(tr_sys_path_exists(tr_pathbuf{ new_dir_in_capitals, name }));
++    }
++}
++
++#ifndef _WIN32
++TEST_F(TorrentFilesTest, moveKeepsFilesThatTheNewFolderLinksTo)
++{
++    auto const old_dir = tr_pathbuf{ sandboxDir(), "/old"sv };
++    auto const new_dir = tr_pathbuf{ sandboxDir(), "/new"sv };
++    auto files = tr_torrent_files{};
++    files.add("t/a", 1);
++    auto const filename = tr_pathbuf{ old_dir, "/t/a"sv };
++    createFileWithContents(filename, "1"sv);
++    EXPECT_TRUE(tr_sys_dir_create(new_dir, 0, 0777));
++    EXPECT_EQ(0, symlink(tr_pathbuf{ old_dir, "/t"sv }.c_str(), tr_pathbuf{ new_dir, "/t"sv }.c_str()));
++
++    EXPECT_TRUE(files.move(std::array{ old_dir.sv() }, new_dir, "t"));
++    EXPECT_TRUE(tr_sys_path_exists(filename));
++}
++#endif
++
+ TEST_F(TorrentFilesTest, hasAnyLocalData)
+ {
+     static auto constexpr Contents = "hello"sv;
+diff --git a/tests/libtransmission/torrent-queue-test.cc b/tests/libtransmission/torrent-queue-test.cc
+index 0d84816e4..6a6a6d215 100644
+--- a/tests/libtransmission/torrent-queue-test.cc
++++ b/tests/libtransmission/torrent-queue-test.cc
+@@ -6,6 +6,8 @@
+ #include <fstream>
+ #include <map>
+ #include <memory>
++#include <set>
++#include <string>
+ #include <string_view>
+ #include <vector>
+ 
+@@ -42,11 +44,17 @@ struct TorrentQueueTest : public tr::test::SandboxedTest
+             return {};
+         }
+ 
++        [[nodiscard]] bool is_missing(std::string_view store_filename) const override
++        {
++            return test_.missing_.contains(store_filename);
++        }
++
+     private:
+         TorrentQueueTest const& test_;
+     };
+ 
+     std::map<tr_torrent_id_t, tr_torrent const&> torrents_;
++    std::set<std::string_view> missing_;
+ 
+     MockMediator mediator_{ *this };
+ 
+@@ -180,3 +188,16 @@ TEST_F(TorrentQueueTest, toFromFile)
+         EXPECT_EQ(filenames[i], owned[i]->store_filename());
+     }
+ }
++
++TEST_F(TorrentQueueTest, fromFileDropsMissingNames)
++{
++    createFileWithContents(sandboxDir() + "/queue.json", R"(["a.torrent", "b.torrent", "c.magnet"])"sv);
++    missing_ = { "b.torrent"sv };
++
++    auto const expected = std::vector<std::string>{ "a.torrent", "c.magnet" };
++    EXPECT_EQ(expected, tr_torrent_queue{ mediator_ }.from_file());
++
++    // it's gone from the saved queue too
++    missing_.clear();
++    EXPECT_EQ(expected, tr_torrent_queue{ mediator_ }.from_file());
++}

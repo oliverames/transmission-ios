@@ -21,11 +21,11 @@ void TRSaveTransfers(tr_session* session);
 /// Saves as above, once the engine has carried out the work already queued on its session thread.
 void TRSaveTransfersAfterQueuedWork(tr_session* session);
 
-/// Writes only the list of transfers, once the queued work is done. Cheap enough to call for each of many removals.
+/// Writes only the list of transfers, once the queued work is done.
 void TRSaveTransferListAfterQueuedWork(tr_session* session);
 
 /// Moves a transfer and its files on the session thread, saves the result, and reports it from that thread.
-/// The engine replaces files that have the same name, so check for them first.
+/// The engine refuses if the folder has files with the same names, so check for them first to offer a choice.
 void TRMoveTransfer(tr_session* session, int torrent_id, std::string folder, std::function<void(bool, std::string)> done);
 
 /// Where the engine keeps the .torrent and .magnet file of every transfer.
