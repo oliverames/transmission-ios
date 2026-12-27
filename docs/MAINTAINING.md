@@ -29,7 +29,7 @@ What the code and the README do not say. Open work is in the [issues](https://gi
 **Checked only in the simulator:** copying to Files, widgets, Create Torrent, and folding an iPhone Duo.
 
 **Never checked on a device:** the finish notification, Control Center, Shortcuts, and the rest of [#5](https://github.com/oliverames/transmission-ios/issues/5).
-**Never checked on a device:** folding, copying to Files, widgets, the finish notification, Control Center, Shortcuts, and the rest of [#5](https://github.com/oliverames/transmission-ios/issues/5).
+
 **Next:**
 
 1. Review and merge the branch `list-on-return` ([#13](https://github.com/oliverames/transmission-ios/issues/13)).
