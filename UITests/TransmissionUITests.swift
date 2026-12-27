@@ -56,5 +56,16 @@ final class TransmissionUITests: XCTestCase {
 
         app.buttons["Settings"].firstMatch.tap()
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 3))
+
+        // Every category opens its page. Side by side there is no Back button.
+        for category in ["General", "Transfers", "Groups", "Bandwidth", "Peers", "Network", "Remote", "About"] {
+            app.collectionViews.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", category)).firstMatch.tap()
+            XCTAssertTrue(app.navigationBars[category].waitForExistence(timeout: 3), category)
+            let back = app.navigationBars[category].buttons["BackButton"]
+            if back.exists {
+                back.tap()
+                XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 3))
+            }
+        }
     }
 }

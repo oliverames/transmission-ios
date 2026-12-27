@@ -63,10 +63,8 @@ struct RootView: View {
             }
 
             Tab(AppTab.settings.title, systemImage: AppTab.settings.symbolName, value: AppTab.settings) {
-                NavigationStack {
-                    SettingsView()
-                }
-                .tint(TransmissionTheme.actionTint)
+                SettingsView()
+                    .tint(TransmissionTheme.actionTint)
             }
         }
         .tabViewStyle(.sidebarAdaptable)
@@ -97,7 +95,7 @@ struct RootView: View {
                 CreateTorrentSheet()
             case .groups:
                 NavigationStack {
-                    TransferGroupsSettingsView()
+                    GroupsSettingsView()
                 }
             }
         }
@@ -161,7 +159,7 @@ struct RootView: View {
             selectedTab = .activity
         case "log":
             selectedTab = .log
-        case "settings":
+        case _ where target.hasPrefix("settings"):
             selectedTab = .settings
         case "quick-limits":
             selectedTab = .transfers
