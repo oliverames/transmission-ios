@@ -339,6 +339,8 @@ typedef NS_ENUM(NSInteger, TRNameUse) {
 - (void)saveSettings;
 /// Saves the progress of every transfer, so it survives iOS ending the app.
 - (void)saveTransfers;
+/// The same without waiting for it, for saving now and then while transfers run.
+- (void)saveTransfersInBackground;
 /// Returns once the engine has carried out what it was asked so far, such as pausing. Waits two seconds at most.
 - (void)waitForQueuedWork;
 

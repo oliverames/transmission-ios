@@ -740,6 +740,12 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
     TRSaveTransfers(_session);
 }
 
+- (void)saveTransfersInBackground
+{
+    auto const lock = std::lock_guard{ _sessionMutex };
+    TRSaveTransfersAfterQueuedWork(_session);
+}
+
 - (void)waitForQueuedWork
 {
     auto const lock = std::lock_guard{ _sessionMutex };
@@ -1000,6 +1006,7 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
         TRKeepApart(tor, true);
     }
     TRSaveNewTransfer(tor);
+    TRSaveTransferListAfterQueuedWork(_session);
 
     return static_cast<NSInteger>(tr_torrentId(tor));
 }
@@ -1072,6 +1079,7 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
 
     tr_torrentSetPriority(tor, static_cast<tr_priority_t>(priority));
     TRSaveNewTransfer(tor);
+    TRSaveTransferListAfterQueuedWork(_session);
     return static_cast<NSInteger>(tr_torrentId(tor));
 }
 

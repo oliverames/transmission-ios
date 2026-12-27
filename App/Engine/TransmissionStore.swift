@@ -32,6 +32,7 @@ final class TransmissionStore {
     private(set) var portForwardingState: TRPortForwardingState = .unmapped
     private(set) var portCheckStatus: PortCheckStatus = .unknown
     private(set) var logEntries: [LogEntryItem] = []
+    @ObservationIgnored private var lastProgressSave = Date.now
     @ObservationIgnored private var searchStarts: [Int: Date] = [:]
     @ObservationIgnored private var arrivals = ArrivalWatch()
     private(set) var globalSpeedHistory: [SpeedSample] = []
@@ -579,6 +580,13 @@ final class TransmissionStore {
 
         let newLogs = bridge.drainLogMessages().map { LogEntryItem(snapshot: $0) }
         if !newLogs.isEmpty { log(newLogs) }
+
+        // iOS can end the app without warning, and what the engine hasn't noted by then is downloaded again.
+        // By itself, it notes the progress only every six minutes.
+        if activeTorrentCount > 0, now.timeIntervalSince(lastProgressSave) >= 30 {
+            lastProgressSave = now
+            bridge.saveTransfersInBackground()
+        }
 
         copyFinishedDownloads()
         syncSystemIntegrations()
