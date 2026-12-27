@@ -436,27 +436,32 @@ static NSString* TRMagnetMarks(NSString* configDir)
     return [configDir stringByAppendingPathComponent:@"MagnetsWithoutDetails"];
 }
 
-/// Marks a magnet link that has no details, or removes the mark.
-static void TRMarkMagnet(NSString* configDir, tr_session* session, tr_torrent_id_t torrentId, bool marks)
+/// Call when a transfer is removed. The same torrent can be added again, and a mark that stayed would send it away from
+/// its own files at the next launch.
+static void TRForgetMagnetMark(NSString* configDir, tr_torrent const* tor)
+{
+    NSString* hash = TRNSStringFromStd(std::string{ tr_torrentView(tor).hash_string });
+    [NSFileManager.defaultManager removeItemAtPath:[TRMagnetMarks(configDir) stringByAppendingPathComponent:hash] error:nil];
+}
+
+/// Marks a transfer that has no details, and removes the mark of one that has them.
+static void TRUpdateMagnetMark(NSString* configDir, tr_session* session, tr_torrent_id_t torrentId)
 {
     auto const engineLock = TRLockEngine(session);
     auto const* tor = tr_torrentFindFromId(session, torrentId);
-    if (tor == nullptr || (marks && tr_torrentHasMetadata(tor)))
+    if (tor == nullptr)
     {
         return;
     }
-    NSFileManager* manager = NSFileManager.defaultManager;
+    if (tr_torrentHasMetadata(tor))
+    {
+        TRForgetMagnetMark(configDir, tor);
+        return;
+    }
     NSString* folder = TRMagnetMarks(configDir);
-    NSString* mark = [folder stringByAppendingPathComponent:TRNSStringFromStd(std::string{ tr_torrentView(tor).hash_string })];
-    if (marks)
-    {
-        [manager createDirectoryAtPath:folder withIntermediateDirectories:YES attributes:nil error:nil];
-        [manager createFileAtPath:mark contents:nil attributes:nil];
-    }
-    else
-    {
-        [manager removeItemAtPath:mark error:nil];
-    }
+    [NSFileManager.defaultManager createDirectoryAtPath:folder withIntermediateDirectories:YES attributes:nil error:nil];
+    NSString* hash = TRNSStringFromStd(std::string{ tr_torrentView(tor).hash_string });
+    [NSFileManager.defaultManager createFileAtPath:[folder stringByAppendingPathComponent:hash] contents:nil attributes:nil];
 }
 
 /// Call before the engine loads its transfers. Pauses those that got their details without having their name checked,
@@ -727,7 +732,7 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
         {
             // The engine knows the names now, and looks for the files, checks and opens them only after this.
             TRKeepApartIfTaken(weakSelf, session, tor_id, false);
-            TRMarkMagnet(configDir, session, tor_id, false);
+            TRUpdateMagnetMark(configDir, session, tor_id);
             dispatch_async(dispatch_get_main_queue(), ^{
                 TRSessionBridge* strongSelf = weakSelf;
                 if (strongSelf != nil && strongSelf.onMetadataRetrieved != nil)
@@ -784,11 +789,19 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
             if (type == TR_RPC_TORRENT_ADDED && tor_id)
             {
                 TRKeepApartIfTaken(weakSelf, session, *tor_id, true);
-                TRMarkMagnet(configDir, session, *tor_id, true);
+                TRUpdateMagnetMark(configDir, session, *tor_id);
                 auto const engineLock = TRLockEngine(session);
                 if (auto* tor = tr_torrentFindFromId(session, *tor_id); tor != nullptr)
                 {
                     TRSaveNewTransfer(tor);
+                }
+            }
+            if ((type == TR_RPC_TORRENT_REMOVING || type == TR_RPC_TORRENT_TRASHING) && tor_id)
+            {
+                auto const engineLock = TRLockEngine(session);
+                if (auto const* tor = tr_torrentFindFromId(session, *tor_id); tor != nullptr)
+                {
+                    TRForgetMagnetMark(configDir, tor);
                 }
             }
             dispatch_async(dispatch_get_main_queue(), ^{
@@ -812,7 +825,7 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
                 tr_torrentStart(tor);
             }
             TRSaveNewTransfer(tor);
-            TRMarkMagnet(_configDir, _session, tr_torrentId(tor), false);
+            TRUpdateMagnetMark(_configDir, _session, tr_torrentId(tor));
         }
     }
     return YES;
@@ -908,7 +921,7 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
     auto const engineLock = TRLockEngine(_session);
     if (auto* tor = _session ? tr_torrentFindFromId(_session, static_cast<tr_torrent_id_t>(torrentId)) : nullptr)
     {
-        TROverwriteExistingFiles(tor, folder.UTF8String, madeFolder.UTF8String);
+        TROverwriteExistingFiles(_checker, tor, folder.UTF8String, madeFolder.UTF8String, TRReportCheck(self));
     }
 }
 
@@ -1107,6 +1120,7 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
         TRKeepApart(tor, true);
     }
     TRSaveNewTransfer(tor);
+    TRUpdateMagnetMark(_configDir, _session, tr_torrentId(tor));
     TRSaveTransferListAfterQueuedWork(_session);
 
     return static_cast<NSInteger>(tr_torrentId(tor));
@@ -1180,7 +1194,7 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
 
     tr_torrentSetPriority(tor, static_cast<tr_priority_t>(priority));
     TRSaveNewTransfer(tor);
-    TRMarkMagnet(_configDir, _session, tr_torrentId(tor), true);
+    TRUpdateMagnetMark(_configDir, _session, tr_torrentId(tor));
     TRSaveTransferListAfterQueuedWork(_session);
     return static_cast<NSInteger>(tr_torrentId(tor));
 }
@@ -1824,6 +1838,7 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
     if (auto* tor = _session ? tr_torrentFindFromId(_session, static_cast<tr_torrent_id_t>(torrentId)) : nullptr)
     {
         TRCancelCheck(*_checker, tor);
+        TRForgetMagnetMark(_configDir, tor);
         tr_torrentRemove(tor, deleteLocalData ? true : false);
         // An app that ends before the engine's next save would look for the removed transfer again.
         TRSaveTransferListAfterQueuedWork(_session);

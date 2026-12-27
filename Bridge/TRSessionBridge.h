@@ -330,7 +330,8 @@ typedef NS_ENUM(NSInteger, TRNameUse) {
 /// The name of a magnet link's files, or of a transfer added through Remote Access, was taken.
 /// The transfer went to a new folder inside the one it was meant for, before it wrote anything.
 @property(nonatomic, copy, nullable) void (^onKeptApart)(NSInteger torrentId, TRNameUse use);
-/// The check of files that were there before is done. 100 means that all of them match.
+/// The check of files that were there before is done. 100 means that the transfer uses them now, and -1 that another
+/// transfer has taken them, so this one stays in its own folder.
 @property(nonatomic, copy, nullable) void (^onExistingFilesChecked)(NSInteger torrentId, NSInteger matchingPercent);
 
 - (instancetype)initWithConfigDir:(NSString*)configDir downloadDir:(NSString*)downloadDir;
@@ -357,7 +358,8 @@ typedef NS_ENUM(NSInteger, TRNameUse) {
 - (void)checkExistingFilesOf:(NSInteger)torrentId inFolder:(NSString*)folder leaving:(NSString*)madeFolder;
 /// From 0 to 1, or -1 when no check of this transfer is running.
 - (double)progressOfExistingFilesCheck:(NSString*)hashString;
-/// Starts a transfer over files that don't match.
+/// Starts a transfer over files that didn't match, and reports it like a check. Files that weren't compared under their
+/// present names are compared first.
 - (void)overwriteExistingFilesOf:(NSInteger)torrentId inFolder:(NSString*)folder leaving:(NSString*)madeFolder;
 
 // Adding torrents (returns torrentId > 0 on success, -1 on failure; sets duplicateName if duplicate)

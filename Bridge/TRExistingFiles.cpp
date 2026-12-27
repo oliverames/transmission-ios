@@ -117,9 +117,27 @@ void forgetPieces(tr_torrent* tor)
     }
 }
 
-/// Gives a transfer files that were there first, and deletes what it had put in the folder made for it.
-void moveIn(tr_torrent* tor, std::string const& folder, std::string const& made, std::vector<bool> const& pieces)
+/// The names of a transfer's files. Remote Access can change them at any time.
+template<typename Files>
+[[nodiscard]] std::vector<std::string> fileNames(Files const& files)
 {
+    auto names = std::vector<std::string>{};
+    names.reserve(files.file_count());
+    for (tr_file_index_t file = 0, n = files.file_count(); file < n; ++file)
+    {
+        names.emplace_back(files.file_subpath(file));
+    }
+    return names;
+}
+
+/// Gives a transfer files that were there first, and deletes what it had put in the folder made for it.
+/// Does nothing and returns false if another transfer has taken them since. Two transfers must never share files.
+[[nodiscard]] bool moveIn(tr_torrent* tor, std::string const& folder, std::string const& made, std::vector<bool> const& pieces)
+{
+    if (TROwnerOfName(tor->session, topName(tor), folder, tor) == TRNameOwner::transfer)
+    {
+        return false;
+    }
     if (tor->is_running())
     {
         tr_torrentStop(tor);
@@ -146,13 +164,23 @@ void moveIn(tr_torrent* tor, std::string const& folder, std::string const& made,
         auto error = std::error_code{};
         fs::remove(own, error);
     }
+    return true;
 }
 } // namespace
 
 struct TRFileChecker
 {
+    struct Compared
+    {
+        std::string folder;
+        std::vector<std::string> names;
+        bool operator==(Compared const&) const = default;
+    };
+
     std::mutex mutex;
     std::map<std::string, double> progress;
+    /// What was compared for each transfer whose files didn't match. Nothing else may be overwritten.
+    std::map<std::string, Compared> compared;
     // Last, so its thread ends before the rest is gone.
     tr_verify_worker worker;
 };
@@ -257,6 +285,55 @@ private:
     Done done_;
     std::vector<bool> pieces_;
 };
+
+/// Call on the session thread, holding the engine's lock.
+void compare(
+    std::shared_ptr<TRFileChecker> const& checker,
+    tr_torrent* tor,
+    std::string const& folder,
+    std::string const& made,
+    std::function<void(int, int)> const& done)
+{
+    auto* const session = tor->session;
+    // The checker owns the comparison, so the comparison must not keep the checker.
+    auto finish = [weak_checker = std::weak_ptr{ checker }, session, id = tor->id(), folder, made, done, names = fileNames(*tor)](
+                      int share,
+                      std::vector<bool> pieces)
+    {
+        session->run_in_session_thread(
+            [weak_checker, session, id, folder, made, done, names, share, pieces = std::move(pieces)]()
+            {
+                auto const lock = session->unique_lock();
+                auto const checker = weak_checker.lock();
+                auto* const tor = session->torrents().get(id);
+                if (checker == nullptr || tor == nullptr)
+                {
+                    return;
+                }
+                if (fileNames(*tor) != names)
+                {
+                    // It was renamed meanwhile, so the result is about other files.
+                    tr_torrentStop(tor);
+                    compare(checker, tor, folder, made, done);
+                    return;
+                }
+                if (share == 100)
+                {
+                    done(static_cast<int>(id), moveIn(tor, folder, made, pieces) ? 100 : TRFilesOfAnotherTransfer);
+                    return;
+                }
+                {
+                    auto const checker_lock = std::lock_guard{ checker->mutex };
+                    checker->compared.insert_or_assign(std::string{ tor->info_hash_string() }, TRFileChecker::Compared{ folder, names });
+                }
+                done(static_cast<int>(id), share);
+            });
+    };
+    checker->worker.remove(tor->info_hash());
+    checker->worker.add(
+        std::make_unique<Comparison>(*checker, tr_torrent::VerifyMediator{ tor }.metainfo(), folder, std::move(finish)),
+        TR_PRI_NORMAL);
+}
 } // namespace
 
 std::shared_ptr<TRFileChecker> TRMakeFileChecker()
@@ -275,6 +352,8 @@ double TRCheckProgress(TRFileChecker const& checker, std::string const& hash)
 void TRCancelCheck(TRFileChecker& checker, tr_torrent const* tor)
 {
     checker.worker.remove(tor->info_hash());
+    auto const lock = std::lock_guard{ checker.mutex };
+    checker.compared.erase(std::string{ tor->info_hash_string() });
 }
 
 TRNameOwner TROwnerOfName(tr_session* session, std::string_view name, std::string_view folder, tr_torrent const* except)
@@ -381,51 +460,51 @@ void TRCheckExistingFiles(
         [checker, session = tor->session, id = tor->id(), folder = std::move(folder), made = std::move(made), done = std::move(done)]()
         {
             auto const lock = session->unique_lock();
+            if (auto* const tor = session->torrents().get(id); tor != nullptr && tor->has_metainfo())
+            {
+                compare(checker, tor, folder, made, done);
+            }
+        });
+}
+
+void TROverwriteExistingFiles(
+    std::shared_ptr<TRFileChecker> const& checker,
+    tr_torrent* tor,
+    std::string folder,
+    std::string made,
+    std::function<void(int, int)> done)
+{
+    tr_torrentStop(tor);
+    tor->session->run_in_session_thread(
+        [checker, session = tor->session, id = tor->id(), folder = std::move(folder), made = std::move(made), done = std::move(done)]()
+        {
+            auto const lock = session->unique_lock();
             auto* const tor = session->torrents().get(id);
             if (tor == nullptr || !tor->has_metainfo())
             {
                 return;
             }
-
-            auto finish = [session, id, folder, made, done](int share, std::vector<bool> pieces)
+            auto const was_compared = [&]()
             {
-                session->run_in_session_thread(
-                    [session, id, folder, made, done, share, pieces = std::move(pieces)]()
-                    {
-                        auto const lock = session->unique_lock();
-                        auto* const tor = session->torrents().get(id);
-                        if (tor == nullptr)
-                        {
-                            return;
-                        }
-                        if (share == 100)
-                        {
-                            moveIn(tor, folder, made, pieces);
-                        }
-                        done(static_cast<int>(id), share);
-                    });
-            };
-            checker->worker.remove(tor->info_hash());
-            checker->worker.add(
-                std::make_unique<Comparison>(*checker, tr_torrent::VerifyMediator{ tor }.metainfo(), folder, std::move(finish)),
-                TR_PRI_NORMAL);
-        });
-}
-
-void TROverwriteExistingFiles(tr_torrent* tor, std::string folder, std::string made)
-{
-    tr_torrentStop(tor);
-    tor->session->run_in_session_thread(
-        [session = tor->session, id = tor->id(), folder = std::move(folder), made = std::move(made)]()
-        {
-            auto const lock = session->unique_lock();
-            if (auto* const tor = session->torrents().get(id); tor != nullptr && tor->has_metainfo())
+                auto const checker_lock = std::lock_guard{ checker->mutex };
+                auto const node = checker->compared.extract(std::string{ tor->info_hash_string() });
+                return !node.empty() && node.mapped() == TRFileChecker::Compared{ folder, fileNames(*tor) };
+            }();
+            if (!was_compared)
             {
-                moveIn(tor, folder, made, {});
-                tr_torrentVerify(tor);
-                // Waits for the check.
-                tr_torrentStart(tor);
-                TRSaveNewTransfer(tor);
+                // Renamed since the question was asked, so the answer was about other files.
+                compare(checker, tor, folder, made, done);
+                return;
             }
+            if (!moveIn(tor, folder, made, {}))
+            {
+                done(static_cast<int>(id), TRFilesOfAnotherTransfer);
+                return;
+            }
+            tr_torrentVerify(tor);
+            // Waits for the check.
+            tr_torrentStart(tor);
+            TRSaveNewTransfer(tor);
+            done(static_cast<int>(id), 100);
         });
 }

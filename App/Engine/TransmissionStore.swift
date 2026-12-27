@@ -727,7 +727,9 @@ final class TransmissionStore {
             case .pauseAll: pauseAll()
             case .pause(let hash):
                 if let item = torrents.first(where: { $0.hashString == hash }) { stopTorrent(item.id) }
-            case .setSpeedLimits(let isOn): setSpeedLimitMode(isOn)
+            case .setSpeedLimits(let isOn):
+                note("Speed Limit was turned \(isOn ? "on" : "off") outside the app.", about: "controls")
+                setSpeedLimitMode(isOn)
             }
             await finishSystemRequest()
         }
@@ -1245,7 +1247,13 @@ final class TransmissionStore {
         existingFiles.keepOnly(Set(torrents.map(\.hashString)))
         for item in torrents {
             if case .checking(let starts, let place) = existingFiles.steps[item.hashString] {
-                check(item.id, item.hashString, in: place, starts: starts)
+                if item.downloadDir == place.original {
+                    // It moved in just before the app was ended.
+                    existingFiles.adopt(item.hashString)
+                    if starts { startTorrent(item.id) }
+                } else {
+                    check(item.id, item.hashString, in: place, starts: starts)
+                }
             }
         }
     }
@@ -1282,6 +1290,11 @@ final class TransmissionStore {
         if percent == 100 {
             existingFiles.adopt(item.hashString)
             if starts { startTorrent(id) }
+        } else if percent < 0 {
+            existingFiles.forget(item.hashString)
+            let folder = DownloadFolders.shown(downloadFolders.path(of: item.downloadDir) ?? "")
+            ask(.keptApart(folder: folder, canUseFiles: false), about: item, in: place)
+            if starts { startTorrent(id) }
         } else {
             // Remote Access may have started it while its files were compared.
             bridge?.stopTorrent(id)
@@ -1308,7 +1321,7 @@ final class TransmissionStore {
     /// Downloads over files that don't match, which the person chose after being told.
     func overwriteExistingFiles(_ question: ExistingFilesQuestion) {
         guard let item = torrents.first(where: { $0.hashString == question.hash }) else { return }
-        existingFiles.adopt(item.hashString)
+        existingFiles.set(.checking(starts: true, question.place), for: item.hashString)
         noteStart(of: item.id)
         bridge?.overwriteExistingFiles(of: item.id, inFolder: question.place.original, leaving: question.place.made)
         refreshSnapshot()

@@ -42,10 +42,14 @@ void TRKeepApart(tr_torrent* tor, bool checks);
 /// without its resume file comes back in the default folder, where another file can have its name.
 void TRSaveNewTransfer(tr_torrent* tor);
 
+/// Reported instead of a share when another transfer has taken the files, so this one stays in its own folder.
+inline constexpr int TRFilesOfAnotherTransfer = -1;
+
 /// Pauses a transfer and compares what it should download with the files in `folder`. The transfer keeps its own
 /// folder until then, so nothing the engine does meanwhile can reach the files.
 /// Reports the share that matches from the session thread, from 0 to 100. 100 means every file that is there is
 /// complete and has the right size, and that the transfer now uses them. Otherwise nothing has changed.
+/// Starts again if the transfer is renamed meanwhile.
 /// What it had downloaded is deleted if it is still in `made`, the folder that was made for it.
 void TRCheckExistingFiles(
     std::shared_ptr<TRFileChecker> const& checker,
@@ -54,5 +58,11 @@ void TRCheckExistingFiles(
     std::string made,
     std::function<void(int, int)> done);
 
-/// Sends a transfer to files that don't match, keeps the parts that do, and starts it. The rest is overwritten.
-void TROverwriteExistingFiles(tr_torrent* tor, std::string folder, std::string made);
+/// Sends a transfer to files that didn't match, keeps the parts that do, and starts it. The rest is overwritten.
+/// Reports 100 then. Files that weren't compared are never overwritten. They are compared first, as above.
+void TROverwriteExistingFiles(
+    std::shared_ptr<TRFileChecker> const& checker,
+    tr_torrent* tor,
+    std::string folder,
+    std::string made,
+    std::function<void(int, int)> done);
