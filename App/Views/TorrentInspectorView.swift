@@ -1022,6 +1022,8 @@ private struct FileNodeRow: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var isExpanded = true
+    @ScaledMetric(relativeTo: .caption2) private var arrowWidth = 10.0
+    @ScaledMetric(relativeTo: .body) private var iconWidth = 22.0
 
     var body: some View {
         VStack(spacing: 6) {
@@ -1090,7 +1092,7 @@ private struct FileNodeRow: View {
                     Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(.tertiary)
-                        .frame(width: 10)
+                        .frame(width: arrowWidth)
                     Image(systemName: isExpanded ? "folder.fill" : "folder")
                         .foregroundStyle(.blue)
                 }
@@ -1101,7 +1103,7 @@ private struct FileNodeRow: View {
         } else {
             Image(systemName: Self.symbol(for: node.name))
                 .foregroundStyle(.secondary)
-                .frame(width: 22)
+                .frame(width: iconWidth)
         }
     }
 
