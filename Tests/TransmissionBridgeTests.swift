@@ -371,6 +371,12 @@ final class TransmissionBridgeTests: XCTestCase {
             unwantedFileIndexes: nil, duplicateName: nil, error: nil
         )
         XCTAssertGreaterThan(id, 0)
+        // The engine checks the file that was there already, and names files by what it finds.
+        let deadline = Date.now.addingTimeInterval(30)
+        while bridge.torrent(withId: id)?.leftUntilDone != 0, Date.now < deadline {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTAssertEqual(bridge.torrent(withId: id)?.leftUntilDone, 0)
 
         let renamed = await bridge.renameTorrent(id, oldPath: "note.txt", newName: "renamed.txt")
         XCTAssertTrue(renamed.0, renamed.1 ?? "")
