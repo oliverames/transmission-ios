@@ -90,7 +90,7 @@ struct FolderChoices: View {
     private func addFolder() {
         let name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty, !name.contains("/"), DownloadFolders.cleaned(name) == name else {
-            problem = "A folder name can't be empty, start with a period or contain a slash."
+            problem = String(localized: "A folder name can't be empty, start with a period or contain a slash.")
             return
         }
         let parent = selection ?? ""
@@ -100,7 +100,7 @@ struct FolderChoices: View {
             return
         }
         guard let url = store.downloadFolders.url(for: path), !FileManager.default.fileExists(atPath: url.path) else {
-            problem = "\"\(name)\" is already used by a download."
+            problem = String(localized: "\"\(name)\" is already used by a download.")
             return
         }
         newPaths.append(path)
@@ -136,7 +136,7 @@ struct MoveToFolderSheet: View {
                 } else {
                     Section {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(items.count == 1 ? items[0].name : "\(items.count) transfers")
+                            Text(items.count == 1 ? items[0].name : String(localized: "\(items.count) transfers"))
                                 .font(.headline)
                                 .lineLimit(3)
                                 .truncationMode(.middle)
@@ -194,8 +194,8 @@ struct MoveToFolderSheet: View {
     }
 
     private var location: String {
-        guard let current else { return items.count == 1 ? "Not in Downloads" : "In different folders" }
-        return "Now in \(described(current))"
+        guard let current else { return items.count == 1 ? String(localized: "Not in Downloads") : String(localized: "In different folders") }
+        return String(localized: "Now in \(described(current))")
     }
 
     private func described(_ path: String) -> String { DownloadFolders.shown(path) }
@@ -231,9 +231,18 @@ struct MoveToFolderSheet: View {
         } header: {
             Text("Outside Transmission")
         } footer: {
-            Text("Use this for iCloud Drive or another app. The original stays where it is, so seeding continues. "
-                + "A copy on this device needs another \(TRFormat.bytes(item.sizeWhenDone))"
-                + (store.downloadFolders.freeSpace.map { "; \(TRFormat.bytes($0)) is free." } ?? "."))
+            let size = TRFormat.bytes(item.sizeWhenDone)
+            if let free = store.downloadFolders.freeSpace {
+                Text("""
+                    Use this for iCloud Drive or another app. The original stays where it is, so seeding continues. \
+                    A copy on this device needs another \(size); \(TRFormat.bytes(free)) is free.
+                    """)
+            } else {
+                Text("""
+                    Use this for iCloud Drive or another app. The original stays where it is, so seeding continues. \
+                    A copy on this device needs another \(size).
+                    """)
+            }
         }
         .disabled(isMoving)
     }
@@ -256,7 +265,8 @@ struct MoveToFolderSheet: View {
                 withAnimation { movedTo = selection }
             } else {
                 let done = moving.count - problems.count
-                problem = (done > 0 ? "\(done) of \(moving.count) moved.\n\n" : "") + problems.joined(separator: "\n\n")
+                if done > 0 { problems.insert(String(localized: "\(done) of \(moving.count) moved."), at: 0) }
+                problem = problems.joined(separator: "\n\n")
             }
         }
     }
@@ -278,13 +288,13 @@ struct RenameAlert: ViewModifier {
                     .autocorrectionDisabled()
                 Button("Rename") {
                     guard let name = request.newName(from: text) else {
-                        store.activeAlertMessage = "A name can't be empty, start with a period or contain a slash."
+                        store.activeAlertMessage = String(localized: "A name can't be empty, start with a period or contain a slash.")
                         return
                     }
                     guard name != request.fullName else { return }
                     Task {
                         if let error = await store.renameTorrent(request.transferID, oldPath: request.path, newName: name) {
-                            store.activeAlertMessage = "\"\(request.fullName)\" was not renamed. \(error)"
+                            store.activeAlertMessage = String(localized: "\"\(request.fullName)\" was not renamed. \(error)")
                         }
                     }
                 }

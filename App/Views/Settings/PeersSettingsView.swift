@@ -15,11 +15,10 @@ struct PeersSettingsView: View {
             Section {
                 Toggle("Distributed Hash Table (DHT)", isOn: $store.editableSettings.dhtEnabled)
                 Toggle("Peer Exchange (PEX)", isOn: $store.editableSettings.pexEnabled)
-                Toggle("Local Peer Discovery (LPD)", isOn: $store.editableSettings.lpdEnabled)
             } header: {
                 Text("Finding Peers")
             } footer: {
-                Text("Ways to find peers without a tracker. Private transfers never use them.")
+                Text("Ways to find peers without a tracker. Private transfers never use them. Local Peer Discovery is not offered, because iOS lets only apps with Apple's permission search the network that way.")
             }
 
             Section {
@@ -32,11 +31,16 @@ struct PeersSettingsView: View {
 
             Section {
                 Toggle("Enable IP Blocklist", isOn: $store.editableSettings.blocklistEnabled)
-                CommittedTextField("Blocklist URL (.gz or .txt)", text: $store.editableSettings.blocklistURL)
+                CommittedTextField(String(localized: "Blocklist URL (.gz or .txt)"), text: $store.editableSettings.blocklistURL)
                     .keyboardType(.URL)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                 LabeledContent("Rules", value: store.settings.blocklistRuleCount.formatted())
+                Toggle("Update Weekly", isOn: $store.updatesBlocklistWeekly)
+                    .disabled(!store.settings.blocklistEnabled)
+                if let date = store.blocklistUpdatedAt {
+                    LabeledContent("Last Updated", value: date.formatted(date: .abbreviated, time: .shortened))
+                }
                 Button {
                     Task { await store.updateBlocklist() }
                 } label: {

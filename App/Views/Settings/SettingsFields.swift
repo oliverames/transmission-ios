@@ -126,14 +126,14 @@ struct CommittedPortField: View {
 
 /// A speed to type, with a stepper for small changes. While someone types, Done takes the stepper's place.
 struct SpeedField: View {
-    private let title: String
+    private let title: LocalizedStringResource
     @Binding private var speed: Int
     private let range: ClosedRange<Int>
     private let step: Int
     @FocusState private var isTyping: Bool
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    init(_ title: String, speed: Binding<Int>, in range: ClosedRange<Int>, step: Int) {
+    init(_ title: LocalizedStringResource, speed: Binding<Int>, in range: ClosedRange<Int>, step: Int) {
         self.title = title
         _speed = speed
         self.range = range
@@ -157,7 +157,7 @@ struct SpeedField: View {
                 .monospacedDigit()
                 .frame(minWidth: 60)
                 .fixedSize()
-                .accessibilityLabel("\(title) in kilobytes per second")
+                .accessibilityLabel(Text("\(title) in kilobytes per second", comment: "The variable is Download or Upload."))
                 Text("KB/s")
                     .foregroundStyle(.secondary)
                     .accessibilityHidden(true)

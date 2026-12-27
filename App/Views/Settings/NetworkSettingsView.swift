@@ -35,6 +35,18 @@ struct NetworkSettingsView: View {
             }
 
             Section {
+                ForEach(UsageRules.Condition.allCases) { condition in
+                    Picker(condition.title, selection: $store.usageRules[condition]) {
+                        ForEach(UsageRules.Action.allCases) { Text($0.title).tag($0) }
+                    }
+                }
+            } header: {
+                Text("Saving Data and Battery")
+            } footer: {
+                Text("Slow Down uses the speeds of Speed Limit Mode. Transfers go back to normal by themselves, and you can always resume one by hand.")
+            }
+
+            Section {
                 Toggle("Keep Screen Awake While Active", isOn: $store.keepScreenAwakeWhileActive)
             } footer: {
                 Text("Stops the screen from locking while transfers are active and the app is open.")

@@ -22,10 +22,10 @@ struct RemoteSettingsView: View {
                 Section {
                     Toggle("Require Authentication", isOn: $store.editableSettings.rpcAuthEnabled)
                     if store.settings.rpcAuthEnabled {
-                        CommittedTextField("Username", text: $store.editableSettings.rpcUsername)
+                        CommittedTextField(String(localized: "Username"), text: $store.editableSettings.rpcUsername)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
-                        CommittedTextField("New Password (leave blank to keep)", text: $store.editableSettings.rpcPassword, isSecure: true)
+                        CommittedTextField(String(localized: "New Password (leave blank to keep)"), text: $store.editableSettings.rpcPassword, isSecure: true)
                     } else {
                         Label(
                             store.settings.rpcWhitelistEnabled
@@ -40,7 +40,7 @@ struct RemoteSettingsView: View {
 
                 if let ip = store.localLANAddress() {
                     let address = "http://\(ip):\(store.settings.rpcPort)/transmission/web/"
-                    Section("Web Interface") {
+                    Section {
                         HStack {
                             Text(address)
                                 .font(.system(.callout, design: .monospaced))
@@ -51,6 +51,11 @@ struct RemoteSettingsView: View {
                             }
                             .labelStyle(.iconOnly)
                         }
+                        Toggle("Announce With Bonjour", isOn: $store.announcesWebInterface)
+                    } header: {
+                        Text("Web Interface")
+                    } footer: {
+                        Text("Bonjour lets other devices on your network find the web interface by name.")
                     }
                 }
 

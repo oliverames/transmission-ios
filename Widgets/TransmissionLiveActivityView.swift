@@ -143,7 +143,7 @@ private struct LockScreenLiveActivityView: View {
                     SpeedLabel(state: state)
                     Spacer()
                     if state.peers > 0 {
-                        Label("\(state.peers)", systemImage: "person.2.fill")
+                        Label(state.peers.formatted(), systemImage: "person.2.fill")
                             .foregroundStyle(.secondary)
                             .accessibilityLabel("\(state.peers) peers")
                     }
@@ -176,7 +176,7 @@ private struct DetailRow: View {
                 if state.secondsLeft >= 0 {
                     Text("\(TRFormat.duration(state.secondsLeft)) left")
                 } else if state.peers > 0 {
-                    Text("\(state.peers) \(state.peers == 1 ? "peer" : "peers")")
+                    Text("\(state.peers) peers")
                 }
             }
         }
@@ -301,9 +301,9 @@ private struct LiveActivityProgressBar: View {
 
 private func widgetCompactSpeed(_ bytesPerSec: UInt64) -> String {
     let d = Double(bytesPerSec)
-    if d >= 1_000_000 { return String(format: "%.1fM", d / 1_000_000) }
-    if d >= 1_000 { return String(format: "%.0fK", d / 1_000) }
-    return "\(bytesPerSec)B"
+    if d >= 1_000_000 { return String(localized: "\(String(format: "%.1f", d / 1_000_000))M", comment: "Megabytes per second, as short as possible.") }
+    if d >= 1_000 { return String(localized: "\(String(format: "%.0f", d / 1_000))K", comment: "Kilobytes per second, as short as possible.") }
+    return String(localized: "\(String(bytesPerSec))B", comment: "Bytes per second, as short as possible.")
 }
 
 private extension TransferActivityAttributes.ContentState {
@@ -318,10 +318,10 @@ private extension TransferActivityAttributes.ContentState {
 
     var statusText: String {
         switch ending {
-        case .finished: "Finished"
-        case .paused: "Paused"
-        case .removed: "Removed"
-        case nil: isSuspended ? "Paused, open to continue" : stateText
+        case .finished: String(localized: "Finished")
+        case .paused: String(localized: "Paused")
+        case .removed: String(localized: "Removed")
+        case nil: isSuspended ? String(localized: "Paused, open to continue") : stateText
         }
     }
 

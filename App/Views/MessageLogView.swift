@@ -35,7 +35,7 @@ struct MessageLogView: View {
                 ForEach(visibleEntries) { entry in
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(spacing: 6) {
-                            Text(entry.level.label.uppercased())
+                            Text(entry.level.label.localizedUppercase)
                                 .font(.caption2.weight(.bold))
                                 .foregroundStyle(entry.level.color)
                                 .fixedSize()
@@ -92,7 +92,7 @@ struct MessageLogView: View {
         .task(id: copyCount) {
             guard copyCount > 0 else { return }
             withAnimation { showsCopied = true }
-            AccessibilityNotification.Announcement("Copied").post()
+            AccessibilityNotification.Announcement(String(localized: "Copied")).post()
             guard (try? await Task.sleep(for: .seconds(1.5))) != nil else { return }
             withAnimation { showsCopied = false }
         }
@@ -128,11 +128,11 @@ struct MessageLogView: View {
                     }
 
                     Section("Filter Display") {
-                        MenuChoice("All Captured", isSelected: filterSeverity == nil) {
+                        MenuChoice(String(localized: "All Captured"), isSelected: filterSeverity == nil) {
                             filterSeverity = nil
                         }
                         ForEach(LogSeverity.allCases) { level in
-                            MenuChoice("\(level.label) & Above", isSelected: filterSeverity == level) {
+                            MenuChoice(String(localized: "\(level.label) & Above", comment: "Shows messages of this severity and worse ones."), isSelected: filterSeverity == level) {
                                 filterSeverity = level
                             }
                         }
@@ -168,6 +168,6 @@ private struct LogFile: Transferable {
 
     static var transferRepresentation: some TransferRepresentation {
         DataRepresentation(exportedContentType: .plainText) { Data($0.text.utf8) }
-            .suggestedFileName("Transmission Log.txt")
+            .suggestedFileName("\(String(localized: "Transmission Log")).txt")
     }
 }

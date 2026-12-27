@@ -6,7 +6,18 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
 
     var id: Self { self }
 
-    var title: String { rawValue.capitalized }
+    var title: String {
+        switch self {
+        case .general: String(localized: "General")
+        case .transfers: String(localized: "Transfers")
+        case .groups: String(localized: "Groups")
+        case .bandwidth: String(localized: "Bandwidth")
+        case .peers: String(localized: "Peers")
+        case .network: String(localized: "Network")
+        case .remote: String(localized: "Remote")
+        case .about: String(localized: "About")
+        }
+    }
 
     /// The Mac toolbar's symbols, filled to read well on a colored tile.
     var symbolName: String {
@@ -109,12 +120,12 @@ private struct SettingsCategoryList: View {
             Section("Downloads") {
                 row(.transfers)
                 row(.groups, value: store.groups.isEmpty ? nil : store.groups.count.formatted())
-                row(.bandwidth, value: store.settings.altSpeedEnabled ? "Limited" : nil)
+                row(.bandwidth, value: store.settings.altSpeedEnabled ? String(localized: "Limited") : nil)
             }
             Section("Connections") {
                 row(.peers)
                 row(.network)
-                row(.remote, value: store.settings.rpcEnabled ? "On" : "Off")
+                row(.remote, value: store.settings.rpcEnabled ? String(localized: "On") : String(localized: "Off"))
             }
             Section("More") {
                 row(.about)

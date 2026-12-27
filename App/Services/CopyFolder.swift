@@ -20,6 +20,14 @@ struct CopyFolder: Codable, Hashable, Sendable {
         return try? CopyFolder(url: url)
     }
 
+    func withAccess<Result>(_ body: (URL) throws -> Result) throws -> Result {
+        var isStale = false
+        let folder = try URL(resolvingBookmarkData: bookmark, bookmarkDataIsStale: &isStale)
+        let hasAccess = folder.startAccessingSecurityScopedResource()
+        defer { if hasAccess { folder.stopAccessingSecurityScopedResource() } }
+        return try body(folder)
+    }
+
     /// Places copies of finished files here, never replacing anything. The engine keeps downloading to and seeding
     /// from the app's own folder, because an app in the background cannot rely on a folder that iCloud Drive or
     /// another app manages. A copy on the same volume takes no extra space.

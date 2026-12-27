@@ -7,7 +7,6 @@ struct TransfersView: View {
     @Environment(TransmissionStore.self) private var store
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .body) private var emptyStateTextWidth = 250.0
-    @ScaledMetric(relativeTo: .body) private var emptyStateIconWidth = 28.0
     @State private var isSelecting = false
     @State private var selectedIDs: Set<Int> = []
     @State private var pendingRemoval: RemovalRequest? = nil
@@ -169,13 +168,13 @@ struct TransfersView: View {
 
     private var subtitleText: String {
         if store.torrents.isEmpty {
-            return "Ready"
+            return String(localized: "Ready")
         }
         var parts: [String] = []
-        if store.downloadingTorrentCount > 0 { parts.append("\(store.downloadingTorrentCount) downloading") }
-        if store.seedingTorrentCount > 0 { parts.append("\(store.seedingTorrentCount) seeding") }
+        if store.downloadingTorrentCount > 0 { parts.append(String(localized: "\(store.downloadingTorrentCount) downloading")) }
+        if store.seedingTorrentCount > 0 { parts.append(String(localized: "\(store.seedingTorrentCount) seeding")) }
         if parts.isEmpty {
-            return "\(store.torrents.count) \(store.torrents.count == 1 ? "transfer" : "transfers")"
+            return String(localized: "\(store.torrents.count) transfers")
         }
         return parts.joined(separator: " • ")
     }
@@ -200,9 +199,9 @@ struct TransfersView: View {
         } else {
             ViewThatFits(in: .horizontal) {
                 SegmentedChoice(
-                    label: "Show",
+                    label: String(localized: "Show"),
                     options: Self.mainFilters,
-                    title: \.rawValue,
+                    title: \.title,
                     selection: $store.selectedFilter.animation(.snappy)
                 )
 
@@ -216,7 +215,7 @@ struct TransfersView: View {
             Menu {
                 filterChoices
             } label: {
-                Label(store.selectedFilter.rawValue, systemImage: store.selectedFilter.symbolName)
+                Label(store.selectedFilter.title, systemImage: store.selectedFilter.symbolName)
             }
             .buttonStyle(.glass)
 
@@ -260,9 +259,17 @@ struct TransfersView: View {
                         .padding(.top, 6)
 
                     if let pause = store.backgroundCoordinator.pause {
-                        BackgroundPauseNote(pause: pause) {
+                        PauseNote(String(localized: "Paused in the background"), message: pause.message) {
                             withAnimation(.snappy) { store.backgroundCoordinator.dismissPause() }
                         }
+                        .padding(.horizontal, 16)
+                    }
+
+                    if let condition = store.pausingCondition, store.torrents.contains(where: { $0.heldBy != nil }) {
+                        PauseNote(
+                            condition.pausedTitle,
+                            message: String(localized: "Transfers continue by themselves afterwards. You can resume one now, or change this in Settings under Network.")
+                        )
                         .padding(.horizontal, 16)
                     }
 
@@ -291,7 +298,7 @@ struct TransfersView: View {
                         Group {
                             if store.searchText.isEmpty {
                                 ContentUnavailableView(
-                                    store.selectedFilter == .errors ? "No Errors" : "No \(store.selectedFilter.rawValue) Transfers",
+                                    store.selectedFilter.emptyTitle,
                                     systemImage: "line.3.horizontal.decrease.circle"
                                 )
                             } else {
@@ -323,7 +330,7 @@ struct TransfersView: View {
                                     }
                                     .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                                         Button(role: .destructive) {
-                                            pendingRemoval = RemovalRequest([item], in: store.downloadFolders, adopted: store.existingFiles.adopted)
+                                            askAboutRemoving([item])
                                         } label: {
                                             Label("Remove", systemImage: "trash")
                                         }
@@ -418,9 +425,13 @@ struct TransfersView: View {
         TransferMenu(
             state: store.menuState(for: item),
             rename: { pendingRename = RenameRequest($0) },
-            remove: { pendingRemoval = RemovalRequest([$0], in: store.downloadFolders, adopted: store.existingFiles.adopted) }
+            remove: { askAboutRemoving([$0]) }
         )
         .equatable()
+    }
+
+    private func askAboutRemoving(_ items: [TorrentItem]) {
+        Task { pendingRemoval = await store.removalRequest(for: items) }
     }
 
     /// Only the row it is about shows the question.
@@ -479,7 +490,7 @@ struct TransfersView: View {
                 Spacer()
 
                 Button(role: .destructive) {
-                    pendingRemoval = RemovalRequest(store.torrents.filter { selectedIDs.contains($0.id) }, in: store.downloadFolders, adopted: store.existingFiles.adopted)
+                    askAboutRemoving(store.torrents.filter { selectedIDs.contains($0.id) })
                 } label: {
                     Image(systemName: "trash")
                         .frame(width: 44, height: 44)
@@ -552,12 +563,10 @@ struct TransfersView: View {
     private func emptyStateLabel(_ title: LocalizedStringKey, icon: String) -> some View {
         HStack(spacing: 10) {
             Image(systemName: icon)
-                .frame(width: emptyStateIconWidth)
             Text(title)
-                .multilineTextAlignment(.leading)
-            Spacer(minLength: 0)
         }
         .fontWeight(.semibold)
+        .frame(maxWidth: .infinity)
     }
 
     private func applyReorder(
@@ -589,7 +598,7 @@ private struct FilterChoices: View {
 
     var body: some View {
         ForEach(Array(zip(TransferFilter.allCases, counts)), id: \.0) { filter, count in
-            MenuChoice("\(filter.rawValue) (\(count))", isSelected: store.selectedFilter == filter) {
+            MenuChoice("\(filter.title) (\(count))", isSelected: store.selectedFilter == filter) {
                 store.selectedFilter = filter
             }
         }
@@ -612,8 +621,8 @@ private struct SortAndFilterMenu: View, Equatable {
             Section("Sort By") {
                 ForEach(TransferSort.allCases) { option in
                     MenuChoice(
-                        option.rawValue,
-                        subtitle: store.sortOption == option ? (store.sortAscending ? "Ascending" : "Descending") : nil,
+                        option.title,
+                        subtitle: store.sortOption == option ? (store.sortAscending ? String(localized: "Ascending") : String(localized: "Descending")) : nil,
                         isSelected: store.sortOption == option
                     ) {
                         if store.sortOption == option {
@@ -628,7 +637,7 @@ private struct SortAndFilterMenu: View, Equatable {
 
             if !store.groups.isEmpty {
                 Section("Group Filter") {
-                    MenuChoice("All Groups", isSelected: store.selectedGroupFilter == nil) {
+                    MenuChoice(String(localized: "All Groups"), isSelected: store.selectedGroupFilter == nil) {
                         store.selectedGroupFilter = nil
                     }
                     ForEach(store.groups) { group in
@@ -645,10 +654,17 @@ private struct SortAndFilterMenu: View, Equatable {
     }
 }
 
-/// Explains why downloads stopped while the app was off the screen.
-private struct BackgroundPauseNote: View {
-    let pause: BackgroundPause
-    let dismiss: () -> Void
+/// Explains why transfers stopped when nobody paused them.
+private struct PauseNote: View {
+    let title: String
+    let message: String
+    let dismiss: (() -> Void)?
+
+    init(_ title: String, message: String, dismiss: (() -> Void)? = nil) {
+        self.title = title
+        self.message = message
+        self.dismiss = dismiss
+    }
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -657,20 +673,22 @@ private struct BackgroundPauseNote: View {
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text("Paused in the background")
+                Text(title)
                     .font(.subheadline.weight(.semibold))
-                Text(pause.message)
+                Text(message)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)
-            Button("Close", systemImage: "xmark", action: dismiss)
-                .labelStyle(.iconOnly)
-                .foregroundStyle(.secondary)
-                .frame(width: 44, height: 44)
-                .contentShape(.rect)
-                .padding(-10)
+            if let dismiss {
+                Button("Close", systemImage: "xmark", action: dismiss)
+                    .labelStyle(.iconOnly)
+                    .foregroundStyle(.secondary)
+                    .frame(width: 44, height: 44)
+                    .contentShape(.rect)
+                    .padding(-10)
+            }
         }
         .padding(14)
         .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 18))

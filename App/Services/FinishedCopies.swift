@@ -12,7 +12,33 @@ final class FinishedCopies {
         let message: String
     }
 
+    /// A copy that was made, so its transfer can say where it is.
+    struct Copy: Codable, Hashable, Sendable {
+        let folder: CopyFolder
+        /// The new file or folder, which has a number when the name was taken.
+        let name: String
+
+        /// Whether the copy still has all of these files in full. It may have been moved, changed or deleted since.
+        /// - Parameter files: Each file's path in the transfer, beginning with the transfer's own name.
+        @concurrent
+        func holds(_ files: [(path: String, length: UInt64)]) async -> Bool {
+            guard !files.isEmpty else { return false }
+            return (try? folder.withAccess { folder in
+                files.allSatisfy { file in
+                    let inside = file.path.split(separator: "/").dropFirst().joined(separator: "/")
+                    let root = folder.appending(path: name)
+                    let url = inside.isEmpty ? root : root.appending(path: inside)
+                    let size = try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber
+                    return size?.uint64Value == file.length
+                }
+            }) ?? false
+        }
+    }
+
     private var folders: [String: CopyFolder]
+    private var copies: [String: Copy]
+    /// Transfers that stop seeding once they are copied.
+    private var stopping: Set<String>
     private var failures: [Failure]
     private var inProgress: Set<String> = []
     /// Failed copies wait here, so they are not tried again every second.
@@ -21,12 +47,16 @@ final class FinishedCopies {
 
     private enum Keys {
         static let folders = "tr.ios.pendingCopies"
+        static let copies = "tr.ios.finishedCopies"
+        static let stopping = "tr.ios.stopsSeedingAfterCopy"
         static let failures = "tr.ios.failedCopies"
     }
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         folders = Self.load([String: CopyFolder].self, Keys.folders, from: defaults) ?? [:]
+        copies = Self.load([String: Copy].self, Keys.copies, from: defaults) ?? [:]
+        stopping = Set(defaults.stringArray(forKey: Keys.stopping) ?? [])
         failures = Self.load([Failure].self, Keys.failures, from: defaults) ?? []
     }
 
@@ -39,14 +69,25 @@ final class FinishedCopies {
     }
 
     /// Sets where a transfer is copied when it finishes. `nil` also clears an earlier choice.
-    func setFolder(_ folder: CopyFolder?, for hash: String) {
+    func setFolder(_ folder: CopyFolder?, stopsSeeding: Bool = false, for hash: String) {
         folders[hash] = folder
+        if folder != nil && stopsSeeding { stopping.insert(hash) } else { stopping.remove(hash) }
         failures.removeAll { $0.id == hash }
         onHold.remove(hash)
         save()
     }
 
     func folder(for hash: String) -> CopyFolder? { folders[hash] }
+
+    func stopsSeeding(_ hash: String) -> Bool { stopping.contains(hash) }
+
+    func finishedCopy(of hash: String) -> Copy? { copies[hash] }
+
+    /// The transfer is gone. Its copy stays where it is.
+    func forget(_ hash: String) {
+        copies[hash] = nil
+        setFolder(nil, for: hash)
+    }
 
     func isWaiting(_ hash: String) -> Bool {
         folders[hash] != nil && !inProgress.contains(hash) && !onHold.contains(hash)
@@ -56,13 +97,19 @@ final class FinishedCopies {
         onHold.removeAll()
     }
 
-    /// - Parameter files: Every wanted file and its path in the transfer, or `nil` when some are missing.
+    /// - Parameters:
+    ///   - files: Every wanted file and its path in the transfer, or `nil` when some are missing.
+    ///   - stopSeeding: Called after the copy is made, if that was chosen for this transfer.
     @discardableResult
-    func copy(_ files: [(url: URL, path: String)]?, of name: String, hash: String) -> Task<Void, Never>? {
+    func copy(
+        _ files: [(url: URL, path: String)]?, of name: String, hash: String, stopSeeding: @escaping () -> Void = {}
+    ) -> Task<Void, Never>? {
         guard isWaiting(hash), let folder = folders[hash] else { return nil }
         guard let files else {
-            fail(hash, "\"\(name)\" was not copied to \"\(folder.name)\", because some of its files were renamed, "
-                + "moved or deleted. Put them back in the Files app.")
+            fail(hash, String(localized: """
+                "\(name)" was not copied to "\(folder.name)", because some of its files were renamed, \
+                moved or deleted. Put them back in the Files app.
+                """))
             return nil
         }
 
@@ -74,14 +121,19 @@ final class FinishedCopies {
                 backgroundTime.end()
             }
             do {
-                _ = try await folder.copy(files, id: hash)
+                let copy = try await folder.copy(files, id: hash)
                 // The transfer may have been removed or added again with another folder in the meantime.
-                if folders[hash] == folder { setFolder(nil, for: hash) }
+                guard folders[hash] == folder else { return }
+                copies[hash] = Copy(folder: folder, name: copy.lastPathComponent)
+                let stops = stopping.contains(hash)
+                setFolder(nil, for: hash)
+                if stops { stopSeeding() }
             } catch {
                 if folders[hash] == folder {
-                    fail(hash, "\"\(name)\" finished and is in Transmission's Downloads folder, "
-                        + "but it could not be copied to \"\(folder.name)\". "
-                        + error.localizedDescription)
+                    fail(hash, String(localized: """
+                        "\(name)" finished and is in Transmission's Downloads folder, \
+                        but it could not be copied to "\(folder.name)". \(error.localizedDescription)
+                        """, comment: "The last variable is a sentence from iOS about what went wrong."))
                 }
             }
         }
@@ -96,6 +148,8 @@ final class FinishedCopies {
 
     private func save() {
         defaults.set(try? JSONEncoder().encode(folders), forKey: Keys.folders)
+        defaults.set(try? JSONEncoder().encode(copies), forKey: Keys.copies)
+        defaults.set(Array(stopping), forKey: Keys.stopping)
         defaults.set(try? JSONEncoder().encode(failures), forKey: Keys.failures)
     }
 

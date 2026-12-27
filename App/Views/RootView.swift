@@ -11,10 +11,10 @@ enum AppTab: String, Hashable, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .transfers: "Transfers"
-        case .activity: "Activity"
-        case .log: "Log"
-        case .settings: "Settings"
+        case .transfers: String(localized: "Transfers")
+        case .activity: String(localized: "Activity")
+        case .log: String(localized: "Log")
+        case .settings: String(localized: "Settings")
         }
     }
 
@@ -408,8 +408,9 @@ struct GlobalSpeedAccessoryBar: View {
 
     private var spokenSummary: String {
         guard isMoving else { return store.activitySummary }
-        return "Download \(TRFormat.compactSpeed(store.totalDownloadSpeed)), upload \(TRFormat.compactSpeed(store.totalUploadSpeed)), "
-            + store.transferCountSummary
+        let down = TRFormat.compactSpeed(store.totalDownloadSpeed)
+        let up = TRFormat.compactSpeed(store.totalUploadSpeed)
+        return String(localized: "Download \(down), upload \(up), \(store.transferCountSummary)", comment: "Two speeds, then such as 2 active, 1 paused.")
     }
 
     private func summary(showsCount: Bool) -> some View {
@@ -520,7 +521,7 @@ private struct GlobalQuickOptionsSheet: View {
                 Section("Default Seeding Limits") {
                     Toggle("Stop Seeding at Ratio", isOn: $store.editableSettings.ratioLimited)
                     if store.settings.ratioLimited {
-                        Stepper(String(format: "Ratio: %.2f", store.settings.ratioLimit), value: $store.editableSettings.ratioLimit, in: 0.1...50.0, step: 0.25)
+                        Stepper("Ratio: \(TRFormat.ratio(store.settings.ratioLimit))", value: $store.editableSettings.ratioLimit, in: 0.1...50.0, step: 0.25)
                     }
 
                     Toggle("Stop Seeding if Idle", isOn: $store.editableSettings.idleLimited)

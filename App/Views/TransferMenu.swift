@@ -47,7 +47,7 @@ struct TransferMenu: View, Equatable {
 
         if !state.groups.isEmpty {
             Menu("Group", systemImage: "tag") {
-                MenuChoice("None", isSelected: state.groupID == nil) { setGroup(nil) }
+                MenuChoice(String(localized: "None", comment: "No group."), isSelected: state.groupID == nil) { setGroup(nil) }
                 ForEach(state.groups) { group in
                     MenuChoice(group.name, color: group.colorPreset.color, isSelected: state.groupID == group.id) {
                         setGroup(group.id)
@@ -95,6 +95,11 @@ struct TransferMenu: View, Equatable {
 }
 
 extension TransmissionStore {
+    /// What to ask before removing these. It looks for their copies first, so it says only what is true now.
+    func removalRequest(for items: [TorrentItem]) async -> RemovalRequest? {
+        RemovalRequest(items, in: downloadFolders, adopted: existingFiles.adopted, copiedTo: await placeOfCopies(of: items))
+    }
+
     func menuState(for item: TorrentItem) -> TransferMenu.State {
         let isChecking = item.status == .checking || item.status == .checkWait
         return .init(
@@ -109,41 +114,73 @@ extension TransmissionStore {
 /// What the Remove question is about. It keeps what was true when it opened, so its words don't change while it is read.
 struct RemovalRequest: Identifiable, Equatable {
     let ids: [Int]
-    let name: String
+    let title: String
     let bytes: UInt64
     let isOneFile: Bool
     let needsLinkToContinue: Bool
     /// How many of them took over files that were there before.
     let adoptedCount: Int
     let folder: String
+    /// Where a complete copy of all of them is, so Transmission's own files are not needed anymore.
+    let copiedTo: String?
     var id: [Int] { ids }
 
-    init?(_ items: [TorrentItem], in folders: DownloadFolders, adopted: Set<String> = []) {
+    init?(_ items: [TorrentItem], in folders: DownloadFolders, adopted: Set<String> = [], copiedTo: String? = nil) {
         guard let first = items.first else { return nil }
         ids = items.map(\.id)
-        name = items.count == 1 ? "\"\(first.name)\"" : "\(items.count) transfers"
+        title = items.count == 1 ? String(localized: "Remove \"\(first.name)\"?") : String(localized: "Remove \(items.count) transfers?")
         bytes = items.reduce(0) { $0 + $1.haveValid + $1.haveUnchecked }
         isOneFile = items.count == 1 && first.fileCount <= 1
         let places = Set(items.map { folders.path(of: $0.currentDir) ?? "" })
         folder = DownloadFolders.shown(places.count == 1 ? places.first ?? "" : "")
         needsLinkToContinue = items.contains { !$0.isComplete }
         adoptedCount = items.count { adopted.contains($0.hashString) }
+        self.copiedTo = copiedTo
+    }
+
+    var deleteTitle: String {
+        let size = TRFormat.bytes(bytes)
+        return switch (copiedTo == nil, isOneFile) {
+        case (true, true): String(localized: "Remove and Delete File (\(size))")
+        case (true, false): String(localized: "Remove and Delete Files (\(size))")
+        case (false, true): String(localized: "Delete Transmission's File (\(size))")
+        case (false, false): String(localized: "Delete Transmission's Files (\(size))")
+        }
+    }
+
+    var keepTitle: String {
+        guard bytes > 0 else { return String(localized: "Remove From List") }
+        return isOneFile ? String(localized: "Remove From List, Keep File") : String(localized: "Remove From List, Keep Files")
     }
 
     var message: String {
         let isOne = ids.count == 1
-        var text = bytes > 0
-            ? "The \(isOneFile ? "file stays" : "files stay") in \(folder) unless you delete \(isOneFile ? "it" : "them") too. Deleting can't be undone."
-            : ""
+        var parts: [String] = []
+        if let copiedTo, bytes > 0 {
+            let copied = isOne
+                ? String(localized: "It was copied to \(copiedTo), and that copy stays.")
+                : String(localized: "They were copied to \(copiedTo), and those copies stay.")
+            let size = TRFormat.bytes(bytes)
+            let canDelete = isOneFile
+                ? String(localized: "You can delete Transmission's own file in \(folder) to free \(size).")
+                : String(localized: "You can delete Transmission's own files in \(folder) to free \(size).")
+            parts.append("\(copied) \(canDelete)")
+        } else if bytes > 0 {
+            parts.append(isOneFile
+                ? String(localized: "The file stays in \(folder) unless you delete it too. Deleting can't be undone.")
+                : String(localized: "The files stay in \(folder) unless you delete them too. Deleting can't be undone."))
+        }
         if adoptedCount > 0 {
-            text += (text.isEmpty ? "" : "\n\n") + (adoptedCount == ids.count
-                ? "These files were here before \(isOne ? "this transfer" : "these transfers")."
-                : "Some of these files were here before their transfer.")
+            parts.append(adoptedCount < ids.count
+                ? String(localized: "Some of these files were here before their transfer.")
+                : isOne
+                    ? String(localized: "These files were here before this transfer.")
+                    : String(localized: "These files were here before these transfers."))
         }
         if needsLinkToContinue {
-            text += (text.isEmpty ? "" : "\n\n") + "Once removed, continuing the transfer will require the torrent file or magnet link."
+            parts.append(String(localized: "Once removed, continuing the transfer will require the torrent file or magnet link."))
         }
-        return text
+        return parts.joined(separator: "\n\n")
     }
 }
 
@@ -160,16 +197,21 @@ private struct RemovalQuestion: ViewModifier {
     @Environment(TransmissionStore.self) private var store
 
     func body(content: Content) -> some View {
-        content.confirmationDialog("Remove \(request?.name ?? "Transfer")?", item: $request, titleVisibility: .visible) { request in
-            Button("Remove From List") { remove(request, deletingFiles: false) }
-            if request.bytes > 0 {
-                Button("Remove and Delete Data File\(request.isOneFile ? "" : "s") (\(TRFormat.bytes(request.bytes)))", role: .destructive) {
-                    remove(request, deletingFiles: true)
-                }
-            }
+        content.confirmationDialog(request?.title ?? String(localized: "Remove Transfer?"), item: $request, titleVisibility: .visible) { request in
+            // With a copy elsewhere, deleting is what most people want, so it comes first.
+            if request.copiedTo != nil { deleteButton(request) }
+            Button(request.keepTitle) { remove(request, deletingFiles: false) }
+            if request.copiedTo == nil { deleteButton(request) }
             Button("Cancel", role: .cancel) {}
         } message: { request in
             Text(request.message)
+        }
+    }
+
+    @ViewBuilder
+    private func deleteButton(_ request: RemovalRequest) -> some View {
+        if request.bytes > 0 {
+            Button(request.deleteTitle, role: .destructive) { remove(request, deletingFiles: true) }
         }
     }
 

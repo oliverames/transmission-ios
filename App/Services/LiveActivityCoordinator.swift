@@ -76,7 +76,7 @@ final class LiveActivityCoordinator {
     }
 
     private(set) var isActivityActive = false
-    private(set) var lastStatusNote: String = "Idle"
+    private(set) var lastStatusNote: String = String(localized: "Idle")
 
     /// By info hash, or `summaryKey`.
     @ObservationIgnored private var shown: [String: Shown] = [:]
@@ -121,7 +121,7 @@ final class LiveActivityCoordinator {
     func sync(enabled: Bool, torrents: [TorrentItem], speedLimitsEnabled: Bool, isSuspended: Bool, at now: Date = .now) {
         guard enabled, isSupportedBySystem else {
             endAll()
-            lastStatusNote = enabled ? "Off in the iOS Settings app" : "Off"
+            lastStatusNote = enabled ? String(localized: "Off in the iOS Settings app") : String(localized: "Off")
             return
         }
         adoptEarlierActivities()
@@ -148,9 +148,9 @@ final class LiveActivityCoordinator {
 
         isActivityActive = !shown.isEmpty
         if isActivityActive {
-            lastStatusNote = shown.count == 1 ? "Showing 1" : "Showing \(shown.count)"
+            lastStatusNote = String(localized: "Showing \(shown.count)", comment: "How many Live Activities there are.")
         } else if candidates.isEmpty {
-            lastStatusNote = "Nothing to show"
+            lastStatusNote = String(localized: "Nothing to show")
         }
     }
 
@@ -190,8 +190,8 @@ final class LiveActivityCoordinator {
         let wanted = downloads.reduce(0.0) { $0 + Double($1.sizeWhenDone) }
         let done = downloads.reduce(0.0) { $0 + Double($1.doneBytes) }
         return State(
-            name: "\(items.count) more transfers",
-            stateText: downloads.isEmpty ? "Seeding" : "\(downloads.count) downloading",
+            name: String(localized: "\(items.count) more transfers"),
+            stateText: downloads.isEmpty ? TransferPhase.seeding.label : String(localized: "\(downloads.count) downloading"),
             progress: wanted > 0 ? done / wanted : nil,
             isUploading: downloads.isEmpty,
             downloadSpeed: items.reduce(0) { $0 + $1.downloadSpeed },
@@ -234,7 +234,7 @@ final class LiveActivityCoordinator {
             limit.lower(to: shown.count, at: now)
         } catch {
             nextRequest = now.addingTimeInterval(30)
-            lastStatusNote = "Not available: \(error.localizedDescription)"
+            lastStatusNote = String(localized: "Not available: \(error.localizedDescription)")
         }
     }
 

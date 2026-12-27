@@ -8,7 +8,11 @@ struct TransfersSettingsView: View {
 
         Form {
             Section("Adding") {
-                Toggle("Show Add Options Sheet", isOn: $store.showAddOptionsSheet)
+                Toggle("Show Options for Torrent Files", isOn: $store.showAddOptionsSheet)
+                if store.showAddOptionsSheet {
+                    Toggle("Only With Several Files", isOn: $store.showAddOptionsOnlyForSeveralFiles)
+                }
+                Toggle("Show Options for Magnet Links", isOn: $store.showAddOptionsForMagnets)
                 Toggle("Start Added Transfers Automatically", isOn: $store.editableSettings.startAddedTorrents)
                 Toggle("Delete .torrent File After Adding", isOn: $store.trashSourceTorrentAfterAdd)
             }
@@ -16,16 +20,32 @@ struct TransfersSettingsView: View {
             Section {
                 LabeledContent("Kept In", value: "Transmission / Downloads")
                 CopyFolderMenu(folder: $store.defaultCopyFolder)
+                StopAfterCopyToggle(folder: store.defaultCopyFolder, stops: $store.stopsSeedingAfterCopy)
             } header: {
                 Text("Where Downloads Go")
             } footer: {
-                Text("Open this folder in the Files app under On My \(UIDevice.current.model). If you choose another folder, new downloads are also copied there when they finish. The original stays, so Transmission can keep seeding it. You can change the folder for each download when you add it.")
+                if let folder = store.defaultCopyFolder {
+                    Text("""
+                        Open this folder in the Files app under On My \(UIDevice.current.model). \
+                        New downloads are also copied to "\(folder.name)" when they finish. \
+                        \(StopAfterCopyToggle.explanation(stops: store.stopsSeedingAfterCopy)) \
+                        You can change this for each download when you add it.
+                        """, comment: "The variables are iPhone or iPad, a folder, and a sentence about seeding.")
+                } else {
+                    Text("""
+                        Open this folder in the Files app under On My \(UIDevice.current.model). \
+                        If you choose another folder, new downloads are also copied there when they finish. \
+                        You can change this for each download when you add it.
+                        """, comment: "The variable is iPhone or iPad.")
+                }
             }
 
             Section {
                 Toggle("Append .part to Incomplete Files", isOn: $store.editableSettings.renamePartialFiles)
                 Toggle("Use Incomplete Folder", isOn: $store.editableSettings.incompleteDirEnabled)
                 Toggle("Verify Data on Completion", isOn: $store.editableSettings.verifyOnCompletion)
+            } footer: {
+                Text("Verifying checks each finished download on this device again before it seeds or is copied.")
             }
 
             Section("Queues") {
@@ -48,7 +68,7 @@ struct TransfersSettingsView: View {
             Section("Seeding") {
                 Toggle("Stop Seeding at Ratio", isOn: $store.editableSettings.ratioLimited)
                 if store.settings.ratioLimited {
-                    Stepper(String(format: "Default Ratio: %.2f", store.settings.ratioLimit), value: $store.editableSettings.ratioLimit, in: 0.1...50.0, step: 0.25)
+                    Stepper("Default Ratio: \(TRFormat.ratio(store.settings.ratioLimit))", value: $store.editableSettings.ratioLimit, in: 0.1...50.0, step: 0.25)
                 }
 
                 Toggle("Stop Seeding if Idle", isOn: $store.editableSettings.idleLimited)
@@ -60,7 +80,7 @@ struct TransfersSettingsView: View {
             }
 
             Section {
-                CommittedTextField("One tracker URL per line", text: $store.editableSettings.defaultTrackers, axis: .vertical)
+                CommittedTextField(String(localized: "One tracker URL per line"), text: $store.editableSettings.defaultTrackers, axis: .vertical)
                     .lineLimit(2...5)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()

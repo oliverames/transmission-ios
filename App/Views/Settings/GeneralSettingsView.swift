@@ -27,7 +27,7 @@ struct GeneralSettingsView: View {
             Section("Transfer List") {
                 Picker("Row Style", selection: $store.rowStyle) {
                     ForEach(TransferRowStyle.allCases) { style in
-                        Text(style.rawValue).tag(style)
+                        Text(style.title).tag(style)
                     }
                 }
                 Toggle("Show Pieces Bar", isOn: $store.showPiecesBarInList)

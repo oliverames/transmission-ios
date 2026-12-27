@@ -6,10 +6,8 @@
 #import "TREngineLock.h"
 #import "TRExistingFiles.h"
 
-#include <sys/stat.h>
 
 #include <atomic>
-#include <cerrno>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -131,7 +129,7 @@ NSDate* _Nullable TRNSDateFromTimeT(time_t t)
 NSError* TRError(NSInteger code, NSString* message)
 {
     return [NSError errorWithDomain:@"org.transmissionbt.transmission.ios" code:code
-                           userInfo:@{ NSLocalizedDescriptionKey : message ?: @"Unknown error" }];
+                           userInfo:@{ NSLocalizedDescriptionKey : message ?: NSLocalizedString(@"Unknown error", nil) }];
 }
 
 } // namespace
@@ -383,9 +381,6 @@ NSError* TRError(NSInteger code, NSString* message)
 
 @end
 
-/// Takes transfers whose file no longer exists out of the saved list. The engine would report each one as an error at
-/// every launch and never drop it. Files that exist but can't be read stay, so the engine still reports those.
-///
 /// A magnet link gets another file when its details arrive, but the engine doesn't save the list again for that. The
 /// transfer would lose its place, so the list gets the name of the new file.
 static void TRRepairSavedOrder(NSString* configDir, NSString* torrentFolder)
@@ -398,26 +393,21 @@ static void TRRepairSavedOrder(NSString* configDir, NSString* torrentFolder)
         return;
     }
 
-    auto const isMissing = [torrentFolder](NSString* name)
+    auto const exists = [torrentFolder](NSString* name)
     {
-        struct stat info;
-        char const* const file = [torrentFolder stringByAppendingPathComponent:name].fileSystemRepresentation;
-        return stat(file, &info) != 0 && errno == ENOENT;
+        return [NSFileManager.defaultManager fileExistsAtPath:[torrentFolder stringByAppendingPathComponent:name]];
     };
 
     NSMutableOrderedSet* repaired = [NSMutableOrderedSet orderedSetWithCapacity:saved.count];
     for (id entry in saved)
     {
-        if (![entry isKindOfClass:NSString.class] || !isMissing(entry))
+        if ([entry isKindOfClass:NSString.class] && [[entry pathExtension] isEqualToString:@"magnet"] && !exists(entry))
         {
-            [repaired addObject:entry];
+            NSString* withDetails = [[entry stringByDeletingPathExtension] stringByAppendingPathExtension:@"torrent"];
+            [repaired addObject:exists(withDetails) ? withDetails : entry];
             continue;
         }
-        NSString* withDetails = [[entry stringByDeletingPathExtension] stringByAppendingPathExtension:@"torrent"];
-        if ([[entry pathExtension] isEqualToString:@"magnet"] && !isMissing(withDetails))
-        {
-            [repaired addObject:withDetails];
-        }
+        [repaired addObject:entry];
     }
     if (![repaired.array isEqualToArray:saved])
     {
@@ -654,6 +644,7 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
         map->insert_or_assign(TR_KEY_pex_enabled, true);
         map->insert_or_assign(TR_KEY_lpd_enabled, true);
         map->insert_or_assign(TR_KEY_utp_enabled, true);
+        map->insert_or_assign(TR_KEY_torrent_complete_verify_enabled, true);
     }
 
     auto settings = tr_sessionLoadSettings(config_dir_std, &app_defaults);
@@ -664,6 +655,8 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
     if (auto* map = settings.get_if<tr_variant::Map>())
     {
         map->insert_or_assign(TR_KEY_torrent_added_verify_mode, std::string_view{ "full" });
+        // Bonjour gives this device a name such as "iPhone.local". Names on the internet never end that way.
+        map->insert_or_assign(TR_KEY_rpc_host_whitelist, std::string_view{ "*.local" });
     }
 
     // Ensure download_dir points inside this sandbox (iOS container UUID can change across launches)
@@ -933,7 +926,7 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
     {
         if (error != nullptr)
         {
-            *error = TRError(1, @"The torrent file is empty.");
+            *error = TRError(1, NSLocalizedString(@"The torrent file is empty.", nil));
         }
         return nil;
     }
@@ -945,7 +938,7 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
     {
         if (error != nullptr)
         {
-            NSString* msg = tr_err ? TRNSStringFromStd(tr_err.message()) : @"Invalid .torrent file.";
+            NSString* msg = tr_err ? TRNSStringFromStd(tr_err.message()) : NSLocalizedString(@"Invalid .torrent file.", nil);
             *error = TRError(2, msg);
         }
         return nil;
@@ -990,7 +983,7 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
     {
         if (error != nullptr)
         {
-            *error = TRError(3, @"Magnet link is empty.");
+            *error = TRError(3, NSLocalizedString(@"Magnet link is empty.", nil));
         }
         return nil;
     }
@@ -1001,7 +994,7 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
     {
         if (error != nullptr)
         {
-            NSString* msg = tr_err ? TRNSStringFromStd(tr_err.message()) : @"Invalid magnet link.";
+            NSString* msg = tr_err ? TRNSStringFromStd(tr_err.message()) : NSLocalizedString(@"Invalid magnet link.", nil);
             *error = TRError(4, msg);
         }
         return nil;
@@ -1046,7 +1039,7 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
     {
         if (error != nullptr)
         {
-            *error = TRError(10, @"Transmission session is not running.");
+            *error = TRError(10, NSLocalizedString(@"Transmission session is not running.", nil));
         }
         return -1;
     }
@@ -1060,7 +1053,7 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
         tr_ctorFree(ctor);
         if (error != nullptr)
         {
-            *error = TRError(11, tr_err ? TRNSStringFromStd(tr_err.message()) : @"Could not parse torrent data.");
+            *error = TRError(11, tr_err ? TRNSStringFromStd(tr_err.message()) : NSLocalizedString(@"Could not parse torrent data.", nil));
         }
         return -1;
     }
@@ -1087,7 +1080,7 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
         {
             *error = TRError(
                 12,
-                [NSString stringWithFormat:@"Torrent \"%@\" is already in the transfer list.", TRNSStringFromStd(tr_torrentName(duplicate))]);
+                [NSString stringWithFormat:NSLocalizedString(@"Torrent \"%@\" is already in the transfer list.", nil), TRNSStringFromStd(tr_torrentName(duplicate))]);
         }
         return -1;
     }
@@ -1096,7 +1089,7 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
     {
         if (error != nullptr)
         {
-            *error = TRError(13, @"Could not add torrent.");
+            *error = TRError(13, NSLocalizedString(@"Could not add torrent.", nil));
         }
         return -1;
     }
@@ -1139,7 +1132,7 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
     {
         if (error != nullptr)
         {
-            *error = TRError(10, @"Transmission session is not running.");
+            *error = TRError(10, NSLocalizedString(@"Transmission session is not running.", nil));
         }
         return -1;
     }
@@ -1151,7 +1144,7 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
         tr_ctorFree(ctor);
         if (error != nullptr)
         {
-            *error = TRError(14, tr_err ? TRNSStringFromStd(tr_err.message()) : @"Invalid magnet link.");
+            *error = TRError(14, tr_err ? TRNSStringFromStd(tr_err.message()) : NSLocalizedString(@"Invalid magnet link.", nil));
         }
         return -1;
     }
@@ -1178,7 +1171,7 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
         {
             *error = TRError(
                 12,
-                [NSString stringWithFormat:@"Torrent \"%@\" is already in the transfer list.", TRNSStringFromStd(tr_torrentName(duplicate))]);
+                [NSString stringWithFormat:NSLocalizedString(@"Torrent \"%@\" is already in the transfer list.", nil), TRNSStringFromStd(tr_torrentName(duplicate))]);
         }
         return -1;
     }
@@ -1187,7 +1180,7 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
     {
         if (error != nullptr)
         {
-            *error = TRError(15, @"Could not add magnet link.");
+            *error = TRError(15, NSLocalizedString(@"Could not add magnet link.", nil));
         }
         return -1;
     }
@@ -1840,8 +1833,6 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
         TRCancelCheck(*_checker, tor);
         TRForgetMagnetMark(_configDir, tor);
         tr_torrentRemove(tor, deleteLocalData ? true : false);
-        // An app that ends before the engine's next save would look for the removed transfer again.
-        TRSaveTransferListAfterQueuedWork(_session);
     }
 }
 

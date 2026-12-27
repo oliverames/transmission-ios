@@ -73,7 +73,11 @@ final class TransmissionStore {
             }
         }
     }
-    var isUpdatingBlocklist: Bool = false
+    private(set) var isUpdatingBlocklist = false
+    private(set) var blocklistUpdatedAt: Date? {
+        didSet { UserDefaults.standard.set(blocklistUpdatedAt, forKey: Keys.blocklistUpdatedAt) }
+    }
+    @ObservationIgnored private var nextBlocklistUpdate = Date.distantPast
     var blocklistUpdateStatus: String? = nil
     var isFetchingTorrentURL: Bool = false
 
@@ -87,6 +91,28 @@ final class TransmissionStore {
     }
     var showAddOptionsSheet: Bool = true {
         didSet { UserDefaults.standard.set(showAddOptionsSheet, forKey: Keys.showAddOptions) }
+    }
+    /// A torrent with one file has nothing to choose.
+    var showAddOptionsOnlyForSeveralFiles: Bool = false {
+        didSet { UserDefaults.standard.set(showAddOptionsOnlyForSeveralFiles, forKey: Keys.showAddOptionsOnlyForSeveralFiles) }
+    }
+    var showAddOptionsForMagnets: Bool = true {
+        didSet { UserDefaults.standard.set(showAddOptionsForMagnets, forKey: Keys.showAddOptionsForMagnets) }
+    }
+    var updatesBlocklistWeekly: Bool = false {
+        didSet {
+            UserDefaults.standard.set(updatesBlocklistWeekly, forKey: Keys.updatesBlocklistWeekly)
+            nextBlocklistUpdate = .distantPast
+        }
+    }
+    var announcesWebInterface: Bool = false {
+        didSet {
+            UserDefaults.standard.set(announcesWebInterface, forKey: Keys.announcesWebInterface)
+            announceWebInterface()
+        }
+    }
+    var usageRules = UsageRules() {
+        didSet { UserDefaults.standard.set(try? JSONEncoder().encode(usageRules), forKey: Keys.usageRules) }
     }
     var trashSourceTorrentAfterAdd: Bool = false {
         didSet { UserDefaults.standard.set(trashSourceTorrentAfterAdd, forKey: Keys.trashSourceTorrent) }
@@ -156,6 +182,10 @@ final class TransmissionStore {
     var defaultCopyFolder: CopyFolder? {
         didSet { UserDefaults.standard.set(try? JSONEncoder().encode(defaultCopyFolder), forKey: Keys.defaultCopyFolder) }
     }
+    /// Whether a new transfer stops seeding once it is copied, unless the add sheet says otherwise.
+    var stopsSeedingAfterCopy: Bool = false {
+        didSet { UserDefaults.standard.set(stopsSeedingAfterCopy, forKey: Keys.stopsSeedingAfterCopy) }
+    }
     let finishedCopies = FinishedCopies()
     @ObservationIgnored private var wasInBackground = false
     var filesToExport: FilesToExport?
@@ -181,6 +211,19 @@ final class TransmissionStore {
     @ObservationIgnored private var portMessages: [String: Date] = [:]
     @ObservationIgnored private let connection = NWPathMonitor()
     @ObservationIgnored private var isOnline = true
+    /// What the connection costs. Without a connection it stays as it was, so nothing starts between two networks.
+    @ObservationIgnored private var connectionConditions: Set<UsageRules.Condition>?
+    /// The rule that pauses transfers now.
+    private(set) var pausingCondition: UsageRules.Condition?
+    @ObservationIgnored private var usageHold = UsageHold() {
+        didSet {
+            guard usageHold != oldValue else { return }
+            UserDefaults.standard.set(try? JSONEncoder().encode(usageHold), forKey: Keys.usageHold)
+        }
+    }
+    @ObservationIgnored private let webInterface = WebInterfaceAnnouncer()
+    /// Downloads seen running. The engine stops a finished one to verify it, and then no longer says that it ran.
+    @ObservationIgnored private var unfinishedDownloads: Set<Int> = []
     @ObservationIgnored private var heldOrder: (key: String, places: [Int: Int], since: Date)?
 
     private enum Keys {
@@ -200,6 +243,15 @@ final class TransmissionStore {
         static let groupAssignments = "tr.ios.groupAssignments"
         static let defaultCopyFolder = "tr.ios.defaultCopyFolder"
         static let existingFiles = "tr.ios.existingFiles"
+        static let stopsSeedingAfterCopy = "tr.ios.stopSeedingAfterCopy"
+        static let showAddOptionsOnlyForSeveralFiles = "tr.ios.showAddOptionsOnlyForSeveralFiles"
+        static let showAddOptionsForMagnets = "tr.ios.showAddOptionsForMagnets"
+        static let updatesBlocklistWeekly = "tr.ios.updatesBlocklistWeekly"
+        static let blocklistUpdatedAt = "tr.ios.blocklistUpdatedAt"
+        static let announcesWebInterface = "tr.ios.announcesWebInterface"
+        static let usageRules = "tr.ios.usageRules"
+        static let usageHold = "tr.ios.usageHold"
+        static let verifiesByDefault = "tr.ios.verifiesByDefault"
     }
 
     // MARK: - Computed Properties
@@ -235,24 +287,29 @@ final class TransmissionStore {
     /// What the transfers are doing, for when no data moves.
     var activitySummary: String {
         let paused = pausedTorrentCount
-        return paused > 0 && activeTorrentCount > 0 ? "\(activityState) • \(paused) paused" : activityState
+        return paused > 0 && activeTorrentCount > 0 ? "\(activityState) • \(String(localized: "\(paused) paused"))" : activityState
     }
 
     /// The same without the paused count, for when space is short.
     var activityState: String {
-        guard !torrents.isEmpty else { return "No transfers" }
-        guard activeTorrentCount > 0 else { return "All paused" }
+        guard !torrents.isEmpty else { return String(localized: "No transfers") }
+        guard activeTorrentCount > 0 else { return String(localized: "All paused") }
         // The most promising download speaks for the rest.
         let order: [TransferPhase] = [.finishing, .connecting, .gettingDetails, .nothingArriving, .tryingPeers, .findingPeers, .trackersUnreachable, .noPeersFound, .offline, .checking, .waiting]
         let phases = Set(torrents.map(\.phase))
-        let state = order.first(where: phases.contains)?.label ?? (seedingTorrentCount > 0 ? "Seeding" : "Idle")
-        return state == TransferPhase.noPeersFound.label ? "No peers found" : state
+        switch order.first(where: phases.contains) {
+        case .noPeersFound: return String(localized: "No peers found")
+        case let phase?: return phase.label
+        case nil: return seedingTorrentCount > 0 ? TransferPhase.seeding.label : String(localized: "Idle")
+        }
     }
 
     /// How many transfers run, with the paused ones counted apart.
     var transferCountSummary: String {
         let paused = pausedTorrentCount
-        return paused > 0 ? "\(activeTorrentCount) active, \(paused) paused" : "\(activeTorrentCount) active"
+        return paused > 0
+            ? String(localized: "\(activeTorrentCount) active, \(paused) paused")
+            : String(localized: "\(activeTorrentCount) active")
     }
 
     var errorTorrentCount: Int {
@@ -386,6 +443,19 @@ final class TransmissionStore {
         if ud.object(forKey: Keys.trashSourceTorrent) != nil {
             trashSourceTorrentAfterAdd = ud.bool(forKey: Keys.trashSourceTorrent)
         }
+        showAddOptionsOnlyForSeveralFiles = ud.bool(forKey: Keys.showAddOptionsOnlyForSeveralFiles)
+        // Until this choice was added, one setting covered both.
+        showAddOptionsForMagnets = ud.object(forKey: Keys.showAddOptionsForMagnets) as? Bool ?? showAddOptionsSheet
+        stopsSeedingAfterCopy = ud.bool(forKey: Keys.stopsSeedingAfterCopy)
+        updatesBlocklistWeekly = ud.bool(forKey: Keys.updatesBlocklistWeekly)
+        blocklistUpdatedAt = ud.object(forKey: Keys.blocklistUpdatedAt) as? Date
+        announcesWebInterface = ud.bool(forKey: Keys.announcesWebInterface)
+        if let data = ud.data(forKey: Keys.usageRules), let decoded = try? JSONDecoder().decode(UsageRules.self, from: data) {
+            usageRules = decoded
+        }
+        if let data = ud.data(forKey: Keys.usageHold), let decoded = try? JSONDecoder().decode(UsageHold.self, from: data) {
+            usageHold = decoded
+        }
         if ud.object(forKey: Keys.backgroundDownloads) != nil {
             backgroundDownloadsEnabled = ud.bool(forKey: Keys.backgroundDownloads)
         }
@@ -458,7 +528,9 @@ final class TransmissionStore {
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 self.refreshSnapshot()
-                if wasRunning, completeness != .leech, let item = self.torrents.first(where: { $0.id == torrentId }) {
+                guard completeness != .leech else { return }
+                let ranBefore = self.unfinishedDownloads.remove(torrentId) != nil
+                if wasRunning || ranBefore, let item = self.torrents.first(where: { $0.id == torrentId }) {
                     self.postCompletionNotification(for: item)
                 }
             }
@@ -513,7 +585,7 @@ final class TransmissionStore {
         }
 
         guard sessionBridge.start() else {
-            activeAlertMessage = "Failed to initialize libtransmission session."
+            activeAlertMessage = String(localized: "Failed to initialize libtransmission session.")
             return
         }
 
@@ -522,6 +594,12 @@ final class TransmissionStore {
         let logFolder = URL(filePath: sessionBridge.configDir, directoryHint: .isDirectory)
         Task { await loadSavedLog(in: logFolder) }
         self.settings = SessionSettingsModel(snapshot: sessionBridge.sessionSettings())
+        // Earlier versions saved this as off without anyone choosing it.
+        if !UserDefaults.standard.bool(forKey: Keys.verifiesByDefault) {
+            UserDefaults.standard.set(true, forKey: Keys.verifiesByDefault)
+            editableSettings.verifyOnCompletion = true
+        }
+        announceWebInterface()
         refreshSnapshot()
         resumeExistingFilesChecks()
         startPolling()
@@ -561,6 +639,8 @@ final class TransmissionStore {
 
         let snapshots = bridge.allTorrents()
         torrents = noteSearches(in: snapshots.map { TorrentItem(snapshot: $0) })
+        unfinishedDownloads.formUnion(torrents.filter { $0.status == .downloading }.map(\.id))
+        applyUsageRules()
         sessionStats = SessionStatsModel(snapshot: bridge.sessionStats())
         cumulativeStats = SessionStatsModel(snapshot: bridge.cumulativeStats())
         portForwardingState = bridge.portForwardingState()
@@ -598,6 +678,7 @@ final class TransmissionStore {
         }
 
         copyFinishedDownloads()
+        updateBlocklistIfDue()
         syncSystemIntegrations()
         updateIdleTimer()
         updateAppBadge()
@@ -606,6 +687,9 @@ final class TransmissionStore {
     private func log(_ new: [LogEntryItem]) {
         // Without a router that forwards ports, the engine reports the same two states every few seconds.
         let entries = new.filter { entry in
+            // It says this at every start, also when Remote Access is off and nothing is served.
+            if !settings.rpcEnabled, entry.message.hasPrefix("Serving RPC and Web requests from")
+                || entry.message.hasSuffix("to host whitelist") { return false }
             guard entry.name.hasPrefix("port-forwarding") else { return true }
             defer { portMessages[entry.message] = entry.timestamp }
             return entry.timestamp.timeIntervalSince(portMessages[entry.message] ?? .distantPast) > 60
@@ -640,9 +724,50 @@ final class TransmissionStore {
     private func watchConnection() {
         connection.pathUpdateHandler = { [weak self] path in
             let isOnline = path.status != .unsatisfied
-            Task { @MainActor in self?.isOnline = isOnline }
+            var conditions: Set<UsageRules.Condition> = []
+            if path.isExpensive { conditions.insert(.cellular) }
+            if path.isConstrained { conditions.insert(.lowDataMode) }
+            Task { @MainActor [conditions] in
+                self?.isOnline = isOnline
+                if isOnline { self?.connectionConditions = conditions }
+            }
         }
         connection.start(queue: .global(qos: .utility))
+    }
+
+    /// Pauses, slows down or continues transfers when the connection or the power mode changes.
+    private func applyUsageRules() {
+        // At launch the connection is not known yet, and guessing could start transfers on cellular.
+        guard var conditions = connectionConditions else { return }
+        if ProcessInfo.processInfo.isLowPowerModeEnabled { conditions.insert(.lowPowerMode) }
+        let rule = usageRules.current(in: conditions)
+        pausingCondition = rule?.action == .pause ? rule?.because : nil
+
+        let running = torrents.filter { [.downloading, .downloadWait, .seeding, .seedWait].contains($0.status) }
+        var hold = usageHold
+        let changes = hold.apply(
+            rule?.action ?? .proceed, running: Set(running.map(\.hashString)), speedLimitIsOn: settings.altSpeedEnabled
+        )
+        usageHold = hold
+        for item in torrents {
+            if changes.pause.contains(item.hashString) { bridge?.stopTorrent(item.id) }
+            if changes.resume.contains(item.hashString) {
+                backgroundCoordinator.userDidStartTransfer(item.id)
+                bridge?.startTorrent(item.id)
+            }
+        }
+        if let isOn = changes.speedLimit { setSpeedLimitMode(isOn, byHand: false) }
+        if let pausingCondition {
+            for index in torrents.indices where hold.paused.contains(torrents[index].hashString) {
+                torrents[index].heldBy = pausingCondition
+            }
+        }
+        if let rule, changes != UsageHold.Changes(), rule.action == .slowDown || !changes.pause.isEmpty {
+            note(rule.action == .pause
+                ? String(localized: "Transfers paused: \(rule.because.title)", comment: "The variable is such as On Cellular or a Hotspot.")
+                : String(localized: "Transfers slowed down: \(rule.because.title)", comment: "The variable is such as On Cellular or a Hotspot."),
+                about: "usage")
+        }
     }
 
     /// Marks downloads that have looked for a minute without finding anyone.
@@ -653,6 +778,7 @@ final class TransmissionStore {
             var item = item
             item.isQuiet = quiet.contains(item.id)
             item.awaitsFileChoice = existingFiles.isAsked(item.hashString)
+            item.copiedTo = finishedCopies.finishedCopy(of: item.hashString)?.folder.name
             if case .checking = existingFiles.steps[item.hashString] {
                 item.existingFilesProgress = bridge.map { max(0, $0.progress(ofExistingFilesCheck: item.hashString)) }
             }
@@ -728,7 +854,9 @@ final class TransmissionStore {
             case .pause(let hash):
                 if let item = torrents.first(where: { $0.hashString == hash }) { stopTorrent(item.id) }
             case .setSpeedLimits(let isOn):
-                note("Speed Limit was turned \(isOn ? "on" : "off") outside the app.", about: "controls")
+                note(isOn
+                    ? String(localized: "Speed Limit was turned on outside the app.")
+                    : String(localized: "Speed Limit was turned off outside the app."), about: "controls")
                 setSpeedLimitMode(isOn)
             }
             await finishSystemRequest()
@@ -846,7 +974,9 @@ final class TransmissionStore {
             if wasInBackground {
                 wasInBackground = false
                 finishedCopies.retryFailedCopies()
+                webInterface.renew()
             }
+            addSharedLinks()
             refreshSnapshot()
             pauseTransfersWithMissingFiles()
         case .inactive:
@@ -857,6 +987,17 @@ final class TransmissionStore {
     }
 
     // MARK: - URL & File Opening (Magnet Links + .torrent Files)
+
+    /// Adds what was sent with the share sheet since the app was last open.
+    private func addSharedLinks() {
+        guard !isDemoMode else { return }
+        for item in SharedLinks.take() {
+            switch item {
+            case .torrent(let data): prepareAddTorrentData(data)
+            case .link(let url): handleIncomingURL(url)
+            }
+        }
+    }
 
     func handleIncomingURL(_ url: URL) {
         if url.scheme?.lowercased() == "magnet" {
@@ -883,7 +1024,7 @@ final class TransmissionStore {
                 let isTorrent = prepareAddTorrentData(data, sourceURL: isInboxCopy ? nil : url)
                 if isInboxCopy && isTorrent { try? FileManager.default.removeItem(at: url) }
             } catch {
-                activeAlertMessage = "Could not open torrent file: \(error.localizedDescription)"
+                activeAlertMessage = String(localized: "Could not open torrent file: \(error.localizedDescription)")
             }
             return
         }
@@ -923,7 +1064,8 @@ final class TransmissionStore {
         )
 
         let autoGroup = autoAssignedGroup(name: pending.name, trackers: pending.trackers)
-        if showAddOptionsSheet || (asks && useOfName(of: pending, groupID: autoGroup?.id) == .files) {
+        let showsOptions = showAddOptionsSheet && (!showAddOptionsOnlyForSeveralFiles || pending.files.count > 1)
+        if showsOptions || (asks && useOfName(of: pending, groupID: autoGroup?.id) == .files) {
             present(pending)
         } else {
             confirmAdd(
@@ -933,6 +1075,7 @@ final class TransmissionStore {
                 priority: .normal,
                 startImmediately: settings.startAddedTorrents,
                 copyFolder: defaultCopyFolder,
+                stopsSeedingAfterCopy: stopsSeedingAfterCopy,
                 trashSourceFile: trashSourceTorrentAfterAdd,
                 asks: asks
             )
@@ -969,7 +1112,7 @@ final class TransmissionStore {
         )
 
         let autoGroup = autoAssignedGroup(name: pending.name, trackers: pending.trackers)
-        if showAddOptionsSheet || (asks && useOfName(of: pending, groupID: autoGroup?.id) == .files) {
+        if showAddOptionsForMagnets || (asks && useOfName(of: pending, groupID: autoGroup?.id) == .files) {
             present(pending)
         } else {
             confirmAdd(
@@ -979,6 +1122,7 @@ final class TransmissionStore {
                 priority: .normal,
                 startImmediately: settings.startAddedTorrents,
                 copyFolder: defaultCopyFolder,
+                stopsSeedingAfterCopy: stopsSeedingAfterCopy,
                 trashSourceFile: false,
                 asks: asks
             )
@@ -993,7 +1137,7 @@ final class TransmissionStore {
             return
         }
         guard let url = URL(string: trimmed) else {
-            activeAlertMessage = "Please enter a valid http, https, or magnet URL."
+            activeAlertMessage = String(localized: "Please enter a valid http, https, or magnet URL.")
             return
         }
 
@@ -1003,22 +1147,24 @@ final class TransmissionStore {
         do {
             let (data, response) = try await URLSession.shared.data(from: url)
             if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
-                activeAlertMessage = "Server returned HTTP \(http.statusCode)."
+                activeAlertMessage = String(localized: "Server returned HTTP \(String(http.statusCode)).")
                 return
             }
             prepareAddTorrentData(data, asks: asks)
         } catch {
-            activeAlertMessage = "Download failed: \(error.localizedDescription)"
+            activeAlertMessage = String(localized: "Download failed: \(error.localizedDescription)")
         }
     }
 
     /// Reads the clipboard, which can make iOS ask for permission, so call it only from a user action.
     func addFromClipboard() {
-        add(fromText: UIPasteboard.general.string ?? UIPasteboard.general.url?.absoluteString ?? "", source: "The clipboard")
+        add(
+            fromText: UIPasteboard.general.string ?? UIPasteboard.general.url?.absoluteString ?? "",
+            ifNothing: String(localized: "The clipboard has no magnet link or torrent address."))
     }
 
-    /// - Parameter source: Where the text came from, as the start of the message when there is nothing to add.
-    func add(fromText text: String, source: String) {
+    /// - Parameter message: What to say when there is nothing to add.
+    func add(fromText text: String, ifNothing message: String) {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let lower = text.lowercased()
         if lower.hasPrefix("magnet:?") {
@@ -1026,7 +1172,7 @@ final class TransmissionStore {
         } else if lower.hasPrefix("http://") || lower.hasPrefix("https://") {
             Task { await fetchAndPrepareTorrentURL(text) }
         } else {
-            activeAlertMessage = "\(source) has no magnet link or torrent address."
+            activeAlertMessage = message
         }
     }
 
@@ -1076,6 +1222,7 @@ final class TransmissionStore {
         priority: TorrentPriorityLevel,
         startImmediately: Bool,
         copyFolder: CopyFolder?,
+        stopsSeedingAfterCopy: Bool = false,
         trashSourceFile: Bool,
         usesExistingFiles: Bool = false,
         asks: Bool = true
@@ -1147,9 +1294,9 @@ final class TransmissionStore {
 
         if addedID < 0 {
             if let dup = duplicateName {
-                activeAlertMessage = "\"\(dup)\" is already in your transfer list."
+                activeAlertMessage = String(localized: "\"\(dup)\" is already in your transfer list.")
             } else {
-                activeAlertMessage = nsError?.localizedDescription ?? "Could not add torrent."
+                activeAlertMessage = nsError?.localizedDescription ?? String(localized: "Could not add torrent.")
             }
             return false
         }
@@ -1164,7 +1311,7 @@ final class TransmissionStore {
             torrentGroupAssignments[pending.hashString] = groupID
         }
         if !pending.hashString.isEmpty {
-            finishedCopies.setFolder(copyFolder, for: pending.hashString)
+            finishedCopies.setFolder(copyFolder, stopsSeeding: stopsSeedingAfterCopy, for: pending.hashString)
         }
         if removeWhenFinishedSeedingDefault, !pending.hashString.isEmpty {
             removeWhenFinishedSeedingHashes.insert(pending.hashString)
@@ -1250,7 +1397,7 @@ final class TransmissionStore {
                 if item.downloadDir == place.original {
                     // It moved in just before the app was ended.
                     existingFiles.adopt(item.hashString)
-                    if starts { startTorrent(item.id) }
+                    if starts { startTorrent(item.id, byHand: false) }
                 } else {
                     check(item.id, item.hashString, in: place, starts: starts)
                 }
@@ -1271,7 +1418,7 @@ final class TransmissionStore {
             ask(.keptApart(folder: folder, canUseFiles: use == .files), about: item, in: place)
         case .checking, .asked, nil:
             // Remote Access or a shortcut, with nobody to ask.
-            note("The name of a new transfer was already used, so it went to a new folder.", about: "files")
+            note(String(localized: "The name of a new transfer was already used, so it went to a new folder."), about: "files")
         }
     }
 
@@ -1289,12 +1436,12 @@ final class TransmissionStore {
               case .checking(let starts, let place) = existingFiles.steps[item.hashString] else { return }
         if percent == 100 {
             existingFiles.adopt(item.hashString)
-            if starts { startTorrent(id) }
+            if starts { startTorrent(id, byHand: false) }
         } else if percent < 0 {
             existingFiles.forget(item.hashString)
             let folder = DownloadFolders.shown(downloadFolders.path(of: item.downloadDir) ?? "")
             ask(.keptApart(folder: folder, canUseFiles: false), about: item, in: place)
-            if starts { startTorrent(id) }
+            if starts { startTorrent(id, byHand: false) }
         } else {
             // Remote Access may have started it while its files were compared.
             bridge?.stopTorrent(id)
@@ -1348,12 +1495,14 @@ final class TransmissionStore {
         if let item = torrents.first(where: { $0.id == id }) { liveActivity.userDidStartTransfer(item.hashString) }
     }
 
-    func startTorrent(_ id: Int) {
+    /// - Parameter byHand: Whether someone asked for it. Then it runs even while a rule pauses the others.
+    func startTorrent(_ id: Int, byHand: Bool = true) {
         if isDemoMode {
             mutateDemoTorrent(id) { $0.withStatus(.downloading) }
             return
         }
         if checkAgain(id, starts: true) { return }
+        if byHand { exemptFromUsageRules(id) }
         noteStart(of: id)
         bridge?.startTorrent(id)
         refreshSnapshot()
@@ -1365,9 +1514,14 @@ final class TransmissionStore {
             return
         }
         if checkAgain(id, starts: true) { return }
+        exemptFromUsageRules(id)
         noteStart(of: id)
         bridge?.startTorrentNow(id)
         refreshSnapshot()
+    }
+
+    private func exemptFromUsageRules(_ id: Int) {
+        if let hash = torrents.first(where: { $0.id == id })?.hashString { usageHold.resumedOrPausedByHand([hash]) }
     }
 
     func stopTorrent(_ id: Int) {
@@ -1375,6 +1529,8 @@ final class TransmissionStore {
             mutateDemoTorrent(id) { $0.withStatus(.stopped) }
             return
         }
+        if let hash = torrents.first(where: { $0.id == id })?.hashString { usageHold.resumedOrPausedByHand([hash]) }
+        unfinishedDownloads.remove(id)
         bridge?.stopTorrent(id)
         refreshSnapshot()
     }
@@ -1394,6 +1550,7 @@ final class TransmissionStore {
     }
 
     func pauseAll() {
+        usageHold.resumedOrPausedByHand(torrents.map(\.hashString))
         for item in torrents where item.status.isActive {
             stopTorrent(item.id)
         }
@@ -1430,7 +1587,8 @@ final class TransmissionStore {
         if let item = torrents.first(where: { $0.id == id }) {
             torrentGroupAssignments.removeValue(forKey: item.hashString)
             removeWhenFinishedSeedingHashes.remove(item.hashString)
-            finishedCopies.setFolder(nil, for: item.hashString)
+            finishedCopies.forget(item.hashString)
+            usageHold.forget(item.hashString)
             existingFiles.forget(item.hashString)
             existingFilesQuestions.removeAll { $0.hash == item.hashString }
         }
@@ -1438,6 +1596,7 @@ final class TransmissionStore {
             selectedTorrentID = nil
         }
         torrents.removeAll { $0.id == id }
+        unfinishedDownloads.remove(id)
         if isDemoMode {
             return
         }
@@ -1602,10 +1761,43 @@ final class TransmissionStore {
 
     /// Runs on every refresh, so a copy that waited for a suspended or closed app is still made.
     private func copyFinishedDownloads() {
+        // One that still counts as downloading is about to be verified.
         for item in torrents where item.isComplete && item.currentDir == item.downloadDir
-            && item.status != .checking && item.status != .checkWait && finishedCopies.isWaiting(item.hashString) {
-            finishedCopies.copy(wantedFiles(of: item), of: item.name, hash: item.hashString)
+            && [.stopped, .seedWait, .seeding].contains(item.status) && finishedCopies.isWaiting(item.hashString) {
+            finishedCopies.copy(wantedFiles(of: item), of: item.name, hash: item.hashString) { [weak self] in
+                guard let self, let item = torrents.first(where: { $0.hashString == item.hashString }) else { return }
+                stopTorrent(item.id)
+            }
         }
+    }
+
+    /// The folder that has complete copies of all these transfers, as a phrase, or `nil` when any copy is missing.
+    /// A folder of another app can take long to answer, and then its copy doesn't count.
+    func placeOfCopies(of items: [TorrentItem]) async -> String? {
+        let copies = items.compactMap { item -> (FinishedCopies.Copy, [(path: String, length: UInt64)])? in
+            guard item.isComplete, let copy = finishedCopies.finishedCopy(of: item.hashString) else { return nil }
+            // A file that finished before it was unchecked has no copy, and deleting would lose it.
+            let files = files(for: item.id).filter { $0.wanted || ($0.isFinished && $0.length > 0) }
+            return (copy, files.map { ($0.name, $0.length) })
+        }
+        guard !copies.isEmpty, copies.count == items.count else { return nil }
+
+        let (answers, answer) = AsyncStream.makeStream(of: Bool.self)
+        Task {
+            for (copy, files) in copies where await !copy.holds(files) {
+                answer.yield(false)
+                return
+            }
+            answer.yield(true)
+        }
+        Task {
+            try? await Task.sleep(for: .seconds(2))
+            answer.yield(false)
+        }
+        var iterator = answers.makeAsyncIterator()
+        guard await iterator.next() == true else { return nil }
+        let names = Set(copies.map(\.0.folder.name))
+        return names.count == 1 ? "\"\(names.first!)\"" : String(localized: "other folders", comment: "Takes the place of a folder's name in \"They were copied to %1$@, and those copies stay.\"")
     }
 
     /// Finished files can be renamed, moved or deleted in the Files app, which leaves nothing to seed.
@@ -1620,8 +1812,10 @@ final class TransmissionStore {
     }
 
     private static func missingFilesMessage(for item: TorrentItem) -> String {
-        "Files of \"\(item.name)\" were renamed, moved or deleted outside Transmission. "
-            + "Put them back in the Files app, or use Verify Local Data and then resume to download them again."
+        String(localized: """
+            Files of "\(item.name)" were renamed, moved or deleted outside Transmission. \
+            Put them back in the Files app, or use Verify Local Data and then resume to download them again.
+            """)
     }
 
     // MARK: - Inspector Queries & Mutations
@@ -1682,7 +1876,7 @@ final class TransmissionStore {
     func setTrackerList(_ text: String, for torrentID: Int) -> Bool {
         let ok = bridge?.setTrackerList(text, forTorrent: torrentID) ?? false
         if !ok {
-            activeAlertMessage = "The tracker list was not changed. Check that every address is a valid HTTP, HTTPS or UDP announce URL."
+            activeAlertMessage = String(localized: "The tracker list was not changed. Check that every address is a valid HTTP, HTTPS or UDP announce URL.")
         }
         refreshSnapshot()
         return ok
@@ -1751,20 +1945,29 @@ final class TransmissionStore {
     // MARK: - Session Settings, Turtle, Port Check & Blocklist
 
     func applySettings(_ updated: SessionSettingsModel) {
+        if settings.altSpeedEnabled && !updated.altSpeedEnabled { usageHold.speedLimitTurnedOffByHand() }
         settings = updated
         if let bridge {
             bridge.applySessionSettings(updated.toSnapshot())
             settings = SessionSettingsModel(snapshot: bridge.sessionSettings())
         }
+        announceWebInterface()
         syncSystemIntegrations()
+    }
+
+    private func announceWebInterface() {
+        guard !isDemoMode else { return }
+        let isAnnounced = webInterface.announce(port: settings.rpcEnabled && announcesWebInterface ? settings.rpcPort : nil)
+        if !isAnnounced { note(String(localized: "The web interface could not be announced with Bonjour."), about: "Remote Access") }
     }
 
     func toggleTurtleMode() {
         setSpeedLimitMode(!settings.altSpeedEnabled)
     }
 
-    func setSpeedLimitMode(_ isOn: Bool) {
+    func setSpeedLimitMode(_ isOn: Bool, byHand: Bool = true) {
         guard settings.altSpeedEnabled != isOn else { return }
+        if byHand && !isOn { usageHold.speedLimitTurnedOffByHand() }
         settings.altSpeedEnabled = isOn
         bridge?.setAltSpeedEnabled(settings.altSpeedEnabled)
         bridge?.saveSettings()
@@ -1786,7 +1989,7 @@ final class TransmissionStore {
         let port = settings.peerPort
         portCheckStatus = .checking
         guard let url = URL(string: "https://portcheck.transmissionbt.com/\(port)") else {
-            portCheckStatus = .error("Invalid port")
+            portCheckStatus = .error(String(localized: "Invalid port"))
             return
         }
         do {
@@ -1799,27 +2002,36 @@ final class TransmissionStore {
             } else if body == "0" {
                 portCheckStatus = .closed
             } else {
-                portCheckStatus = .error("Unexpected response")
+                portCheckStatus = .error(String(localized: "Unexpected response"))
             }
         } catch {
             portCheckStatus = .error(error.localizedDescription)
         }
     }
 
+    private func updateBlocklistIfDue(at now: Date = .now) {
+        guard updatesBlocklistWeekly, settings.blocklistEnabled, !settings.blocklistURL.isEmpty, isOnline, !isUpdatingBlocklist,
+              now >= nextBlocklistUpdate,
+              now.timeIntervalSince(blocklistUpdatedAt ?? .distantPast) >= 7 * 24 * 3600 else { return }
+        // A server that is down is asked again in an hour, not every second.
+        nextBlocklistUpdate = now.addingTimeInterval(3600)
+        Task { await updateBlocklist() }
+    }
+
     func updateBlocklist() async {
         let urlString = settings.blocklistURL.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let url = URL(string: urlString), !urlString.isEmpty else {
-            blocklistUpdateStatus = "Enter a valid blocklist URL first."
+            blocklistUpdateStatus = String(localized: "Enter a valid blocklist URL first.")
             return
         }
         isUpdatingBlocklist = true
-        blocklistUpdateStatus = "Downloading blocklist…"
+        blocklistUpdateStatus = String(localized: "Downloading blocklist…")
         defer { isUpdatingBlocklist = false }
 
         do {
             let (rawData, response) = try await URLSession.shared.data(from: url)
             if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
-                blocklistUpdateStatus = "HTTP error \(http.statusCode)"
+                blocklistUpdateStatus = String(localized: "HTTP error \(String(http.statusCode))")
                 return
             }
 
@@ -1832,13 +2044,14 @@ final class TransmissionStore {
                 let count = bridge.importBlocklist(fromFile: tmpURL.path)
                 if count >= 0 {
                     settings.blocklistRuleCount = count
-                    blocklistUpdateStatus = "Updated: \(count.formatted()) rules"
+                    blocklistUpdatedAt = .now
+                    blocklistUpdateStatus = nil
                 } else {
-                    blocklistUpdateStatus = "Could not parse blocklist format."
+                    blocklistUpdateStatus = String(localized: "Could not parse blocklist format.")
                 }
             }
         } catch {
-            blocklistUpdateStatus = "Failed: \(error.localizedDescription)"
+            blocklistUpdateStatus = String(localized: "Failed: \(error.localizedDescription)")
         }
     }
 
@@ -1893,7 +2106,7 @@ final class TransmissionStore {
     private func postCompletionNotification(for item: TorrentItem) {
         guard completionNotificationsEnabled else { return }
         let content = UNMutableNotificationContent()
-        content.title = "Download Complete"
+        content.title = String(localized: "Download Complete")
         content.body = "\(item.name) (\(TRFormat.bytes(item.sizeWhenDone)))"
         content.sound = .default
         content.userInfo = ["hash": item.hashString]

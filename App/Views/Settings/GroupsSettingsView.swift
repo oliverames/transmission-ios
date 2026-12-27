@@ -72,16 +72,16 @@ struct GroupsSettingsView: View {
     }
 
     private func addGroup() {
-        editingGroup = TransferGroup(name: "New Group", colorPreset: .blue)
+        editingGroup = TransferGroup(name: String(localized: "New Group"), colorPreset: .blue)
     }
 
     private func groupSubtitle(_ group: TransferGroup) -> String {
         var parts: [String] = []
         if group.usesCustomSubfolder, !group.customSubfolder.isEmpty {
-            parts.append("Folder: \(group.customSubfolder)")
+            parts.append(String(localized: "Folder: \(group.customSubfolder)"))
         }
         if group.usesAutoAssignRules, !group.rules.isEmpty {
-            parts.append("\(group.rules.count) auto-assign \(group.rules.count == 1 ? "rule" : "rules")")
+            parts.append(String(localized: "\(group.rules.count) auto-assign rules"))
         }
         return parts.joined(separator: " • ")
     }
@@ -149,11 +149,11 @@ private struct GroupEditorSheet: View {
                             VStack(alignment: .leading, spacing: 8) {
                                 HStack {
                                     Picker("Field", selection: $rule.field) {
-                                        ForEach(GroupRuleField.allCases) { f in Text(f.rawValue).tag(f) }
+                                        ForEach(GroupRuleField.allCases) { f in Text(f.title).tag(f) }
                                     }
                                     .labelsHidden()
                                     Picker("Operator", selection: $rule.op) {
-                                        ForEach(GroupRuleOperator.allCases) { o in Text(o.rawValue).tag(o) }
+                                        ForEach(GroupRuleOperator.allCases) { o in Text(o.title).tag(o) }
                                     }
                                     .labelsHidden()
                                 }
