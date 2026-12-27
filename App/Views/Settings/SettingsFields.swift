@@ -74,3 +74,47 @@ struct CommittedPortField: View {
         .fixedSize()
     }
 }
+
+/// A speed to type, with a stepper for small changes.
+struct SpeedField: View {
+    private let title: String
+    @Binding private var speed: Int
+    private let range: ClosedRange<Int>
+    private let step: Int
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    init(_ title: String, speed: Binding<Int>, in range: ClosedRange<Int>, step: Int) {
+        self.title = title
+        _speed = speed
+        self.range = range
+        self.step = step
+    }
+
+    var body: some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(spacing: 8))
+        layout {
+            Text(title)
+            if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
+            HStack(spacing: 4) {
+                CommittedTextField("\(range.lowerBound)", text: Binding(
+                    get: { String(speed) },
+                    set: { if let typed = Int($0) { speed = min(max(typed, range.lowerBound), range.upperBound) } }
+                ))
+                .keyboardType(.numberPad)
+                .multilineTextAlignment(.trailing)
+                .monospacedDigit()
+                .frame(minWidth: 60)
+                .fixedSize()
+                .accessibilityLabel("\(title) in kilobytes per second")
+                Text("KB/s")
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+            }
+            Stepper(title, value: $speed, in: range, step: step)
+                .labelsHidden()
+                .accessibilityValue("\(speed) KB/s")
+        }
+    }
+}

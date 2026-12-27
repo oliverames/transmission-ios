@@ -47,6 +47,19 @@ struct LiveActivityLimit {
     }
 }
 
+/// The result of a finished download, which stays on the Lock Screen for a while.
+struct FinishedResult: Equatable {
+    enum Fate { case showing, expired, swipedAway }
+
+    let activityID: String
+    let leavesAt: Date
+
+    func fate(isShowing: Bool, at now: Date) -> Fate {
+        if isShowing { return .showing }
+        return now < leavesAt ? .swipedAway : .expired
+    }
+}
+
 /// Shows what each active transfer is doing on the Lock Screen and in the Dynamic Island.
 @MainActor
 @Observable
@@ -69,8 +82,10 @@ final class LiveActivityCoordinator {
     @ObservationIgnored private var shown: [String: Shown] = [:]
     /// Someone removed the activity from the Lock Screen, so it stays away until the transfer is started again.
     @ObservationIgnored private var dismissed: Set<String> = []
-    /// These show their result. Sharing afterwards does not start another one beside it.
-    @ObservationIgnored private var finished: Set<String> = []
+    /// These show their result. Seeding starts another one only when the result has gone.
+    @ObservationIgnored private var finished: [String: FinishedResult] = [:]
+    /// Until iOS has ended an activity, it still counts toward the limit.
+    @ObservationIgnored private var endingsUnderway = 0
     @ObservationIgnored private var lastUploads: [String: Date] = [:]
     @ObservationIgnored private var limit = LiveActivityLimit()
     @ObservationIgnored private var nextRequest: Date = .distantPast
@@ -98,7 +113,7 @@ final class LiveActivityCoordinator {
     func userDidStartTransfer(_ hash: String) {
         dismissed.remove(hash)
         dismissed.remove(Self.summaryKey)
-        finished.remove(hash)
+        finished[hash] = nil
         nextRequest = .distantPast
         limit = LiveActivityLimit()
     }
@@ -110,9 +125,10 @@ final class LiveActivityCoordinator {
             return
         }
         adoptEarlierActivities()
-        noteDismissals()
+        noteDismissals(at: now)
 
-        let candidates = torrents.filter { isBusy($0, at: now) }
+        // One that was swiped away must not use up a place.
+        let candidates = torrents.filter { isBusy($0, at: now) && !dismissed.contains($0.hashString) }
         let plan = LiveActivityPlan(candidates: candidates, shown: Set(shown.keys), limit: limit.current(at: now))
         let byHash = Dictionary(torrents.map { ($0.hashString, $0) }) { first, _ in first }
 
@@ -145,7 +161,7 @@ final class LiveActivityCoordinator {
         case .checking: return !item.isComplete || shown[item.hashString] != nil
         case .seeding:
             if item.uploadSpeed > 0 { lastUploads[item.hashString] = now }
-            guard !finished.contains(item.hashString), let last = lastUploads[item.hashString] else { return false }
+            guard finished[item.hashString] == nil, let last = lastUploads[item.hashString] else { return false }
             // A download that has just finished ends with its result instead.
             if let earlier = shown[item.hashString], !earlier.state.isUploading { return false }
             return now.timeIntervalSince(last) < 120
@@ -205,8 +221,8 @@ final class LiveActivityCoordinator {
             return
         }
 
-        // iOS only starts them for an app on the screen.
-        guard now >= nextRequest, UIApplication.shared.applicationState == .active else { return }
+        // iOS only starts them for an app on the screen. The next pass comes a second later.
+        guard endingsUnderway == 0, now >= nextRequest, UIApplication.shared.applicationState == .active else { return }
         do {
             let activity = try Activity.request(
                 attributes: TransferActivityAttributes(transferID: key == Self.summaryKey ? nil : key),
@@ -235,8 +251,9 @@ final class LiveActivityCoordinator {
             return
         }
         if item.isComplete, !current.state.isUploading {
-            finished.insert(hash)
-            finish(current, with: .finished, keepFor: 30 * 60)
+            let showsFor: TimeInterval = 30 * 60
+            finished[hash] = FinishedResult(activityID: current.activityID, leavesAt: .now.addingTimeInterval(showsFor))
+            finish(current, with: .finished, keepFor: showsFor)
         } else if item.status == .stopped {
             finish(current, with: .paused, keepFor: 2 * 60)
         } else {
@@ -255,8 +272,14 @@ final class LiveActivityCoordinator {
         let content = ActivityContent(state: state, staleDate: nil)
         let policy: ActivityUIDismissalPolicy = seconds > 0 ? .after(.now.addingTimeInterval(seconds)) : .immediate
         let id = current.activityID
-        enqueue { await Self.activity(id)?.end(content, dismissalPolicy: policy) }
+        endingsUnderway += 1
+        enqueue { [weak self] in
+            await Self.activity(id)?.end(content, dismissalPolicy: policy)
+            await self?.endingDone()
+        }
     }
+
+    private func endingDone() { endingsUnderway -= 1 }
 
     func endAll() {
         // Earlier launches may have left some that are not known here.
@@ -270,16 +293,30 @@ final class LiveActivityCoordinator {
     private func adoptEarlierActivities() {
         guard !hasAdopted else { return }
         hasAdopted = true
-        for activity in Activity<TransferActivityAttributes>.activities
-        where activity.activityState == .active || activity.activityState == .stale {
+        for activity in Activity<TransferActivityAttributes>.activities {
             let key = activity.attributes.transferID ?? Self.summaryKey
+            if activity.activityState == .ended, activity.content.state.ending == .finished {
+                finished[key] = FinishedResult(activityID: activity.id, leavesAt: .distantPast)
+            }
+            guard activity.activityState == .active || activity.activityState == .stale else { continue }
             shown[key] = Shown(activityID: activity.id, state: activity.content.state, updatedAt: .distantPast)
         }
     }
 
-    private func noteDismissals() {
-        guard !shown.isEmpty else { return }
+    private func noteDismissals(at now: Date) {
+        guard !shown.isEmpty || !finished.isEmpty else { return }
         let states = Dictionary(Activity<TransferActivityAttributes>.activities.map { ($0.id, $0.activityState) }) { first, _ in first }
+        // An ending still underway looks active. One that iOS has removed is dismissed or no longer listed.
+        for (hash, result) in finished {
+            let isShowing = states[result.activityID].map { $0 != .dismissed } ?? false
+            switch result.fate(isShowing: isShowing, at: now) {
+            case .showing: continue
+            case .expired: finished[hash] = nil
+            case .swipedAway:
+                finished[hash] = nil
+                dismissed.insert(hash)
+            }
+        }
         for (key, current) in shown {
             switch states[current.activityID] {
             case .active, .stale, .pending: continue

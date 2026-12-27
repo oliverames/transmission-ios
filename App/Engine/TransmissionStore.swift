@@ -33,6 +33,7 @@ final class TransmissionStore {
     private(set) var portCheckStatus: PortCheckStatus = .unknown
     private(set) var logEntries: [LogEntryItem] = []
     @ObservationIgnored private var searchStarts: [Int: Date] = [:]
+    @ObservationIgnored private var arrivals = ArrivalWatch()
     @ObservationIgnored private let connection = NWPathMonitor()
     @ObservationIgnored private var isOnline = true
     private(set) var globalSpeedHistory: [SpeedSample] = []
@@ -564,11 +565,13 @@ final class TransmissionStore {
     /// Marks downloads that have looked for a minute without finding anyone.
     private func noteSearches(in items: [TorrentItem], at now: Date = .now) -> [TorrentItem] {
         var searches: [Int: Date] = [:]
+        let quiet = arrivals.quiet(in: items, at: now)
         let marked = items.map { item in
+            var item = item
+            item.isQuiet = quiet.contains(item.id)
             guard item.status == .downloading, item.peersConnected == 0, item.webSeedsSendingToUs == 0 else { return item }
             let start = searchStarts[item.id] ?? now
             searches[item.id] = start
-            var item = item
             if now.timeIntervalSince(start) >= 60 {
                 item.searchResult = SearchResult(isOnline: isOnline, peersKnown: item.peersKnown, trackers: trackers(for: item.id))
             }
@@ -1260,12 +1263,13 @@ final class TransmissionStore {
         }
         guard let bridge else { throw MoveError.failed }
 
+        let missingFolders = move.missingFolders()
         let backgroundTime = BackgroundTime(name: "MoveFiles")
         defer { backgroundTime.end() }
         let (moved, message) = await withCheckedContinuation { continuation in
             bridge.moveTorrent(id, toDirectory: destination.path) { continuation.resume(returning: ($0, $1)) }
         }
-        let left = moved || isInPlace ? [] : move.undo()
+        let left = moved || isInPlace ? [] : move.undo(madeFolders: missingFolders)
         refreshSnapshot()
         guard moved else {
             guard torrents.contains(where: { $0.id == id }) || !left.isEmpty else { throw MoveError.transferRemoved }

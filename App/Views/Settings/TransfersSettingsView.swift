@@ -19,7 +19,7 @@ struct TransfersSettingsView: View {
             } header: {
                 Text("Where Downloads Go")
             } footer: {
-                Text("Open this folder in the Files app under On My iPhone. If you choose another folder, new downloads are also copied there when they finish. The original stays, so Transmission can keep seeding it. You can change the folder for each download when you add it.")
+                Text("Open this folder in the Files app under On My \(UIDevice.current.model). If you choose another folder, new downloads are also copied there when they finish. The original stays, so Transmission can keep seeding it. You can change the folder for each download when you add it.")
             }
 
             Section {
