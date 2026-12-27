@@ -53,8 +53,9 @@ struct TransfersView: View {
                 }
             }
 
-            // With nothing to sort, the room goes to the title.
-            if !store.torrents.isEmpty {
+            // With nothing to sort, the room goes to the title. Beside a transfer there is just too little room, and the
+            // button would come and go.
+            if !store.torrents.isEmpty && !highlightsSelection {
                 ToolbarItem(placement: .topBarTrailing) {
                     SortAndFilterMenu(counts: filterCounts)
                         .equatable()
@@ -106,6 +107,10 @@ struct TransfersView: View {
 
             ToolbarOverflowMenu {
                 if !store.torrents.isEmpty {
+                    if highlightsSelection {
+                        SortAndFilterMenu(counts: filterCounts)
+                            .equatable()
+                    }
                     Button {
                         setSelecting(true)
                     } label: {
