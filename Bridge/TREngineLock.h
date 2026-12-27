@@ -20,5 +20,8 @@ void TRSaveTransfers(tr_session* session);
 /// Saves as above, once the engine has carried out the work already queued on its session thread.
 void TRSaveTransfersAfterQueuedWork(tr_session* session);
 
+/// Writes only the list of transfers, once the queued work is done. Cheap enough to call for each of many removals.
+void TRSaveTransferListAfterQueuedWork(tr_session* session);
+
 /// Where the engine keeps the .torrent and .magnet file of every transfer.
 [[nodiscard]] std::string TRTorrentFolder(tr_session const* session);

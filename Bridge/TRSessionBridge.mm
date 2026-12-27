@@ -1560,7 +1560,7 @@ static void TRForgetMissingTransfers(NSString* configDir, NSString* torrentFolde
     {
         tr_torrentRemove(tor, deleteLocalData ? true : false);
         // An app that ends before the engine's next save would look for the removed transfer again.
-        TRSaveTransfersAfterQueuedWork(_session);
+        TRSaveTransferListAfterQueuedWork(_session);
     }
 }
 

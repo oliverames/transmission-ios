@@ -10,7 +10,7 @@ What the code and the README do not say. Open work is in the [issues](https://gi
 
 ## Build and test
 
-- Rebuild `Vendor/LibTransmission.xcframework` with `./scripts/build-libtransmission-ios.sh` after the submodule or the patch changes. Git ignores the result.
+- Rebuild `Vendor/LibTransmission.xcframework` with `./scripts/build-libtransmission-ios.sh` after the submodule changes. Git ignores the result. The script does not apply `patches/`, which only records how the pinned commit differs from upstream.
 - Run `xcodegen generate` after changing `project.yml` or adding a file, and commit the generated project.
 - Tests run in GitHub Actions on a Mac runner, in about 20 minutes. A push cancels the run before it, so check that the commit you release has its own passing run.
 
@@ -53,7 +53,7 @@ What the code and the README do not say. Open work is in the [issues](https://gi
 
 **Engine**
 - Take the bridge's `_sessionMutex` before the engine's lock. Never wait for the engine while holding its lock.
-- Save the engine's state after a rename or a move, or a restart loses it.
+- Save the engine's state after a rename, a move or a removal, or a restart loses it. The bridge also drops missing transfers before the engine loads ([#16](https://github.com/oliverames/transmission-ios/issues/16)).
 - The `NSURLSession` backend has to apply speed limits and check for status 206 itself, as `libcurl` did.
 
 **Files**

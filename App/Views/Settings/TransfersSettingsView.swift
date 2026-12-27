@@ -14,12 +14,12 @@ struct TransfersSettingsView: View {
             }
 
             Section {
-                LabeledContent("Files Location", value: "Transmission / Downloads")
+                LabeledContent("Kept In", value: "Transmission / Downloads")
                 CopyFolderMenu(folder: $store.defaultCopyFolder)
             } header: {
-                Text("Files")
+                Text("Where Downloads Go")
             } footer: {
-                Text("Find downloads in the Files app under On My iPhone → Transmission → Downloads. Transmission downloads to and seeds from that folder. If you choose another one, it gets a copy when a transfer finishes.")
+                Text("Open this folder in the Files app under On My iPhone. If you choose another folder, new downloads are also copied there when they finish. The original stays, so Transmission can keep sharing it. You can change the folder for each download when you add it.")
             }
 
             Section {

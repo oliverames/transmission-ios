@@ -329,7 +329,7 @@ struct TorrentInspectorView: View {
             Button("Show in Files", systemImage: "folder") { openURL(url) }
                 .buttonStyle(.glass)
         }
-        Button("Save a Copy…", systemImage: "square.and.arrow.down") { store.saveToFiles(item) }
+        Button("Copy to Another Folder…", systemImage: "folder.badge.plus") { store.saveToFiles(item) }
             .buttonStyle(.glass)
     }
 

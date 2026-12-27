@@ -113,13 +113,13 @@ struct RootView: View {
         } message: { message in
             Text(message)
         }
-        .alert("Copy Not Saved", item: unseenCopyFailure) { failure in
+        .alert("Download Not Copied", item: unseenCopyFailure) { failure in
             Button("Try Again Later", role: .cancel) {}
-            Button("Don't Save a Copy", role: .destructive) {
+            Button("Don't Copy", role: .destructive) {
                 store.finishedCopies.setFolder(nil, for: failure.id)
             }
         } message: { failure in
-            Text("\(failure.message)\n\nTransmission tries again the next time you open it.")
+            Text("\(failure.message)\n\nTransmission tries to copy it again the next time you open the app.")
         }
         #if DEBUG
         .task {

@@ -51,6 +51,19 @@ void TRSaveTransfersAfterQueuedWork(tr_session* session)
     }
 }
 
+void TRSaveTransferListAfterQueuedWork(tr_session* session)
+{
+    if (session != nullptr)
+    {
+        session->run_in_session_thread(
+            [session]()
+            {
+                auto const lock = TRLockEngine(session);
+                session->torrent_queue().to_file();
+            });
+    }
+}
+
 std::string TRTorrentFolder(tr_session const* session)
 {
     return std::string{ session->torrentDir() };
