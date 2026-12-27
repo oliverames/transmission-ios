@@ -223,14 +223,11 @@ private struct LiveActivityButtons: View {
                     }
                 }
                 Button(intent: SetSpeedLimitModeIntent(value: !state.speedLimitsEnabled)) {
-                    Label(
-                        state.speedLimitsEnabled ? "Full Speed" : "Slow All",
-                        systemImage: state.speedLimitsEnabled ? "hare.fill" : "tortoise.fill"
-                    )
-                    .frame(maxWidth: .infinity)
+                    Label("Speed Limit", systemImage: state.speedLimitsEnabled ? "tortoise.fill" : "tortoise")
+                        .frame(maxWidth: .infinity)
                 }
-                .accessibilityLabel(state.speedLimitsEnabled ? "Full speed for all transfers" : "Slow all transfers")
-                .tint(TransmissionTheme.turtleTeal)
+                .accessibilityAddTraits(state.speedLimitsEnabled ? .isSelected : [])
+                .tint(state.speedLimitsEnabled ? TransmissionTheme.turtleTeal : .white)
             }
             .font(.caption.weight(.semibold))
             .lineLimit(1)
