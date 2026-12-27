@@ -22,18 +22,16 @@ struct ActivityView: View {
         .navigationTitle("Activity")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button("Reset Stats", role: .destructive) {
+                Button("Reset Statistics", role: .destructive) {
                     isConfirmingResetStats = true
                 }
+                .confirmationDialog("Reset Statistics?", isPresented: $isConfirmingResetStats, titleVisibility: .visible) {
+                    Button("Reset", role: .destructive) { store.resetStats() }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text("This clears the totals for all sessions: downloaded, uploaded and running time. It can't be undone.")
+                }
             }
-        }
-        .confirmationDialog("Reset Cumulative Statistics?", isPresented: $isConfirmingResetStats, titleVisibility: .visible) {
-            Button("Reset All Statistics", role: .destructive) {
-                store.resetStats()
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("This clears your all-time downloaded, uploaded, and active time counters in libtransmission.")
         }
     }
 
@@ -65,8 +63,8 @@ struct ActivityView: View {
                 } label: {
                     Label(
                         store.settings.altSpeedEnabled
-                            ? "Speed Limit Mode On (\(store.settings.altSpeedDownKBps)↓ / \(store.settings.altSpeedUpKBps)↑ KB/s)"
-                            : "Enable Speed Limit Mode",
+                            ? "Speed Limit On (\(store.settings.altSpeedDownKBps)↓ / \(store.settings.altSpeedUpKBps)↑ KB/s)"
+                            : "Turn On Speed Limit",
                         systemImage: store.settings.altSpeedEnabled ? "tortoise.fill" : "tortoise"
                     )
                     .font(.subheadline.weight(.semibold))

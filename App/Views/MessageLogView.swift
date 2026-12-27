@@ -51,7 +51,7 @@ struct MessageLogView: View {
 
                             Spacer()
 
-                            Text(entry.timestamp.formatted(date: .omitted, time: .standard))
+                            Text(entry.timestamp.formatted(date: Calendar.current.isDateInToday(entry.timestamp) ? .omitted : .abbreviated, time: .standard))
                                 .font(.caption2.monospacedDigit())
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)

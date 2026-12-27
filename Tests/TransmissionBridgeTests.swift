@@ -30,6 +30,28 @@ final class TransmissionBridgeTests: XCTestCase {
         try super.tearDownWithError()
     }
 
+    func testSavedLogOutlivesTheAppAndStaysSmall() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        for batch in 0..<20 {
+            await SavedLog(folder: folder, sizeLimit: 20_000).append((0..<20).map {
+                LogEntryItem(level: .info, name: "test", message: "message \(batch * 20 + $0)")
+            })
+        }
+        let reopened = SavedLog(folder: folder, sizeLimit: 20_000)
+        let entries = await reopened.last(50)
+        XCTAssertEqual(entries.map(\.message), (350..<400).map { "message \($0)" })
+        let size = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.fileSizeKey])
+            .reduce(0) { $0 + (try $1.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0) }
+        XCTAssertLessThanOrEqual(size, 20_000)
+
+        await reopened.clear()
+        let cleared = await reopened.last(50)
+        XCTAssertTrue(cleared.isEmpty)
+    }
+
     func testSessionStartsAndAppliesSettings() {
         XCTAssertTrue(bridge.isRunning)
         XCTAssertFalse(TRSessionBridge.shortVersionString.isEmpty)

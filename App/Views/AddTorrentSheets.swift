@@ -16,12 +16,20 @@ struct AddTorrentOptionsSheet: View {
     @State private var trashSource: Bool = false
     @State private var copyFolder: CopyFolder?
 
+    @State private var freeSpace: UInt64?
+    @State private var isShortOfSpace = false
+
     /// The folder as the Files app shows it, with the group's own folder if it has one.
     private var keptIn: String {
-        let base = store.downloadDirectory(forGroupID: nil)
-        let folder = store.downloadDirectory(forGroupID: selectedGroupID).dropFirst(base.count)
-        return "Transmission / Downloads" + folder.replacingOccurrences(of: "/", with: " / ")
+        DownloadFolders.shown(store.downloadFolders.path(of: store.downloadDirectory(forGroupID: selectedGroupID)) ?? "")
     }
+
+    private var chosenSize: UInt64 {
+        guard !pending.files.isEmpty else { return pending.totalSize }
+        return pending.files.reduce(0) { unwantedIndexes.contains($1.id) ? $0 : $0 + $1.length }
+    }
+
+    private var lacksSpace: Bool { freeSpace.map { chosenSize > $0 } ?? false }
 
     var body: some View {
         NavigationStack {
@@ -72,6 +80,14 @@ struct AddTorrentOptionsSheet: View {
 
                 Section {
                     LabeledContent("Kept In", value: keptIn)
+                    if let freeSpace {
+                        LabeledContent("Free Space") {
+                            Text(chosenSize > 0
+                                ? "\(TRFormat.bytes(freeSpace)) · needs \(TRFormat.bytes(chosenSize))"
+                                : TRFormat.bytes(freeSpace))
+                                .foregroundStyle(lacksSpace ? AnyShapeStyle(TransmissionTheme.errorRed) : AnyShapeStyle(.secondary))
+                        }
+                    }
                     CopyFolderMenu(folder: $copyFolder)
                 } header: {
                     Text("Where It Goes")
@@ -86,11 +102,11 @@ struct AddTorrentOptionsSheet: View {
                 if !pending.files.isEmpty {
                     Section {
                         HStack {
-                            Text("\(pending.files.count - unwantedIndexes.count) of \(pending.files.count) files selected")
+                            Text("\(pending.files.count - unwantedIndexes.count) of \(pending.files.count) files checked")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                             Spacer()
-                            Button(unwantedIndexes.isEmpty ? "Deselect All" : "Select All") {
+                            Button(unwantedIndexes.isEmpty ? "Uncheck All" : "Check All") {
                                 if unwantedIndexes.isEmpty {
                                     unwantedIndexes = Set(pending.files.map(\.id))
                                 } else {
@@ -141,27 +157,38 @@ struct AddTorrentOptionsSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Add") {
-                        store.confirmAdd(
-                            pending,
-                            unwantedFileIndexes: unwantedIndexes,
-                            groupID: selectedGroupID,
-                            priority: priority,
-                            startImmediately: startImmediately,
-                            copyFolder: copyFolder,
-                            trashSourceFile: trashSource
-                        )
-                        dismiss()
+                        if lacksSpace { isShortOfSpace = true } else { add() }
                     }
                     .fontWeight(.semibold)
+                    .alert("Not enough remaining disk space to download \"\(pending.name)\" completely.", isPresented: $isShortOfSpace) {
+                        Button("Download Anyway") { add() }
+                        Button("Cancel", role: .cancel) {}
+                    } message: {
+                        Text("Free some space, or choose fewer files. The transfer stops when the space runs out.")
+                    }
                 }
             }
             .onAppear {
+                freeSpace = store.downloadFolders.freeSpace
                 startImmediately = store.settings.startAddedTorrents
                 trashSource = store.trashSourceTorrentAfterAdd
                 copyFolder = store.defaultCopyFolder
                 selectedGroupID = store.autoAssignedGroup(name: pending.name, trackers: pending.trackers)?.id
             }
         }
+    }
+
+    private func add() {
+        store.confirmAdd(
+            pending,
+            unwantedFileIndexes: unwantedIndexes,
+            groupID: selectedGroupID,
+            priority: priority,
+            startImmediately: startImmediately,
+            copyFolder: copyFolder,
+            trashSourceFile: trashSource
+        )
+        dismiss()
     }
 }
 
@@ -252,7 +279,7 @@ struct AddURLSheet: View {
                 }
             }
             .defaultFocus($isEditing, true)
-            .navigationTitle("Open Torrent URL")
+            .navigationTitle("Open Torrent Address")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -387,7 +414,7 @@ struct CreateTorrentSheet: View {
                     }
                 }
             }
-            .navigationTitle("Create Torrent")
+            .navigationTitle("Create Torrent File")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

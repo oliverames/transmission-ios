@@ -33,8 +33,6 @@ final class TransmissionStore {
     private(set) var portCheckStatus: PortCheckStatus = .unknown
     private(set) var logEntries: [LogEntryItem] = []
     @ObservationIgnored private var searchStarts: [Int: Date] = [:]
-    @ObservationIgnored private let connection = NWPathMonitor()
-    @ObservationIgnored private var isOnline = true
     private(set) var globalSpeedHistory: [SpeedSample] = []
     private(set) var torrentSpeedHistory: [Int: [SpeedSample]] = [:]
 
@@ -165,6 +163,11 @@ final class TransmissionStore {
     private let isDemoMode: Bool
     private let maxHistorySamples = 90
     private let maxLogEntries = 1000
+    @ObservationIgnored private var savedLog: SavedLog?
+    @ObservationIgnored private var portMessages: [String: Date] = [:]
+    @ObservationIgnored private let connection = NWPathMonitor()
+    @ObservationIgnored private var isOnline = true
+    @ObservationIgnored private var heldOrder: (key: String, places: [Int: Int], since: Date)?
 
     private enum Keys {
         static let rowStyle = "tr.ios.rowStyle"
@@ -293,31 +296,41 @@ final class TransmissionStore {
             return true
         }
 
-        return filtered.sorted { lhs, rhs in
-            let ordered: Bool = switch sortOption {
-            case .queueOrder:
-                lhs.queuePosition != rhs.queuePosition ? lhs.queuePosition < rhs.queuePosition : lhs.id < rhs.id
-            case .name:
-                lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
-            case .state:
-                lhs.status.rawValue != rhs.status.rawValue
-                    ? lhs.status.rawValue > rhs.status.rawValue
-                    : lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
-            case .progress:
-                lhs.displayProgress != rhs.displayProgress
-                    ? lhs.displayProgress < rhs.displayProgress
-                    : lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
-            case .activity:
-                (lhs.downloadSpeed + lhs.uploadSpeed) > (rhs.downloadSpeed + rhs.uploadSpeed)
-            case .dateAdded:
-                (lhs.addedDate ?? .distantPast) > (rhs.addedDate ?? .distantPast)
-            case .size:
-                lhs.totalSize > rhs.totalSize
-            case .ratio:
-                lhs.uploadRatio > rhs.uploadRatio
-            }
-            return sortAscending ? ordered : !ordered
+        return holdingOrder(of: filtered.sorted { sortAscending ? precedes($0, $1) : precedes($1, $0) })
+    }
+
+    private func precedes(_ lhs: TorrentItem, _ rhs: TorrentItem) -> Bool {
+        func byName() -> Bool {
+            let order = lhs.name.localizedStandardCompare(rhs.name)
+            return order == .orderedSame ? lhs.id < rhs.id : order == .orderedAscending
         }
+        switch sortOption {
+        case .queueOrder: return (lhs.queuePosition, lhs.id) < (rhs.queuePosition, rhs.id)
+        case .name: return byName()
+        case .state: return lhs.status == rhs.status ? byName() : lhs.status.rawValue > rhs.status.rawValue
+        case .progress: return lhs.displayProgress == rhs.displayProgress ? byName() : lhs.displayProgress < rhs.displayProgress
+        case .activity:
+            let (left, right) = (lhs.downloadSpeed + lhs.uploadSpeed, rhs.downloadSpeed + rhs.uploadSpeed)
+            return left == right ? byName() : left > right
+        case .dateAdded:
+            let (left, right) = (lhs.addedDate ?? .distantPast, rhs.addedDate ?? .distantPast)
+            return left == right ? byName() : left > right
+        case .size: return lhs.totalSize == rhs.totalSize ? byName() : lhs.totalSize > rhs.totalSize
+        case .ratio: return lhs.uploadRatio == rhs.uploadRatio ? byName() : lhs.uploadRatio > rhs.uploadRatio
+        }
+    }
+
+    /// Speeds and progress change every second. Rows change places at most every ten, so they don't move under a finger.
+    private func holdingOrder(of sorted: [TorrentItem], at now: Date = .now) -> [TorrentItem] {
+        guard [.activity, .progress, .ratio].contains(sortOption) else { return sorted }
+        let key = "\(sortOption.rawValue) \(sortAscending)"
+        guard let held = heldOrder, held.key == key, now.timeIntervalSince(held.since) < 10,
+              sorted.allSatisfy({ held.places[$0.id] != nil })
+        else {
+            heldOrder = (key, Dictionary(uniqueKeysWithValues: sorted.enumerated().map { ($1.id, $0) }), now)
+            return sorted
+        }
+        return sorted.sorted { held.places[$0.id]! < held.places[$1.id]! }
     }
 
     // MARK: - Init & Lifecycle
@@ -474,6 +487,7 @@ final class TransmissionStore {
 
         sessionBridge.setLogLevel(TRLogLevel(rawValue: logLevel.rawValue) ?? .info)
         self.bridge = sessionBridge
+        loadSavedLog(in: sessionBridge.configDir)
         self.settings = SessionSettingsModel(snapshot: sessionBridge.sessionSettings())
         refreshSnapshot()
         startPolling()
@@ -540,17 +554,41 @@ final class TransmissionStore {
         }
 
         let newLogs = bridge.drainLogMessages().map { LogEntryItem(snapshot: $0) }
-        if !newLogs.isEmpty {
-            logEntries.append(contentsOf: newLogs)
-            if logEntries.count > maxLogEntries {
-                logEntries.removeFirst(logEntries.count - maxLogEntries)
-            }
-        }
+        if !newLogs.isEmpty { log(newLogs) }
 
         copyFinishedDownloads()
         syncSystemIntegrations()
         updateIdleTimer()
         updateAppBadge()
+    }
+
+    private func log(_ new: [LogEntryItem]) {
+        // Without a router that forwards ports, the engine reports the same two states every few seconds.
+        let entries = new.filter { entry in
+            guard entry.name.hasPrefix("port-forwarding") else { return true }
+            defer { portMessages[entry.message] = entry.timestamp }
+            return entry.timestamp.timeIntervalSince(portMessages[entry.message] ?? .distantPast) > 60
+        }
+        logEntries.append(contentsOf: entries)
+        if logEntries.count > maxLogEntries {
+            logEntries.removeFirst(logEntries.count - maxLogEntries)
+        }
+        if let savedLog { Task { await savedLog.append(entries) } }
+    }
+
+    /// Adds what the app itself did to the engine's log, such as asking iOS for background time.
+    func note(_ message: String, about part: String) {
+        log([LogEntryItem(level: .info, name: part, message: message)])
+    }
+
+    private func loadSavedLog(in folder: String) {
+        let saved = SavedLog(folder: URL(filePath: folder, directoryHint: .isDirectory))
+        Task {
+            let earlier = await saved.last(maxLogEntries)
+            logEntries.insert(contentsOf: earlier.suffix(max(0, maxLogEntries - logEntries.count)), at: 0)
+            await saved.append(Array(logEntries.dropFirst(earlier.count)))
+            savedLog = saved
+        }
     }
 
     private func watchConnection() {
@@ -1336,6 +1374,18 @@ final class TransmissionStore {
     func filesAppURL(for item: TorrentItem, inside: Bool = true) -> URL? {
         var folder = URL(filePath: item.currentDir, directoryHint: .isDirectory)
         if item.isFolder && inside { folder.append(path: item.name) }
+        return filesAppURL(forFolder: folder)
+    }
+
+    /// The address that opens the folder a file is in, or the transfer's folder when the file has not arrived.
+    func filesAppURL(forFile index: Int?, inTorrent id: Int) -> URL? {
+        if let index, let file = fileURL(for: id, fileIndex: index) {
+            return filesAppURL(forFolder: file.deletingLastPathComponent())
+        }
+        return torrents.first { $0.id == id }.flatMap { filesAppURL(for: $0) }
+    }
+
+    private func filesAppURL(forFolder folder: URL) -> URL? {
         var components = URLComponents(url: folder, resolvingAgainstBaseURL: false)
         components?.scheme = "shareddocuments"
         return components?.url
@@ -1590,6 +1640,7 @@ final class TransmissionStore {
 
     func clearLogs() {
         logEntries.removeAll()
+        if let savedLog { Task { await savedLog.clear() } }
     }
 
     func localLANAddress() -> String? {

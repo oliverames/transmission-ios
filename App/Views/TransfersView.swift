@@ -9,8 +9,7 @@ struct TransfersView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var isSelecting = false
     @State private var selectedIDs: Set<Int> = []
-    @State private var torrentPendingRemoval: TorrentItem? = nil
-    @State private var isConfirmingBulkRemoval = false
+    @State private var pendingRemoval: RemovalRequest? = nil
     @State private var pendingRename: RenameRequest? = nil
 
     var body: some View {
@@ -55,44 +54,8 @@ struct TransfersView: View {
             // With nothing to sort, the room goes to the title.
             if !store.torrents.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        Section("Show") {
-                            filterChoices
-                        }
-
-                        Section("Sort By") {
-                            ForEach(TransferSort.allCases) { option in
-                                MenuChoice(
-                                    option.rawValue,
-                                    subtitle: store.sortOption == option ? (store.sortAscending ? "Ascending" : "Descending") : nil,
-                                    isSelected: store.sortOption == option
-                                ) {
-                                    if store.sortOption == option {
-                                        store.sortAscending.toggle()
-                                    } else {
-                                        store.sortOption = option
-                                        store.sortAscending = true
-                                    }
-                                }
-                            }
-                        }
-
-                        if !store.groups.isEmpty {
-                            Section("Group Filter") {
-                                MenuChoice("All Groups", isSelected: store.selectedGroupFilter == nil) {
-                                    store.selectedGroupFilter = nil
-                                }
-                                ForEach(store.groups) { group in
-                                    MenuChoice(group.name, color: group.colorPreset.color, isSelected: store.selectedGroupFilter == group.id) {
-                                        store.selectedGroupFilter = group.id
-                                    }
-                                }
-                            }
-                        }
-                    } label: {
-                        // The title shows when the menu moves into the overflow menu.
-                        Label("Sort and Filter", systemImage: "line.3.horizontal.decrease")
-                    }
+                    SortAndFilterMenu(counts: filterCounts)
+                        .equatable()
                     .tint(.primary)
                 }
                 .visibilityPriority(.high)
@@ -109,13 +72,13 @@ struct TransfersView: View {
                     Button {
                         store.requestedAdd = .file
                     } label: {
-                        Label("Open .torrent File…", systemImage: "doc.badge.plus")
+                        Label("Open Torrent File…", systemImage: "doc.badge.plus")
                     }
 
                     Button {
                         store.requestedAdd = .url
                     } label: {
-                        Label("Open Torrent URL…", systemImage: "globe")
+                        Label("Open Torrent Address…", systemImage: "globe")
                     }
 
                     Button {
@@ -129,7 +92,7 @@ struct TransfersView: View {
                     Button {
                         store.requestedAdd = .create
                     } label: {
-                        Label("Create .torrent File…", systemImage: "plus.square.on.square")
+                        Label("Create Torrent File…", systemImage: "plus.square.on.square")
                     }
                 } label: {
                     Label("Add Transfer", systemImage: "plus")
@@ -153,25 +116,25 @@ struct TransfersView: View {
                 Button {
                     store.startAll()
                 } label: {
-                    Label("Start All Transfers", systemImage: "play.fill")
+                    Label("Resume All", systemImage: "play.fill")
                 }
 
                 Button {
                     store.pauseAll()
                 } label: {
-                    Label("Pause All Transfers", systemImage: "pause.fill")
+                    Label("Pause All", systemImage: "pause.fill")
                 }
 
                 Button {
                     store.resumeWaiting()
                 } label: {
-                    Label("Resume Waiting", systemImage: "forward.end.fill")
+                    Label("Resume All Waiting", systemImage: "forward.end.fill")
                 }
 
                 Button {
                     store.clearCompleted()
                 } label: {
-                    Label("Clear Completed", systemImage: "checkmark.circle.badge.xmark")
+                    Label("Remove All Completed From List", systemImage: "checkmark.circle.badge.xmark")
                 }
 
                 Divider()
@@ -194,30 +157,6 @@ struct TransfersView: View {
                     )
                 }
             }
-        }
-        .confirmationDialog("Remove Transfer?", item: $torrentPendingRemoval, titleVisibility: .visible) { item in
-            Button("Remove from List", role: .destructive) {
-                store.removeTorrent(item.id, deleteLocalData: false)
-            }
-            Button("Remove & Delete Data", role: .destructive) {
-                store.removeTorrent(item.id, deleteLocalData: true)
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: { item in
-            Text("\"\(item.name)\" will be removed from Transmission.")
-        }
-        .confirmationDialog("Remove \(selectedIDs.count) Transfers?", isPresented: $isConfirmingBulkRemoval, titleVisibility: .visible) {
-            Button("Remove from List", role: .destructive) {
-                for id in selectedIDs { store.removeTorrent(id, deleteLocalData: false) }
-                selectedIDs.removeAll()
-                isSelecting = false
-            }
-            Button("Remove & Delete Data", role: .destructive) {
-                for id in selectedIDs { store.removeTorrent(id, deleteLocalData: true) }
-                selectedIDs.removeAll()
-                isSelecting = false
-            }
-            Button("Cancel", role: .cancel) {}
         }
         .modifier(RenameAlert(request: $pendingRename))
         .onDrop(of: [.torrent, .fileURL, .url, .plainText], isTargeted: nil) { providers in
@@ -314,16 +253,9 @@ struct TransfersView: View {
         }
     }
 
-    private var filterChoices: some View {
-        ForEach(TransferFilter.allCases) { filter in
-            MenuChoice(
-                "\(filter.rawValue) (\(filterCount(for: filter)))",
-                isSelected: store.selectedFilter == filter
-            ) {
-                store.selectedFilter = filter
-            }
-        }
-    }
+    private var filterChoices: some View { FilterChoices(counts: filterCounts) }
+
+    private var filterCounts: [Int] { TransferFilter.allCases.map(filterCount) }
 
     private func filterCount(for filter: TransferFilter) -> Int {
         switch filter {
@@ -424,23 +356,27 @@ struct TransfersView: View {
                                 }
                                 .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                                     Button(role: .destructive) {
-                                        torrentPendingRemoval = item
+                                        pendingRemoval = RemovalRequest([item])
                                     } label: {
                                         Label("Remove", systemImage: "trash")
                                     }
 
-                                    if item.canManualAnnounce {
-                                        Button {
-                                            store.reannounceTorrent(item.id)
-                                        } label: {
-                                            Label("Reannounce", systemImage: "antenna.radiowaves.left.and.right")
-                                        }
-                                        .tint(.indigo)
+                                    Button {
+                                        store.reannounceTorrent(item.id)
+                                    } label: {
+                                        Label("Update Tracker", systemImage: "antenna.radiowaves.left.and.right")
+                                    }
+                                    .tint(.indigo)
+                                    .disabled(!item.canManualAnnounce)
+                                }
+                                .contextMenu { menu(for: item) }
+                                .overlay {
+                                    if !isSelecting, pendingRemoval?.ids == [item.id] {
+                                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                            .strokeBorder(TransmissionTheme.errorRed, lineWidth: 2)
                                     }
                                 }
-                                .contextMenu {
-                                    torrentContextMenu(for: item)
-                                }
+                                .removalQuestion(isSelecting ? .constant(nil) : removal(of: [item.id]))
                         }
                         .reorderable()
                     }
@@ -505,85 +441,21 @@ struct TransfersView: View {
         }
     }
 
-    @ViewBuilder
-    private func torrentContextMenu(for item: TorrentItem) -> some View {
-        Button {
-            store.togglePlayPause(item)
-        } label: {
-            Label(item.status.isActive ? "Pause" : "Resume", systemImage: item.status.isActive ? "pause.fill" : "play.fill")
-        }
+    private func menu(for item: TorrentItem) -> some View {
+        TransferMenu(
+            state: store.menuState(for: item),
+            rename: { pendingRename = RenameRequest(item) },
+            remove: { pendingRemoval = RemovalRequest([item]) }
+        )
+        .equatable()
+    }
 
-        if item.status == .downloadWait || item.status == .seedWait || item.status == .stopped {
-            Button {
-                store.startTorrentNow(item.id)
-            } label: {
-                Label("Resume Now (Bypass Queue)", systemImage: "bolt.fill")
-            }
-        }
-
-        Button {
-            store.verifyTorrent(item.id)
-        } label: {
-            Label("Verify Local Data", systemImage: "checkmark.shield")
-        }
-
-        if item.canManualAnnounce {
-            Button {
-                store.reannounceTorrent(item.id)
-            } label: {
-                Label("Ask Tracker for More Peers", systemImage: "antenna.radiowaves.left.and.right")
-            }
-        }
-
-        Divider()
-
-        Menu("Priority", systemImage: "arrow.up.arrow.down") {
-            ForEach(TorrentPriorityLevel.allCases) { level in
-                MenuChoice(level.label, isSelected: item.priority == level) {
-                    store.setPriority(level, for: item.id)
-                }
-            }
-        }
-
-        if !store.groups.isEmpty {
-            Menu("Group", systemImage: "tag") {
-                let current = store.group(for: item)?.id
-                MenuChoice("None", isSelected: current == nil) { store.setGroup(nil, for: item) }
-                ForEach(store.groups) { group in
-                    MenuChoice(group.name, color: group.colorPreset.color, isSelected: current == group.id) {
-                        store.setGroup(group.id, for: item)
-                    }
-                }
-            }
-        }
-
-        Button {
-            UIPasteboard.general.string = store.magnetLink(for: item.id)
-        } label: {
-            Label("Copy Magnet Link", systemImage: "link")
-        }
-
-        Button {
-            pendingRename = RenameRequest(item)
-        } label: {
-            Label("Rename…", systemImage: "pencil")
-        }
-
-        Button {
-            store.requestMove([item.id])
-        } label: {
-            Label("Move to Folder…", systemImage: "folder")
-        }
-
-        TransferFilesButtons(item: item)
-
-        Divider()
-
-        Button(role: .destructive) {
-            torrentPendingRemoval = item
-        } label: {
-            Label("Remove…", systemImage: "trash")
-        }
+    /// Only the row it is about shows the question.
+    private func removal(of ids: [Int]) -> Binding<RemovalRequest?> {
+        Binding(
+            get: { pendingRemoval?.ids == ids ? pendingRemoval : nil },
+            set: { if $0 == nil, pendingRemoval?.ids == ids { pendingRemoval = nil } }
+        )
     }
 
     private var multiSelectActionBar: some View {
@@ -623,7 +495,7 @@ struct TransfersView: View {
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
-                .accessibilityLabel("Move Selected to Folder")
+                .accessibilityLabel("Move Selected Data Files")
 
                 Spacer()
 
@@ -634,13 +506,14 @@ struct TransfersView: View {
                 Spacer()
 
                 Button(role: .destructive) {
-                    isConfirmingBulkRemoval = true
+                    pendingRemoval = RemovalRequest(store.torrents.filter { selectedIDs.contains($0.id) })
                 } label: {
                     Image(systemName: "trash")
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
                 .accessibilityLabel("Remove Selected")
+                .removalQuestion($pendingRemoval) { setSelecting(false) }
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 4)
@@ -729,6 +602,68 @@ struct TransfersView: View {
             collection.insert(contentsOf: moved, at: index)
         case .end:
             collection.append(contentsOf: moved)
+        }
+    }
+}
+
+private struct FilterChoices: View {
+    let counts: [Int]
+    @Environment(TransmissionStore.self) private var store
+
+    var body: some View {
+        ForEach(Array(zip(TransferFilter.allCases, counts)), id: \.0) { filter, count in
+            MenuChoice("\(filter.rawValue) (\(count))", isSelected: store.selectedFilter == filter) {
+                store.selectedFilter = filter
+            }
+        }
+    }
+}
+
+/// A view of its own, so the refresh every second doesn't build an open menu again.
+private struct SortAndFilterMenu: View, Equatable {
+    let counts: [Int]
+    @Environment(TransmissionStore.self) private var store
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool { lhs.counts == rhs.counts }
+
+    var body: some View {
+        Menu {
+            Section("Show") {
+                FilterChoices(counts: counts)
+            }
+
+            Section("Sort By") {
+                ForEach(TransferSort.allCases) { option in
+                    MenuChoice(
+                        option.rawValue,
+                        subtitle: store.sortOption == option ? (store.sortAscending ? "Ascending" : "Descending") : nil,
+                        isSelected: store.sortOption == option
+                    ) {
+                        if store.sortOption == option {
+                            store.sortAscending.toggle()
+                        } else {
+                            store.sortOption = option
+                            store.sortAscending = true
+                        }
+                    }
+                }
+            }
+
+            if !store.groups.isEmpty {
+                Section("Group Filter") {
+                    MenuChoice("All Groups", isSelected: store.selectedGroupFilter == nil) {
+                        store.selectedGroupFilter = nil
+                    }
+                    ForEach(store.groups) { group in
+                        MenuChoice(group.name, color: group.colorPreset.color, isSelected: store.selectedGroupFilter == group.id) {
+                            store.selectedGroupFilter = group.id
+                        }
+                    }
+                }
+            }
+        } label: {
+            // The title shows when the menu moves into the overflow menu.
+            Label("Sort and Filter", systemImage: "line.3.horizontal.decrease")
         }
     }
 }

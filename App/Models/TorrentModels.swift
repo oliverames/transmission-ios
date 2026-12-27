@@ -240,7 +240,7 @@ enum TransferPhase: Hashable, Sendable {
         switch self {
         case .paused: "Paused"
         case .waiting: "Waiting"
-        case .checking: "Checking files"
+        case .checking: "Checking existing data"
         case .gettingDetails: "Getting details"
         case .findingPeers: "Finding peers"
         case .offline: "No internet connection"
@@ -442,6 +442,9 @@ struct TorrentItem: Identifiable, Hashable, Sendable {
 
     var statusLine: String {
         if hasFileError {
+            if errorString.contains(String(cString: strerror(ENOSPC))) {
+                return "Not enough remaining disk space. Free some space, then resume."
+            }
             return errorString
         }
         if phase == .gettingDetails {
@@ -454,29 +457,44 @@ struct TorrentItem: Identifiable, Hashable, Sendable {
             }
             return isComplete ? "Paused • Completed" : "Paused • \(TRFormat.percent(percentDone))"
         case .checkWait:
-            return "Waiting to verify local data"
+            return "Waiting to check existing data…"
         case .checking:
-            return "Verifying local data (\(TRFormat.percent(recheckProgress)))"
+            return "Checking existing data (\(TRFormat.percent(recheckProgress)))"
         case .downloadWait:
-            return "Queued to download (#\(queuePosition + 1))"
-        case .downloading where [.nothingArriving, .connecting, .finishing].contains(phase):
-            return "\(phase.label) · \(peersConnected) \(peersConnected == 1 ? "peer" : "peers") connected"
+            return "Waiting to download… (#\(queuePosition + 1))"
+        case .downloading where phase == .finishing:
+            return "\(phase.label) from \(peersPhrase)"
         case .downloading where phase == .tryingPeers:
             return "Trying \(peersKnown) \(peersKnown == 1 ? "peer" : "peers")"
-        case .downloading where phase != .downloading:
+        case .downloading where phase == .nothingArriving:
+            return "Stalled, downloading from \(peersPhrase)"
+        case .downloading where phase.isSearching:
             return phase.label
         case .downloading:
             let etaText = eta >= 0 ? " · \(TRFormat.eta(eta))" : ""
             let webSeedText = webSeedsSendingToUs > 0 ? " · \(webSeedsSendingToUs) web seed\(webSeedsSendingToUs == 1 ? "" : "s")" : ""
-            return "\(peersSummary) peers\(webSeedText)\(etaText)"
+            return "Downloading from \(peersPhrase)\(webSeedText)\(etaText)"
         case .seedWait:
-            return "Queued to seed (#\(queuePosition + 1))"
+            return "Waiting to seed… (#\(queuePosition + 1))"
         case .seeding:
             let ratioText = "Ratio \(TRFormat.ratio(uploadRatio))"
-            if peersGettingFromUs == 0 { return "Ready to share · no one is asking right now · \(ratioText)" }
-            return "Seeding · \(peersSummary) peers · \(ratioText)"
+            return "Seeding to \(peersPhrase) · \(ratioText)"
         }
     }
+
+    /// `statusLine` for narrow cards, where the speeds beside it leave less room.
+    var shortStatusLine: String {
+        guard !hasFileError else { return statusLine }
+        switch phase {
+        case .downloading: return eta >= 0 ? "\(peersSummary) peers · \(TRFormat.eta(eta))" : "From \(peersPhrase)"
+        case .seeding: return "Seeding to \(peersPhrase)"
+        case .finishing: return phase.label
+        default: return statusLine
+        }
+    }
+
+    /// In the Mac app's words, such as "3 of 14 peers".
+    private var peersPhrase: String { "\(peersSummary) \(peersConnected == 1 ? "peer" : "peers")" }
 
     var doneBytes: UInt64 {
         sizeWhenDone >= leftUntilDone ? sizeWhenDone - leftUntilDone : 0

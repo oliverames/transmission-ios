@@ -39,13 +39,19 @@ final class TransmissionUITests: XCTestCase {
         app.buttons["BackButton"].firstMatch.tap()
         XCTAssertTrue(app.navigationBars["Transfers"].waitForExistence(timeout: 3))
 
-        // Verify Quick Limits popover from global speed accessory bar
+        // The bar at the bottom opens the speed limits, and its turtle turns Speed Limit on and off
         let quickLimits = app.buttons["Speed Limits"]
         if quickLimits.waitForExistence(timeout: 3) {
             quickLimits.tap()
             XCTAssertTrue(app.navigationBars["Speed Limits"].waitForExistence(timeout: 3))
             app.buttons["Done"].tap()
         }
+        let turtle = app.descendants(matching: .any)["Speed Limit"].firstMatch
+        XCTAssertTrue(turtle.waitForExistence(timeout: 3))
+        XCTAssertEqual(turtle.value as? String, "Off")
+        turtle.tap()
+        XCTAssertEqual(turtle.value as? String, "On")
+        turtle.tap()
 
         // Verify Activity, Log, and Settings tabs. A folded iPhone Duo shows them in a side column, not a tab bar.
         app.buttons["Activity"].firstMatch.tap()

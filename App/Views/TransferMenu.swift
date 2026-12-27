@@ -1,0 +1,167 @@
+import SwiftUI
+
+/// The commands for one transfer, in the order of the Mac app's menu. An open menu starts over whenever its content
+/// is built again, so it depends only on what rarely changes, and a command that can't be used now is disabled
+/// instead of missing.
+struct TransferMenu: View, Equatable {
+    struct State: Equatable {
+        let id: Int
+        let isActive: Bool
+        let canResumeNow: Bool
+        let canAskTracker: Bool
+        let isComplete: Bool
+        let hasMetadata: Bool
+        let isChecking: Bool
+        let priority: TorrentPriorityLevel
+        let groupID: UUID?
+        let groups: [TransferGroup]
+    }
+
+    let state: State
+    let rename: () -> Void
+    let remove: () -> Void
+
+    @Environment(TransmissionStore.self) private var store
+    @Environment(\.openURL) private var openURL
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool { lhs.state == rhs.state }
+
+    /// Looked up when a command is chosen, because the menu itself must not follow the transfer.
+    private var item: TorrentItem? { store.torrents.first { $0.id == state.id } }
+
+    var body: some View {
+        Button(state.isActive ? "Pause" : "Resume", systemImage: state.isActive ? "pause.fill" : "play.fill") {
+            if let item { withAnimation(.snappy) { store.togglePlayPause(item) } }
+        }
+
+        Button("Show in Files", systemImage: "folder") {
+            if let item, let url = store.filesAppURL(for: item) { openURL(url) }
+        }
+        .disabled(!state.hasMetadata)
+
+        Divider()
+
+        Button("Move Data File To…", systemImage: "arrow.right.doc.on.clipboard") { store.requestMove([state.id]) }
+            .disabled(state.isChecking)
+        Button("Rename File…", systemImage: "pencil", action: rename)
+
+        if !state.groups.isEmpty {
+            Menu("Group", systemImage: "tag") {
+                MenuChoice("None", isSelected: state.groupID == nil) { setGroup(nil) }
+                ForEach(state.groups) { group in
+                    MenuChoice(group.name, color: group.colorPreset.color, isSelected: state.groupID == group.id) {
+                        setGroup(group.id)
+                    }
+                }
+            }
+        }
+
+        Menu("More", systemImage: "ellipsis") {
+            Button("Resume Right Away", systemImage: "bolt.fill") { store.startTorrentNow(state.id) }
+                .disabled(!state.canResumeNow)
+            Button("Update Tracker", systemImage: "antenna.radiowaves.left.and.right") { store.reannounceTorrent(state.id) }
+                .disabled(!state.canAskTracker)
+            Button("Verify Local Data", systemImage: "checkmark.shield") { store.verifyTorrent(state.id) }
+                .disabled(state.isChecking || !state.hasMetadata)
+
+            Menu("Priority", systemImage: "arrow.up.arrow.down") {
+                ForEach(TorrentPriorityLevel.allCases) { level in
+                    MenuChoice(level.label, isSelected: state.priority == level) { store.setPriority(level, for: state.id) }
+                }
+            }
+
+            Divider()
+
+            Button("Copy to Another Folder…", systemImage: "folder.badge.plus") {
+                if let item { store.saveToFiles(item) }
+            }
+            .disabled(!state.isComplete)
+            if let url = store.torrentFileURL(for: state.id) {
+                ShareLink(item: url) { Label("Share Torrent File", systemImage: "square.and.arrow.up") }
+            }
+            Button("Copy Magnet Link", systemImage: "link") {
+                UIPasteboard.general.string = store.magnetLink(for: state.id)
+            }
+        }
+
+        Divider()
+
+        Button("Remove…", systemImage: "trash", role: .destructive, action: remove)
+    }
+
+    private func setGroup(_ id: UUID?) {
+        if let item { store.setGroup(id, for: item) }
+    }
+}
+
+extension TransmissionStore {
+    func menuState(for item: TorrentItem) -> TransferMenu.State {
+        let isChecking = item.status == .checking || item.status == .checkWait
+        return .init(
+            id: item.id, isActive: item.status.isActive,
+            canResumeNow: [.downloadWait, .seedWait, .stopped].contains(item.status),
+            canAskTracker: item.canManualAnnounce, isComplete: item.isComplete, hasMetadata: item.hasMetadata,
+            isChecking: isChecking, priority: item.priority, groupID: group(for: item)?.id, groups: groups
+        )
+    }
+}
+
+/// What the Remove question is about. It keeps what was true when it opened, so its words don't change while it is read.
+struct RemovalRequest: Identifiable, Equatable {
+    let ids: [Int]
+    let name: String
+    let bytes: UInt64
+    let needsLinkToContinue: Bool
+    var id: [Int] { ids }
+
+    init?(_ items: [TorrentItem]) {
+        guard let first = items.first else { return nil }
+        ids = items.map(\.id)
+        name = items.count == 1 ? "\"\(first.name)\"" : "\(items.count) transfers"
+        bytes = items.reduce(0) { $0 + $1.haveValid + $1.haveUnchecked }
+        needsLinkToContinue = items.contains { !$0.isComplete || $0.status.isActive }
+    }
+
+    var message: String {
+        let files = ids.count == 1 ? "The data file stays" : "The data files stay"
+        var text = bytes > 0 ? "\(files) in Downloads unless you delete \(ids.count == 1 ? "it" : "them") too, which can't be undone." : ""
+        if needsLinkToContinue {
+            text += (text.isEmpty ? "" : "\n\n") + "Once removed, continuing the transfer will require the torrent file or magnet link."
+        }
+        return text
+    }
+}
+
+extension View {
+    /// Asks from the row or button it is attached to, so iOS points at what will be removed.
+    func removalQuestion(_ request: Binding<RemovalRequest?>, onRemove: @escaping () -> Void = {}) -> some View {
+        modifier(RemovalQuestion(request: request, onRemove: onRemove))
+    }
+}
+
+private struct RemovalQuestion: ViewModifier {
+    @Binding var request: RemovalRequest?
+    let onRemove: () -> Void
+    @Environment(TransmissionStore.self) private var store
+
+    func body(content: Content) -> some View {
+        content.confirmationDialog("Remove \(request?.name ?? "Transfer")?", item: $request, titleVisibility: .visible) { request in
+            Button("Remove From List") { remove(request, deletingFiles: false) }
+            if request.bytes > 0 {
+                Button("Remove and Delete Data File\(request.ids.count == 1 ? "" : "s") (\(TRFormat.bytes(request.bytes)))", role: .destructive) {
+                    remove(request, deletingFiles: true)
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { request in
+            Text(request.message)
+        }
+    }
+
+    private func remove(_ request: RemovalRequest, deletingFiles: Bool) {
+        withAnimation(.snappy) {
+            for id in request.ids { store.removeTorrent(id, deleteLocalData: deletingFiles) }
+            onRemove()
+        }
+    }
+}
