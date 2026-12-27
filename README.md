@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/oliverames/transmission">
+  <a href="https://github.com/oliverames/transmission-ios-engine-fork">
     <img src="https://img.shields.io/badge/engine-libtransmission_4.2-f5a542?style=flat-square" alt="libtransmission 4.2">
   </a>
   <a href="LICENSE">
@@ -147,7 +147,7 @@ xcodebuild test \
 
 ## How It Pulls Upstream Transmission
 
-All BitTorrent protocol logic comes straight from Transmission via the `Vendor/transmission` git submodule (tracking [oliverames/transmission](https://github.com/oliverames/transmission), a fork of [transmission/transmission](https://github.com/transmission/transmission)).
+All BitTorrent protocol logic comes straight from Transmission via the `Vendor/transmission` git submodule (tracking [oliverames/transmission-ios-engine-fork](https://github.com/oliverames/transmission-ios-engine-fork), a fork of [transmission/transmission](https://github.com/transmission/transmission)).
 
 To keep upstream merging clean, iOS portability is isolated to 7 files captured in [`patches/libtransmission-ios.patch`](patches/libtransmission-ios.patch):
 
