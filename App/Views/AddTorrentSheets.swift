@@ -77,7 +77,7 @@ struct AddTorrentOptionsSheet: View {
                     Text("Where It Goes")
                 } footer: {
                     if let copyFolder {
-                        Text("You can open Transmission's Downloads folder in the Files app. When the download finishes, it's also copied to \"\(copyFolder.name)\". The original stays, so Transmission can keep sharing it.")
+                        Text("You can open Transmission's Downloads folder in the Files app. When the download finishes, it's also copied to \"\(copyFolder.name)\". The original stays, so Transmission can keep seeding it.")
                     } else {
                         Text("You can open Transmission's Downloads folder in the Files app. Copying to another folder is optional.")
                     }

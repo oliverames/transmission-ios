@@ -11,6 +11,17 @@ struct DownloadFolders {
 
     let root: URL
 
+    /// What iOS can still make room for, including space it frees when an app needs it.
+    var freeSpace: UInt64? {
+        let values = try? root.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
+        return values?.volumeAvailableCapacityForImportantUsage.map { UInt64(max(0, $0)) }
+    }
+
+    /// A folder as people see it in the Files app, such as "Downloads › Linux".
+    static func shown(_ path: String) -> String {
+        (["Downloads"] + path.split(separator: "/").map(String.init)).joined(separator: " › ")
+    }
+
     /// The path without stray slashes and spaces, or `nil` when it would lead out of Downloads or can't be a folder.
     static func cleaned(_ path: String) -> String? {
         let trimmed = path.trimmingCharacters(in: CharacterSet(charactersIn: "/").union(.whitespacesAndNewlines))
@@ -88,7 +99,18 @@ enum MoveError: LocalizedError, Equatable {
     case nameTaken(name: String, folder: String)
     case notEnoughSpace
     case checking
+    case transferRemoved
+    case partlyMoved(files: [String], folder: String)
     case failed
+
+    private static func partlyMovedMessage(_ files: [String], in folder: String) -> String {
+        var list = files.prefix(5).joined(separator: ", ")
+        if files.count > 5 { list += " and \(files.count - 5) more" }
+        return """
+            The move didn't finish, and these files are now in \(folder): \(list). The other files are where they were. \
+            Put them back together in the Files app, then resume the transfer.
+            """
+    }
 
     var errorDescription: String? {
         switch self {
@@ -99,6 +121,8 @@ enum MoveError: LocalizedError, Equatable {
             "\"\(folder)\" already has something named \"\(name)\". Nothing was moved or replaced."
         case .notEnoughSpace: "There is not enough space to move this. Nothing was moved, and the transfer is paused."
         case .checking: "Transmission is checking the files. Move them when it is done."
+        case .transferRemoved: "This transfer is no longer in the list. Nothing was moved."
+        case .partlyMoved(let files, let folder): Self.partlyMovedMessage(files, in: DownloadFolders.shown(folder))
         case .failed: "The move didn't finish. The files are where they were, and the transfer is paused."
         }
     }
@@ -133,14 +157,21 @@ struct TransferMove {
     }
 
     /// Brings back what had moved before a move failed, so the transfer still points at all of its files.
-    func undo() {
+    /// - Returns: The files that could not be brought back.
+    func undo() -> [String] {
+        var left: [String] = []
         let manager = FileManager.default
         for name in names {
             let old = source.appending(path: name)
             let new = destination.appending(path: name)
             guard manager.fileExists(atPath: new.path), !manager.fileExists(atPath: old.path) else { continue }
-            try? manager.createDirectory(at: old.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try? manager.moveItem(at: new, to: old)
+            do {
+                try manager.createDirectory(at: old.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try manager.moveItem(at: new, to: old)
+            } catch {
+                left.append(name)
+            }
         }
+        return left
     }
 }

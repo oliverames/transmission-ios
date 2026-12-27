@@ -200,6 +200,7 @@ NSError* TRError(NSInteger code, NSString* message)
 @property(nonatomic, readwrite) NSInteger peersFromPEX;
 @property(nonatomic, readwrite) NSInteger peersFromResume;
 @property(nonatomic, readwrite) NSInteger peersFromLTEP;
+@property(nonatomic, readwrite) NSInteger peersKnown;
 
 @property(nonatomic, nullable, readwrite) NSDate* addedDate;
 @property(nonatomic, nullable, readwrite) NSDate* doneDate;
@@ -1089,6 +1090,10 @@ static void TRForgetMissingTransfers(NSString* configDir, NSString* torrentFolde
     snap.peersFromPEX = st.peers_from[TR_PEER_FROM_PEX];
     snap.peersFromResume = st.peers_from[TR_PEER_FROM_RESUME];
     snap.peersFromLTEP = st.peers_from[TR_PEER_FROM_LTEP];
+    for (auto const known : st.known_peers_from)
+    {
+        snap.peersKnown += known;
+    }
 
     snap.addedDate = TRNSDateFromTimeT(st.added_date);
     snap.doneDate = TRNSDateFromTimeT(st.done_date);

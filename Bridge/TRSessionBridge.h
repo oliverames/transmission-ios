@@ -125,6 +125,8 @@ typedef NS_ENUM(NSInteger, TRCompleteness) { TRCompletenessLeech = 0, TRComplete
 @property(nonatomic, readonly) NSInteger peersFromPEX;
 @property(nonatomic, readonly) NSInteger peersFromResume;
 @property(nonatomic, readonly) NSInteger peersFromLTEP;
+/// Peers the engine has heard of, connected or not.
+@property(nonatomic, readonly) NSInteger peersKnown;
 
 @property(nonatomic, nullable, readonly) NSDate* addedDate;
 @property(nonatomic, nullable, readonly) NSDate* doneDate;

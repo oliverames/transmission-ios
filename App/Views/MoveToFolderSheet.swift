@@ -188,7 +188,7 @@ struct MoveToFolderSheet: View {
             } message: { Text($0) }
             .sensoryFeedback(.success, trigger: movedTo) { _, new in new != nil }
         }
-        .onAppear { selection = current ?? "" }
+        .onAppear { selection = current }
     }
 
     private var location: String {
@@ -231,7 +231,7 @@ struct MoveToFolderSheet: View {
         } header: {
             Text("Outside Transmission")
         } footer: {
-            Text("Use this for iCloud Drive or another app. The original stays in Downloads, so sharing continues.")
+            Text("Use this for iCloud Drive or another app. The original stays in Downloads, so seeding continues.")
         }
         .disabled(isMoving)
     }

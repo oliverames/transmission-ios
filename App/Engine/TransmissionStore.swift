@@ -33,6 +33,8 @@ final class TransmissionStore {
     private(set) var portCheckStatus: PortCheckStatus = .unknown
     private(set) var logEntries: [LogEntryItem] = []
     @ObservationIgnored private var searchStarts: [Int: Date] = [:]
+    @ObservationIgnored private let connection = NWPathMonitor()
+    @ObservationIgnored private var isOnline = true
     private(set) var globalSpeedHistory: [SpeedSample] = []
     private(set) var torrentSpeedHistory: [Int: [SpeedSample]] = [:]
 
@@ -218,10 +220,10 @@ final class TransmissionStore {
         let paused = pausedTorrentCount
         guard activeTorrentCount > 0 else { return "All paused" }
         // The most promising download speaks for the rest.
-        let order: [TransferPhase] = [.finishing, .connecting, .gettingDetails, .nothingArriving, .findingPeers, .noOneSharing, .checking, .waiting]
+        let order: [TransferPhase] = [.finishing, .connecting, .gettingDetails, .nothingArriving, .tryingPeers, .findingPeers, .trackersUnreachable, .noPeersFound, .offline, .checking, .waiting]
         let phases = Set(torrents.map(\.phase))
         let state = order.first(where: phases.contains)?.label ?? (seedingTorrentCount > 0 ? "Seeding" : "Idle")
-        let short = state == TransferPhase.noOneSharing.label ? "No one is sharing" : state
+        let short = state == TransferPhase.noPeersFound.label ? "No peers found" : state
         return paused > 0 ? "\(short) • \(paused) paused" : short
     }
 
@@ -334,6 +336,7 @@ final class TransmissionStore {
             startPolling()
         } else {
             startEngine()
+            watchConnection()
         }
     }
 
@@ -550,6 +553,14 @@ final class TransmissionStore {
         updateAppBadge()
     }
 
+    private func watchConnection() {
+        connection.pathUpdateHandler = { [weak self] path in
+            let isOnline = path.status != .unsatisfied
+            Task { @MainActor in self?.isOnline = isOnline }
+        }
+        connection.start(queue: .global(qos: .utility))
+    }
+
     /// Marks downloads that have looked for a minute without finding anyone.
     private func noteSearches(in items: [TorrentItem], at now: Date = .now) -> [TorrentItem] {
         var searches: [Int: Date] = [:]
@@ -558,7 +569,9 @@ final class TransmissionStore {
             let start = searchStarts[item.id] ?? now
             searches[item.id] = start
             var item = item
-            item.foundNoPeers = now.timeIntervalSince(start) >= 60
+            if now.timeIntervalSince(start) >= 60 {
+                item.searchResult = SearchResult(isOnline: isOnline, peersKnown: item.peersKnown, trackers: trackers(for: item.id))
+            }
             return item
         }
         searchStarts = searches
@@ -1218,7 +1231,7 @@ final class TransmissionStore {
     /// Moves a transfer and its files to a folder inside Downloads. It never replaces anything, and a failed move
     /// leaves the files where they were.
     func moveTransfer(_ id: Int, to folder: String) async throws {
-        guard let item = torrents.first(where: { $0.id == id }) else { return }
+        guard let item = torrents.first(where: { $0.id == id }) else { throw MoveError.transferRemoved }
         guard let destination = downloadFolders.url(for: folder) else { throw MoveError.folderNotAllowed }
         if isDemoMode {
             mutateDemoTorrent(id) { item in
@@ -1235,11 +1248,16 @@ final class TransmissionStore {
             source: URL(filePath: item.currentDir, directoryHint: .isDirectory),
             destination: destination
         )
-        guard downloadFolders.path(of: item.currentDir) != downloadFolders.path(of: destination.path) else { return }
-        if let name = move.takenName() {
-            throw MoveError.nameTaken(name: name, folder: DownloadFolders.Folder(path: folder).name)
+        // The files can be there already while the transfer is still set to finish somewhere else.
+        let isInPlace = downloadFolders.path(of: item.currentDir) == downloadFolders.path(of: destination.path)
+        if isInPlace {
+            guard downloadFolders.path(of: item.downloadDir) != downloadFolders.path(of: destination.path) else { return }
+        } else {
+            if let name = move.takenName() {
+                throw MoveError.nameTaken(name: name, folder: DownloadFolders.Folder(path: folder).name)
+            }
+            guard item.doneBytes == 0 || move.hasFiles() else { throw MoveError.filesMissing }
         }
-        guard item.doneBytes == 0 || move.hasFiles() else { throw MoveError.filesMissing }
         guard let bridge else { throw MoveError.failed }
 
         let backgroundTime = BackgroundTime(name: "MoveFiles")
@@ -1247,9 +1265,11 @@ final class TransmissionStore {
         let (moved, message) = await withCheckedContinuation { continuation in
             bridge.moveTorrent(id, toDirectory: destination.path) { continuation.resume(returning: ($0, $1)) }
         }
-        if !moved { move.undo() }
+        let left = moved || isInPlace ? [] : move.undo()
         refreshSnapshot()
         guard moved else {
+            guard torrents.contains(where: { $0.id == id }) || !left.isEmpty else { throw MoveError.transferRemoved }
+            guard left.isEmpty else { throw MoveError.partlyMoved(files: left, folder: folder) }
             throw message?.contains("(\(ENOSPC))") == true ? MoveError.notEnoughSpace : MoveError.failed
         }
     }

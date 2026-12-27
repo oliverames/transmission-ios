@@ -43,7 +43,7 @@ final class TransmissionUITests: XCTestCase {
         let quickLimits = app.buttons["Speed Limits"]
         if quickLimits.waitForExistence(timeout: 3) {
             quickLimits.tap()
-            XCTAssertTrue(app.navigationBars["Quick Limits"].waitForExistence(timeout: 3))
+            XCTAssertTrue(app.navigationBars["Speed Limits"].waitForExistence(timeout: 3))
             app.buttons["Done"].tap()
         }
 

@@ -14,7 +14,7 @@ enum LogText {
     /// The log without what identifies the transfers, their files, or anyone's address.
     static func redacted(_ entries: [LogEntryItem], transferNames: [String]) -> String {
         // The engine names its own source files where a message is not about a transfer.
-        let logged = entries.map(\.name).filter { !$0.isEmpty && $0.wholeMatch(of: /[\w-]+(\.(cc|h|mm|cpp))?(:\d+)?/) == nil }
+        let logged = entries.map(\.name).filter { !$0.isEmpty && !isOwnSource($0) }
         var names: [String] = []
         for name in transferNames + logged where !name.isEmpty && !names.contains(name) { names.append(name) }
         let aliases = names.enumerated().map { (name: $1, alias: "Transfer \($0 + 1)") }
@@ -22,7 +22,8 @@ enum LogText {
             .sorted { $0.name.count > $1.name.count }
 
         return entries.map { entry in
-            var text = line(entry)
+            let isOwn = isOwnSource(entry.name)
+            var text = isOwn ? entry.message : line(entry)
             // File paths go first, while the names in them are whole.
             text.replace(/'\/[^']*'/, with: "'[file]'")
             for (name, alias) in aliases { text = text.replacingOccurrences(of: name, with: alias) }
@@ -33,8 +34,13 @@ enum LogText {
             text.replace(/\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?\b/, with: "[address]")
             text = redactingIPv6(in: text)
             text.replace(/\b[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+:\d+\b/, with: "[address]")
-            return text
+            return isOwn ? line(LogEntryItem(level: entry.level, timestamp: entry.timestamp, name: entry.name, message: text)) : text
         }.joined(separator: "\n")
+    }
+
+    /// The engine's source files, and the names this app gives its own notes.
+    private static func isOwnSource(_ name: String) -> Bool {
+        name == "Background" || name.wholeMatch(of: /[\w-]+\.(cc|h|mm|cpp):\d+/) != nil
     }
 
     /// Times such as 22:15:03 look alike, so each candidate is checked as a real address.

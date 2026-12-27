@@ -18,7 +18,7 @@ enum BackgroundPause: String {
     var message: String {
         switch self {
         case .nothingArriving:
-            "Nothing was arriving. This happens when no one is sharing the file or the connection is lost. "
+            "Nothing was arriving. This happens when no peer has the missing pieces or the connection is lost. "
                 + "Transmission keeps trying while it is open."
         case .endedBySystem:
             "iOS ended the time Transmission had in the background. Downloads continue while it is open."
@@ -80,7 +80,7 @@ struct DownloadPulse {
 final class BackgroundDownload {
     /// Fine enough that even a slow download moves it every second.
     static let units: Int64 = 1_000_000_000_000
-    /// Stands in for the size of a magnet link until its details arrive.
+    /// Stands in for the size of a magnet link's details, and again for its files until their size is known.
     private static let detailsSize = 1_000_000.0
 
     private let task: any ContinuedTask
@@ -155,7 +155,7 @@ final class BackgroundDownload {
     }
 
     private static func work(of item: TorrentItem) -> (done: Double, total: Double) {
-        guard item.hasMetadata else { return (item.metadataPercentComplete * detailsSize, detailsSize) }
+        guard item.hasMetadata else { return (item.metadataPercentComplete * detailsSize, detailsSize * 2) }
         let size = Double(item.sizeWhenDone)
         // Checking reads every file again, which is work of its own.
         if item.status == .checking || item.status == .checkWait {

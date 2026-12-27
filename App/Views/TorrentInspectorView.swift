@@ -278,7 +278,11 @@ struct TorrentInspectorView: View {
     @ViewBuilder
     private func searchNote(_ item: TorrentItem) -> some View {
         let advice: String? = switch item.phase {
-        case .noOneSharing:
+        case .offline: "The download goes on when this device is online again."
+        case .trackersUnreachable:
+            "Trackers tell Transmission who has the files. It keeps asking them, and also looks for peers in other ways."
+        case .tryingPeers: "Transmission knows of other people, but none of them has answered yet."
+        case .noPeersFound:
             "Transmission keeps looking while it is open. You can also ask the tracker again, add another tracker, "
                 + "or find a link that more people share."
         case .nothingArriving:
@@ -287,7 +291,7 @@ struct TorrentInspectorView: View {
             "The last pieces often take longest, because each one is asked of one person at a time."
         case .seeding where item.peersGettingFromUs == 0:
             "Others can download from you while Transmission is open. People who already have everything don't ask for more."
-        case .findingPeers: "This can take a minute."
+        case .findingPeers: "This can take a few minutes."
         case .gettingDetails: "The name, size and files arrive from other people who have this link."
         default: nil
         }

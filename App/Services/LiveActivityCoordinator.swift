@@ -33,6 +33,20 @@ struct LiveActivityPlan: Equatable {
     }
 }
 
+/// How many activities to try. iOS can allow fewer for a while, so a lower number is forgotten after ten minutes.
+struct LiveActivityLimit {
+    private var lowered: (count: Int, at: Date)?
+
+    mutating func lower(to count: Int, at now: Date) {
+        lowered = (count, now)
+    }
+
+    func current(at now: Date) -> Int {
+        guard let lowered, now.timeIntervalSince(lowered.at) < 600 else { return LiveActivityPlan.usualLimit }
+        return lowered.count
+    }
+}
+
 /// Shows what each active transfer is doing on the Lock Screen and in the Dynamic Island.
 @MainActor
 @Observable
@@ -58,7 +72,7 @@ final class LiveActivityCoordinator {
     /// These show their result. Sharing afterwards does not start another one beside it.
     @ObservationIgnored private var finished: Set<String> = []
     @ObservationIgnored private var lastUploads: [String: Date] = [:]
-    @ObservationIgnored private var limit = LiveActivityPlan.usualLimit
+    @ObservationIgnored private var limit = LiveActivityLimit()
     @ObservationIgnored private var nextRequest: Date = .distantPast
     @ObservationIgnored private var hasAdopted = false
     @ObservationIgnored private var pendingWork: Task<Void, Never>?
@@ -86,6 +100,7 @@ final class LiveActivityCoordinator {
         dismissed.remove(Self.summaryKey)
         finished.remove(hash)
         nextRequest = .distantPast
+        limit = LiveActivityLimit()
     }
 
     func sync(enabled: Bool, torrents: [TorrentItem], speedLimitsEnabled: Bool, isSuspended: Bool, at now: Date = .now) {
@@ -98,7 +113,7 @@ final class LiveActivityCoordinator {
         noteDismissals()
 
         let candidates = torrents.filter { isBusy($0, at: now) }
-        let plan = LiveActivityPlan(candidates: candidates, shown: Set(shown.keys), limit: limit)
+        let plan = LiveActivityPlan(candidates: candidates, shown: Set(shown.keys), limit: limit.current(at: now))
         let byHash = Dictionary(torrents.map { ($0.hashString, $0) }) { first, _ in first }
 
         for hash in Array(shown.keys) where hash != Self.summaryKey && !plan.own.contains(hash) {
@@ -139,10 +154,10 @@ final class LiveActivityCoordinator {
     }
 
     private func state(of item: TorrentItem, speedLimitsEnabled: Bool, isSuspended: Bool) -> State {
-        let hasProgress = ![.findingPeers, .noOneSharing].contains(item.phase) || item.displayProgress > 0
+        let hasProgress = !item.phase.isSearching || item.displayProgress > 0
         return State(
             name: item.name,
-            stateText: item.phase == .seeding ? "Sharing" : item.phase.label,
+            stateText: item.phase.label,
             progress: hasProgress ? item.displayProgress : nil,
             isUploading: item.phase == .seeding,
             downloadSpeed: item.downloadSpeed,
@@ -160,7 +175,7 @@ final class LiveActivityCoordinator {
         let done = downloads.reduce(0.0) { $0 + Double($1.doneBytes) }
         return State(
             name: "\(items.count) more transfers",
-            stateText: downloads.isEmpty ? "Sharing" : "\(downloads.count) downloading",
+            stateText: downloads.isEmpty ? "Seeding" : "\(downloads.count) downloading",
             progress: wanted > 0 ? done / wanted : nil,
             isUploading: downloads.isEmpty,
             downloadSpeed: items.reduce(0) { $0 + $1.downloadSpeed },
@@ -200,7 +215,7 @@ final class LiveActivityCoordinator {
             shown[key] = Shown(activityID: activity.id, state: state, updatedAt: now)
         } catch ActivityAuthorizationError.targetMaximumExceeded where shown.count > 1 {
             // The next pass makes room for the summary.
-            limit = shown.count
+            limit.lower(to: shown.count, at: now)
         } catch {
             nextRequest = now.addingTimeInterval(30)
             lastStatusNote = "Not available: \(error.localizedDescription)"

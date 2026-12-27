@@ -510,6 +510,12 @@ final class TransmissionBridgeTests: XCTestCase {
         XCTAssertEqual(plan.own, ["6", "7", "1", "2"])
         XCTAssertEqual(plan.rest, ["3", "4", "5"])
         XCTAssertEqual(LiveActivityPlan(candidates: Array(items.prefix(5)), shown: [], limit: 5).rest, [])
+
+        var limit = LiveActivityLimit()
+        let now = Date.now
+        limit.lower(to: 3, at: now)
+        XCTAssertEqual(limit.current(at: now.addingTimeInterval(60)), 3)
+        XCTAssertEqual(limit.current(at: now.addingTimeInterval(601)), LiveActivityPlan.usualLimit)
     }
 
     func testFoldersOutsideDownloadsAreRefused() throws {
@@ -539,8 +545,38 @@ final class TransmissionBridgeTests: XCTestCase {
 
         // The second, unfinished file moved before the move failed.
         try Data("2".utf8).write(to: target.appending(path: "Album/2.flac.part"))
-        move.undo()
+        XCTAssertEqual(move.undo(), [])
         XCTAssertEqual(try manager.contentsOfDirectory(atPath: source.appending(path: "Album").path).sorted(), ["1.flac", "2.flac.part"])
+
+        // A file now has the name of the folder it came from, so the last one can't go back.
+        try Data("2".utf8).write(to: target.appending(path: "Album/2.flac"))
+        try manager.removeItem(at: source.appending(path: "Album"))
+        try Data().write(to: source.appending(path: "Album"))
+        XCTAssertEqual(move.undo(), ["Album/2.flac"])
+        XCTAssertTrue(manager.fileExists(atPath: target.appending(path: "Album/2.flac").path))
+        let message = try XCTUnwrap(MoveError.partlyMoved(files: ["Album/2.flac"], folder: "New").errorDescription)
+        XCTAssertTrue(message.contains("Album/2.flac") && message.contains("Downloads › New"), message)
+    }
+
+    func testASearchSaysOnlyWhatIsKnown() {
+        func tracker(answered: Bool?, peers: Int = 0) -> TorrentTrackerItem {
+            TorrentTrackerItem(
+                id: 1, tier: 0, announceURL: "", hostAndPort: "", siteName: "", lastAnnounceResult: "", announceState: 1,
+                hasAnnounced: answered != nil, lastAnnounceSucceeded: answered == true, seederCount: -1, leecherCount: -1,
+                downloadCount: -1, lastAnnouncePeerCount: peers
+            )
+        }
+        func result(isOnline: Bool = true, known: Int = 0, _ trackers: [TorrentTrackerItem]) -> SearchResult? {
+            SearchResult(isOnline: isOnline, peersKnown: known, trackers: trackers)
+        }
+        XCTAssertEqual(result([tracker(answered: true)]), .noPeersFound)
+        XCTAssertEqual(result([tracker(answered: false)]), .trackersUnreachable)
+        XCTAssertEqual(result(known: 14, [tracker(answered: true)]), .tryingPeers)
+        XCTAssertEqual(result(isOnline: false, [tracker(answered: true)]), .offline)
+        XCTAssertNil(result([]))
+        XCTAssertNil(result([tracker(answered: true), tracker(answered: nil)]))
+        XCTAssertNil(result([tracker(answered: true), tracker(answered: false)]))
+        XCTAssertNil(result([tracker(answered: true, peers: 3)]))
     }
 
     func testRenamingKeepsTheEndingOfAFile() {
@@ -559,10 +595,12 @@ final class TransmissionBridgeTests: XCTestCase {
         let entries = [
             LogEntryItem(level: .info, timestamp: time, name: "My Album", message: "Couldn't move '/var/mobile/My Album/1.flac' to '/var/x y'"),
             LogEntryItem(level: .info, timestamp: time, name: "announcer.cc:12", message: "https://t.example.org:443/abc?passkey=1 at 22:15:03"),
-            LogEntryItem(level: .info, timestamp: time, name: "", message: "Peers 203.0.113.9:51413 and [2001:db8::1]:6881, tracker.example.org:1337 for My Album")
+            LogEntryItem(level: .info, timestamp: time, name: "", message: "Peers 203.0.113.9:51413 and [2001:db8::1]:6881, tracker.example.org:1337 for My Album"),
+            // A transfer that has left the list since.
+            LogEntryItem(level: .info, timestamp: time, name: "Holiday", message: "Paused")
         ]
         let text = LogText.redacted(entries, transferNames: ["My Album"])
-        for secret in ["My Album", "flac", "example", "passkey", "203.0", "db8", "x y"] {
+        for secret in ["My Album", "flac", "example", "passkey", "203.0", "db8", "x y", "Holiday"] {
             XCTAssertFalse(text.contains(secret), "\(secret) in \(text)")
         }
         XCTAssertTrue(text.contains("announcer.cc:12"))

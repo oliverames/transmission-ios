@@ -233,22 +233,64 @@ struct MoveRequest: Identifiable, Hashable {
 
 /// What a transfer is doing, in the words shown everywhere.
 enum TransferPhase: Hashable, Sendable {
-    case paused, waiting, checking, gettingDetails, findingPeers, noOneSharing, connecting, nothingArriving, downloading, finishing,
+    case paused, waiting, checking, gettingDetails, findingPeers, offline, trackersUnreachable, tryingPeers, noPeersFound, connecting, nothingArriving, downloading, finishing,
         seeding
 
     var label: String {
         switch self {
         case .paused: "Paused"
-        case .waiting: "Waiting its turn"
+        case .waiting: "Waiting"
         case .checking: "Checking files"
         case .gettingDetails: "Getting details"
         case .findingPeers: "Finding peers"
-        case .noOneSharing: "No one is sharing this right now"
-        case .connecting: "Connecting"
-        case .nothingArriving: "Nothing arriving"
+        case .offline: "No internet connection"
+        case .trackersUnreachable: "Can't reach the trackers"
+        case .tryingPeers: "Trying to reach peers"
+        case .noPeersFound: "The trackers know of no peers"
+        case .connecting: "Waiting for data"
+        case .nothingArriving: "Stalled"
         case .downloading: "Downloading"
         case .finishing: "Waiting for the last pieces"
         case .seeding: "Seeding"
+        }
+    }
+}
+
+extension TransferPhase {
+    /// Nobody is connected yet.
+    var isSearching: Bool {
+        [.findingPeers, .offline, .trackersUnreachable, .tryingPeers, .noPeersFound].contains(self)
+    }
+}
+
+/// Why a download has nobody to download from. It claims only what is known.
+enum SearchResult: Hashable, Sendable {
+    case offline, trackersUnreachable, tryingPeers, noPeersFound
+
+    var phase: TransferPhase {
+        switch self {
+        case .offline: .offline
+        case .trackersUnreachable: .trackersUnreachable
+        case .tryingPeers: .tryingPeers
+        case .noPeersFound: .noPeersFound
+        }
+    }
+
+    /// `nil` when the search has no answer yet.
+    init?(isOnline: Bool, peersKnown: Int, trackers: [TorrentTrackerItem]) {
+        let asked = trackers.filter { !$0.isBackup }
+        if !isOnline {
+            self = .offline
+        } else if peersKnown > 0 {
+            self = .tryingPeers
+        } else if asked.isEmpty || asked.contains(where: { !$0.hasAnnounced }) {
+            return nil
+        } else if asked.allSatisfy({ !$0.lastAnnounceSucceeded }) {
+            self = .trackersUnreachable
+        } else if asked.allSatisfy({ $0.lastAnnounceSucceeded && $0.lastAnnouncePeerCount == 0 && $0.seederCount <= 0 && $0.leecherCount <= 0 }) {
+            self = .noPeersFound
+        } else {
+            return nil
         }
     }
 }
@@ -338,7 +380,9 @@ struct TorrentItem: Identifiable, Hashable, Sendable {
     let trackerHosts: [String]
 
     /// Set after a while without a single connection. The engine does not report how long it has looked.
-    var foundNoPeers = false
+    var peersKnown = 0
+    /// What a search that has found no one for a while has come to.
+    var searchResult: SearchResult?
 
     var isMagnetPending: Bool { !hasMetadata }
     var hasError: Bool { errorType != 0 && !errorString.isEmpty }
@@ -358,9 +402,9 @@ struct TorrentItem: Identifiable, Hashable, Sendable {
                 return .finishing
             }
             if downloadSpeed > 0 { return .downloading }
-            if peersConnected == 0 && webSeedsSendingToUs == 0 { return foundNoPeers ? .noOneSharing : .findingPeers }
+            if peersConnected == 0 && webSeedsSendingToUs == 0 { return searchResult?.phase ?? .findingPeers }
             if !hasMetadata { return .gettingDetails }
-            return peersSendingToUs > 0 ? .connecting : .nothingArriving
+            return isStalled ? .nothingArriving : .connecting
         }
     }
     var isComplete: Bool { leftUntilDone == 0 && hasMetadata && sizeWhenDone > 0 }
@@ -417,6 +461,8 @@ struct TorrentItem: Identifiable, Hashable, Sendable {
             return "Queued to download (#\(queuePosition + 1))"
         case .downloading where [.nothingArriving, .connecting, .finishing].contains(phase):
             return "\(phase.label) · \(peersConnected) \(peersConnected == 1 ? "peer" : "peers") connected"
+        case .downloading where phase == .tryingPeers:
+            return "Trying \(peersKnown) \(peersKnown == 1 ? "peer" : "peers")"
         case .downloading where phase != .downloading:
             return phase.label
         case .downloading:
@@ -507,6 +553,7 @@ struct TorrentItem: Identifiable, Hashable, Sendable {
         etaIdle = s.etaIdle
         queuePosition = Int(s.queuePosition)
         peersConnected = s.peersConnected
+        peersKnown = s.peersKnown
         peersSendingToUs = s.peersSendingToUs
         peersGettingFromUs = s.peersGettingFromUs
         webSeedsSendingToUs = s.webSeedsSendingToUs
