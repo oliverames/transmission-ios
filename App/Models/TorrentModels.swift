@@ -470,7 +470,7 @@ struct TorrentItem: Identifiable, Hashable, Sendable {
         case .checking:
             return "Checking existing data (\(TRFormat.percent(recheckProgress)))"
         case .downloadWait:
-            return "Waiting to download… (#\(queuePosition + 1))"
+            return "Waiting to download…"
         case .downloading where phase == .finishing:
             return "\(phase.label) from \(peersPhrase)"
         case .downloading where phase == .tryingPeers:
@@ -484,7 +484,7 @@ struct TorrentItem: Identifiable, Hashable, Sendable {
             let webSeedText = webSeedsSendingToUs > 0 ? " · \(webSeedsSendingToUs) web seed\(webSeedsSendingToUs == 1 ? "" : "s")" : ""
             return "Downloading from \(peersPhrase)\(webSeedText)\(etaText)"
         case .seedWait:
-            return "Waiting to seed… (#\(queuePosition + 1))"
+            return "Waiting to seed…"
         case .seeding:
             let ratioText = "Ratio \(TRFormat.ratio(uploadRatio))"
             return "Seeding to \(peersPhrase) · \(ratioText)"

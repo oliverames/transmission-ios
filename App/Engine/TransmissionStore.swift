@@ -1167,9 +1167,8 @@ final class TransmissionStore {
         }
 
         addedTorrentID = addedID
-        if selectsAddedTorrents {
-            selectedTorrentID = addedID
-        }
+        // In a single column, an open transfer would hide the list with the new one.
+        selectedTorrentID = selectsAddedTorrents ? addedID : nil
         if startImmediately { noteStart(of: addedID) }
         refreshSnapshot()
         if completionNotificationsEnabled {
