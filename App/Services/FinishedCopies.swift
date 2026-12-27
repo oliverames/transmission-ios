@@ -106,8 +106,10 @@ final class FinishedCopies {
     ) -> Task<Void, Never>? {
         guard isWaiting(hash), let folder = folders[hash] else { return nil }
         guard let files else {
-            fail(hash, "\"\(name)\" was not copied to \"\(folder.name)\", because some of its files were renamed, "
-                + "moved or deleted. Put them back in the Files app.")
+            fail(hash, String(localized: """
+                "\(name)" was not copied to "\(folder.name)", because some of its files were renamed, \
+                moved or deleted. Put them back in the Files app.
+                """))
             return nil
         }
 
@@ -128,9 +130,10 @@ final class FinishedCopies {
                 if stops { stopSeeding() }
             } catch {
                 if folders[hash] == folder {
-                    fail(hash, "\"\(name)\" finished and is in Transmission's Downloads folder, "
-                        + "but it could not be copied to \"\(folder.name)\". "
-                        + error.localizedDescription)
+                    fail(hash, String(localized: """
+                        "\(name)" finished and is in Transmission's Downloads folder, \
+                        but it could not be copied to "\(folder.name)". \(error.localizedDescription)
+                        """, comment: "The last variable is a sentence from iOS about what went wrong."))
                 }
             }
         }

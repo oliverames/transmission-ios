@@ -21,7 +21,7 @@ extension TransmissionStore {
             switch item {
             case .torrent(let data): prepareAddTorrentData(data)
             case .url(let url): handleIncomingURL(url)
-            case .text(let text): add(fromText: text, source: "The dropped text")
+            case .text(let text): add(fromText: text, ifNothing: String(localized: "The dropped text has no magnet link or torrent address."))
             }
         }
     }

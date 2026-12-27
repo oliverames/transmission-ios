@@ -14,13 +14,13 @@ enum TorrentStatusKind: Int, Hashable, Sendable {
 
     var label: String {
         switch self {
-        case .stopped: "Paused"
-        case .checkWait: "Queued to Verify"
-        case .checking: "Verifying"
-        case .downloadWait: "Queued to Download"
-        case .downloading: "Downloading"
-        case .seedWait: "Queued to Seed"
-        case .seeding: "Seeding"
+        case .stopped: String(localized: "Paused")
+        case .checkWait: String(localized: "Queued to Verify")
+        case .checking: String(localized: "Verifying")
+        case .downloadWait: String(localized: "Queued to Download")
+        case .downloading: String(localized: "Downloading")
+        case .seedWait: String(localized: "Queued to Seed")
+        case .seeding: String(localized: "Seeding")
         }
     }
 
@@ -38,9 +38,9 @@ enum TorrentPriorityLevel: Int, CaseIterable, Identifiable, Hashable, Sendable {
 
     var label: String {
         switch self {
-        case .low: "Low"
-        case .normal: "Normal"
-        case .high: "High"
+        case .low: String(localized: "Low")
+        case .normal: String(localized: "Normal")
+        case .high: String(localized: "High")
         }
     }
 
@@ -63,6 +63,31 @@ enum TransferFilter: String, CaseIterable, Identifiable, Sendable {
     case errors = "Errors"
 
     var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .all: String(localized: "All")
+        case .active: String(localized: "Active")
+        case .downloading: String(localized: "Downloading")
+        case .seeding: String(localized: "Seeding")
+        case .paused: String(localized: "Paused")
+        case .completed: String(localized: "Completed")
+        case .errors: String(localized: "Errors")
+        }
+    }
+
+    /// Shown when nothing matches.
+    var emptyTitle: String {
+        switch self {
+        case .all: String(localized: "No All Transfers")
+        case .active: String(localized: "No Active Transfers")
+        case .downloading: String(localized: "No Downloading Transfers")
+        case .seeding: String(localized: "No Seeding Transfers")
+        case .paused: String(localized: "No Paused Transfers")
+        case .completed: String(localized: "No Completed Transfers")
+        case .errors: String(localized: "No Errors")
+        }
+    }
 
     var symbolName: String {
         switch self {
@@ -88,6 +113,19 @@ enum TransferSort: String, CaseIterable, Identifiable, Sendable {
     case ratio = "Ratio"
 
     var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .queueOrder: String(localized: "Queue Order")
+        case .name: String(localized: "Name")
+        case .state: String(localized: "State")
+        case .progress: String(localized: "Progress")
+        case .activity: String(localized: "Activity")
+        case .dateAdded: String(localized: "Date Added")
+        case .size: String(localized: "Size")
+        case .ratio: String(localized: "Ratio")
+        }
+    }
 }
 
 enum TransferRowStyle: String, CaseIterable, Identifiable, Sendable {
@@ -95,6 +133,13 @@ enum TransferRowStyle: String, CaseIterable, Identifiable, Sendable {
     case compact = "Compact"
 
     var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .detailed: String(localized: "Detailed")
+        case .compact: String(localized: "Compact")
+        }
+    }
 }
 
 // MARK: - Transfer Groups (Mac GroupsController parity)
@@ -119,7 +164,20 @@ enum GroupColorPreset: String, CaseIterable, Identifiable, Codable, Sendable {
         }
     }
 
-    var title: String { rawValue.capitalized }
+    var title: String {
+        switch self {
+        case .red: String(localized: "Red")
+        case .orange: String(localized: "Orange")
+        case .yellow: String(localized: "Yellow")
+        case .green: String(localized: "Green")
+        case .teal: String(localized: "Teal")
+        case .blue: String(localized: "Blue")
+        case .indigo: String(localized: "Indigo")
+        case .purple: String(localized: "Purple")
+        case .pink: String(localized: "Pink")
+        case .gray: String(localized: "Gray")
+        }
+    }
 }
 
 enum GroupRuleField: String, CaseIterable, Identifiable, Codable, Sendable {
@@ -127,6 +185,13 @@ enum GroupRuleField: String, CaseIterable, Identifiable, Codable, Sendable {
     case tracker = "Tracker"
 
     var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .name: String(localized: "Name")
+        case .tracker: String(localized: "Tracker")
+        }
+    }
 }
 
 enum GroupRuleOperator: String, CaseIterable, Identifiable, Codable, Sendable {
@@ -136,6 +201,15 @@ enum GroupRuleOperator: String, CaseIterable, Identifiable, Codable, Sendable {
     case equals = "Equals"
 
     var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .contains: String(localized: "Contains")
+        case .startsWith: String(localized: "Starts With")
+        case .endsWith: String(localized: "Ends With")
+        case .equals: String(localized: "Equals")
+        }
+    }
 
     func matches(value: String, pattern: String) -> Bool {
         let lhs = value.lowercased()
@@ -238,20 +312,20 @@ enum TransferPhase: Hashable, Sendable {
 
     var label: String {
         switch self {
-        case .paused: "Paused"
-        case .waiting: "Waiting"
-        case .checking: "Checking existing data"
-        case .gettingDetails: "Getting details"
-        case .findingPeers: "Finding peers"
-        case .offline: "No internet connection"
-        case .trackersUnreachable: "Can't reach the trackers"
-        case .tryingPeers: "Trying to reach peers"
-        case .noPeersFound: "The trackers know of no peers"
-        case .connecting: "Waiting for data"
-        case .nothingArriving: "Stalled"
-        case .downloading: "Downloading"
-        case .finishing: "Waiting for the last pieces"
-        case .seeding: "Seeding"
+        case .paused: String(localized: "Paused")
+        case .waiting: String(localized: "Waiting")
+        case .checking: String(localized: "Checking existing data")
+        case .gettingDetails: String(localized: "Getting details")
+        case .findingPeers: String(localized: "Finding peers")
+        case .offline: String(localized: "No internet connection")
+        case .trackersUnreachable: String(localized: "Can't reach the trackers")
+        case .tryingPeers: String(localized: "Trying to reach peers")
+        case .noPeersFound: String(localized: "The trackers know of no peers")
+        case .connecting: String(localized: "Waiting for data")
+        case .nothingArriving: String(localized: "Stalled")
+        case .downloading: String(localized: "Downloading")
+        case .finishing: String(localized: "Waiting for the last pieces")
+        case .seeding: String(localized: "Seeding")
         }
     }
 }
@@ -454,46 +528,46 @@ struct TorrentItem: Identifiable, Hashable, Sendable {
     var statusLine: String {
         if hasFileError {
             if errorString.contains(String(cString: strerror(ENOSPC))) {
-                return "Not enough remaining disk space. Free some space, then resume."
+                return String(localized: "Not enough remaining disk space. Free some space, then resume.")
             }
             return errorString
         }
         if phase == .gettingDetails {
-            return "\(phase.label) (\(TRFormat.percent(metadataPercentComplete)))"
+            return String(localized: "Getting details (\(TRFormat.percent(metadataPercentComplete)))")
         }
         switch status {
         case .stopped:
             if isFinished {
-                return "Seeding complete • Ratio \(TRFormat.ratio(uploadRatio))"
+                return String(localized: "Seeding complete • Ratio \(TRFormat.ratio(uploadRatio))")
             }
-            if let existingFilesProgress { return "Checking existing files (\(TRFormat.percent(existingFilesProgress)))" }
-            if awaitsFileChoice { return "Paused • Existing files don't match" }
+            if let existingFilesProgress { return String(localized: "Checking existing files (\(TRFormat.percent(existingFilesProgress)))") }
+            if awaitsFileChoice { return String(localized: "Paused • Existing files don't match") }
             if let heldBy { return heldBy.pausedStatus }
-            if isComplete, let copiedTo { return "Completed • Copied to \"\(copiedTo)\"" }
-            return isComplete ? "Paused • Completed" : "Paused • \(TRFormat.percent(percentDone))"
+            if isComplete, let copiedTo { return String(localized: "Completed • Copied to \"\(copiedTo)\"") }
+            return isComplete ? String(localized: "Paused • Completed") : String(localized: "Paused • \(TRFormat.percent(percentDone))")
         case .checkWait:
-            return "Waiting to check existing data…"
+            return String(localized: "Waiting to check existing data…")
         case .checking:
-            return "Checking existing data (\(TRFormat.percent(recheckProgress)))"
+            return String(localized: "Checking existing data (\(TRFormat.percent(recheckProgress)))")
         case .downloadWait:
-            return "Waiting to download…"
+            return String(localized: "Waiting to download…")
         case .downloading where phase == .finishing:
-            return "\(phase.label) from \(peersPhrase)"
+            return String(localized: "Waiting for the last pieces from \(peersMoving) of \(peersConnected) peers")
         case .downloading where phase == .tryingPeers:
-            return "Trying \(peersKnown) \(peersKnown == 1 ? "peer" : "peers")"
+            return String(localized: "Trying \(peersKnown) peers")
         case .downloading where phase == .nothingArriving:
-            return "Stalled, downloading from \(peersPhrase)"
+            return String(localized: "Stalled, downloading from \(peersMoving) of \(peersConnected) peers")
         case .downloading where phase.isSearching:
             return phase.label
         case .downloading:
-            let etaText = eta > 0 ? " · \(TRFormat.eta(eta))" : ""
-            let webSeedText = webSeedsSendingToUs > 0 ? " · \(webSeedsSendingToUs) web seed\(webSeedsSendingToUs == 1 ? "" : "s")" : ""
-            return "Downloading from \(peersPhrase)\(webSeedText)\(etaText)"
+            var parts = [String(localized: "Downloading from \(peersMoving) of \(peersConnected) peers")]
+            if webSeedsSendingToUs > 0 { parts.append(String(localized: "\(webSeedsSendingToUs) web seeds")) }
+            if eta > 0 { parts.append(TRFormat.eta(eta)) }
+            return parts.joined(separator: " · ")
         case .seedWait:
-            return "Waiting to seed…"
+            return String(localized: "Waiting to seed…")
         case .seeding:
-            let ratioText = "Ratio \(TRFormat.ratio(uploadRatio))"
-            return "Seeding to \(peersPhrase) · \(ratioText)"
+            return "\(seedingPhrase) · \(String(localized: "Ratio \(TRFormat.ratio(uploadRatio))"))"
         }
     }
 
@@ -501,28 +575,34 @@ struct TorrentItem: Identifiable, Hashable, Sendable {
     var shortStatusLine: String {
         guard !hasFileError else { return statusLine }
         switch phase {
-        case .downloading: return eta > 0 ? "\(peersSummary) peers · \(TRFormat.eta(eta))" : "From \(peersPhrase)"
-        case .seeding: return "Seeding to \(peersPhrase)"
+        case .downloading:
+            return eta > 0
+                ? "\(String(localized: "\(peersMoving) of \(peersConnected) peers")) · \(TRFormat.eta(eta))"
+                : String(localized: "From \(peersMoving) of \(peersConnected) peers")
+        case .seeding: return seedingPhrase
         case .finishing: return phase.label
         default: return statusLine
         }
     }
 
     /// In the Mac app's words, such as "3 of 14 peers".
-    private var peersPhrase: String { "\(peersSummary) \(peersConnected == 1 ? "peer" : "peers")" }
+    private var seedingPhrase: String { String(localized: "Seeding to \(peersMoving) of \(peersConnected) peers") }
 
     var doneBytes: UInt64 {
         sizeWhenDone >= leftUntilDone ? sizeWhenDone - leftUntilDone : 0
     }
 
-    /// Peers exchanging data with us, out of all connected ones.
+    /// Peers exchanging data with us.
+    private var peersMoving: Int { isComplete ? peersGettingFromUs : peersSendingToUs }
+
+    /// The same, out of all connected ones.
     var peersSummary: String {
-        "\(isComplete ? peersGettingFromUs : peersSendingToUs) of \(peersConnected)"
+        String(localized: "\(peersMoving) of \(peersConnected)", comment: "Peers exchanging data, out of all connected ones.")
     }
 
     var progressSummary: String {
         if !hasMetadata {
-            return "Magnet link"
+            return String(localized: "Magnet link")
         }
         let have = sizeWhenDone >= leftUntilDone ? (sizeWhenDone - leftUntilDone) : haveValid
         if isComplete {
@@ -548,7 +628,7 @@ struct TorrentItem: Identifiable, Hashable, Sendable {
         currentDir = s.currentDir
         // The engine's advice is for a desktop: it mentions drives and a command this app does not have.
         errorString = s.errorString.hasPrefix("No data found!")
-            ? "The files are missing. Put them back in the Files app, or use Verify Local Data and then resume to download them again."
+            ? String(localized: "The files are missing. Put them back in the Files app, or use Verify Local Data and then resume to download them again.")
             : s.errorString
         status = TorrentStatusKind(rawValue: s.activity.rawValue) ?? .stopped
         errorType = s.errorType.rawValue
@@ -948,21 +1028,21 @@ struct TorrentTrackerItem: Identifiable, Hashable, Sendable {
 
     var statusText: String {
         switch announceState {
-        case 3: return "Announcing…"
-        case 2: return "Queued to announce"
-        case 0: return isBackup ? "Backup tracker" : "Inactive"
+        case 3: return String(localized: "Announcing…")
+        case 2: return String(localized: "Queued to announce")
+        case 0: return isBackup ? String(localized: "Backup tracker") : String(localized: "Inactive")
         default:
             if hasAnnounced {
                 if lastAnnounceSucceeded {
-                    return "Working • \(lastAnnouncePeerCount) peers"
+                    return String(localized: "Working • \(lastAnnouncePeerCount) peers")
                 } else if lastAnnounceTimedOut {
-                    return "Timed out"
+                    return String(localized: "Timed out")
                 } else if !lastAnnounceResult.isEmpty {
                     return lastAnnounceResult
                 }
-                return "Announce failed"
+                return String(localized: "Announce failed")
             }
-            return "Waiting to announce"
+            return String(localized: "Waiting to announce")
         }
     }
 
@@ -1053,7 +1133,7 @@ struct TorrentPeerItem: Identifiable, Hashable, Sendable {
     init(snapshot s: TRPeerSnapshot) {
         address = s.address
         port = s.port
-        clientName = s.clientName.isEmpty ? "Unknown Client" : s.clientName
+        clientName = s.clientName.isEmpty ? String(localized: "Unknown Client") : s.clientName
         flagString = s.flagString
         progress = s.progress
         rateToClient = s.rateToClientBytesPerSec
@@ -1157,10 +1237,10 @@ enum LogSeverity: Int, CaseIterable, Identifiable, Sendable {
 
     var label: String {
         switch self {
-        case .error: "Error"
-        case .warn: "Warning"
-        case .info: "Info"
-        case .debug: "Debug"
+        case .error: String(localized: "Error")
+        case .warn: String(localized: "Warning")
+        case .info: String(localized: "Info")
+        case .debug: String(localized: "Debug")
         }
     }
 

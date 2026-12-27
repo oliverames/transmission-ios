@@ -6,11 +6,11 @@ extension TRSessionBridge {
     @MainActor
     func rename(_ id: Int, oldPath: String, newName: String) async -> String? {
         let transfers = allTorrents()
-        guard let item = transfers.first(where: { $0.torrentId == id }) else { return "It is no longer in the list." }
+        guard let item = transfers.first(where: { $0.torrentId == id }) else { return String(localized: "It is no longer in the list.") }
         // The engine names files by what its check found, and would miss a new name.
         guard ![.checkWait, .checking].contains(TorrentItem(snapshot: item).status),
               progress(ofExistingFilesCheck: item.hashString) < 0 else {
-            return "Transmission is checking the files. Rename them when it is done."
+            return String(localized: "Transmission is checking the files. Rename them when it is done.")
         }
         let isWholeTransfer = !oldPath.contains("/")
         let isUsed = isWholeTransfer && transfers.contains {
@@ -18,14 +18,14 @@ extension TRSessionBridge {
         }
         do {
             if try isUsed || DownloadFolders.isTaken(newName, renaming: oldPath, in: [item.downloadDir, item.currentDir]) {
-                return "Its folder already has something named \"\(newName)\"."
+                return String(localized: "Its folder already has something named \"\(newName)\".")
             }
         } catch {
-            return "Its folder can't be read, so nothing was renamed."
+            return String(localized: "Its folder can't be read, so nothing was renamed.")
         }
         return await withCheckedContinuation { continuation in
             renameTorrent(id, oldPath: oldPath, newName: newName) { success, message in
-                continuation.resume(returning: success ? nil : (message ?? "The rename didn't finish."))
+                continuation.resume(returning: success ? nil : (message ?? String(localized: "The rename didn't finish.")))
             }
         }
     }

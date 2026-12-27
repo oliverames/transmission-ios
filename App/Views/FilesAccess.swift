@@ -47,8 +47,8 @@ struct StopAfterCopyToggle: View {
 
     static func explanation(stops: Bool) -> String {
         stops
-            ? "Transmission's own files stay until you remove the transfer, and use space until then."
-            : "Transmission keeps its own files and seeds from them. They use space until you remove the transfer."
+            ? String(localized: "Transmission's own files stay until you remove the transfer, and use space until then.")
+            : String(localized: "Transmission keeps its own files and seeds from them. They use space until you remove the transfer.")
     }
 }
 

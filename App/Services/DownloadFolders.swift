@@ -1,6 +1,7 @@
 import Foundation
 
-/// Folders inside Downloads, named by their path from there. Downloads itself is "".
+/// Folders inside Downloads, named by their path from there. Downloads itself is "". Its name is not translated,
+/// because the Files app shows the folder's real one.
 struct DownloadFolders {
     struct Folder: Identifiable, Hashable {
         let path: String
@@ -124,26 +125,31 @@ enum MoveError: LocalizedError, Equatable {
     case failed
 
     private static func partlyMovedMessage(_ files: [String], in folder: String) -> String {
-        var list = files.prefix(5).joined(separator: ", ")
-        if files.count > 5 { list += " and \(files.count - 5) more" }
-        return """
-            The move didn't finish, and these files are now in \(folder): \(list). The other files are where they were. \
-            Put them back together in the Files app, then resume the transfer.
-            """
+        let list = files.prefix(5).joined(separator: ", ")
+        guard files.count > 5 else {
+            return String(localized: """
+                The move didn't finish, and these files are now in \(folder): \(list). The other files are where they were. \
+                Put them back together in the Files app, then resume the transfer.
+                """)
+        }
+        return String(localized: """
+            The move didn't finish, and these files are now in \(folder): \(list) and \(files.count - 5) more. \
+            The other files are where they were. Put them back together in the Files app, then resume the transfer.
+            """)
     }
 
     var errorDescription: String? {
         switch self {
-        case .folderNotAllowed: "That folder is not inside Transmission's Downloads folder. Choose another one."
+        case .folderNotAllowed: String(localized: "That folder is not inside Transmission's Downloads folder. Choose another one.")
         case .filesMissing:
-            "The files are not where Transmission left them. Put them back in the Files app, then try again."
+            String(localized: "The files are not where Transmission left them. Put them back in the Files app, then try again.")
         case .nameTaken(let name, let folder):
-            "\"\(folder)\" already has something named \"\(name)\". Nothing was moved or replaced."
-        case .notEnoughSpace: "There is not enough space to move this. Nothing was moved, and the transfer is paused."
-        case .checking: "Transmission is checking the files. Move them when it is done."
-        case .transferRemoved: "This transfer is no longer in the list. Nothing was moved."
+            String(localized: "\"\(folder)\" already has something named \"\(name)\". Nothing was moved or replaced.")
+        case .notEnoughSpace: String(localized: "There is not enough space to move this. Nothing was moved, and the transfer is paused.")
+        case .checking: String(localized: "Transmission is checking the files. Move them when it is done.")
+        case .transferRemoved: String(localized: "This transfer is no longer in the list. Nothing was moved.")
         case .partlyMoved(let files, let folder): Self.partlyMovedMessage(files, in: DownloadFolders.shown(folder))
-        case .failed: "The move didn't finish. The files are where they were, and the transfer is paused."
+        case .failed: String(localized: "The move didn't finish. The files are where they were, and the transfer is paused.")
         }
     }
 }

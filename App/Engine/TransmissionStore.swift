@@ -287,24 +287,29 @@ final class TransmissionStore {
     /// What the transfers are doing, for when no data moves.
     var activitySummary: String {
         let paused = pausedTorrentCount
-        return paused > 0 && activeTorrentCount > 0 ? "\(activityState) • \(paused) paused" : activityState
+        return paused > 0 && activeTorrentCount > 0 ? "\(activityState) • \(String(localized: "\(paused) paused"))" : activityState
     }
 
     /// The same without the paused count, for when space is short.
     var activityState: String {
-        guard !torrents.isEmpty else { return "No transfers" }
-        guard activeTorrentCount > 0 else { return "All paused" }
+        guard !torrents.isEmpty else { return String(localized: "No transfers") }
+        guard activeTorrentCount > 0 else { return String(localized: "All paused") }
         // The most promising download speaks for the rest.
         let order: [TransferPhase] = [.finishing, .connecting, .gettingDetails, .nothingArriving, .tryingPeers, .findingPeers, .trackersUnreachable, .noPeersFound, .offline, .checking, .waiting]
         let phases = Set(torrents.map(\.phase))
-        let state = order.first(where: phases.contains)?.label ?? (seedingTorrentCount > 0 ? "Seeding" : "Idle")
-        return state == TransferPhase.noPeersFound.label ? "No peers found" : state
+        switch order.first(where: phases.contains) {
+        case .noPeersFound: return String(localized: "No peers found")
+        case let phase?: return phase.label
+        case nil: return seedingTorrentCount > 0 ? TransferPhase.seeding.label : String(localized: "Idle")
+        }
     }
 
     /// How many transfers run, with the paused ones counted apart.
     var transferCountSummary: String {
         let paused = pausedTorrentCount
-        return paused > 0 ? "\(activeTorrentCount) active, \(paused) paused" : "\(activeTorrentCount) active"
+        return paused > 0
+            ? String(localized: "\(activeTorrentCount) active, \(paused) paused")
+            : String(localized: "\(activeTorrentCount) active")
     }
 
     var errorTorrentCount: Int {
@@ -580,7 +585,7 @@ final class TransmissionStore {
         }
 
         guard sessionBridge.start() else {
-            activeAlertMessage = "Failed to initialize libtransmission session."
+            activeAlertMessage = String(localized: "Failed to initialize libtransmission session.")
             return
         }
 
@@ -758,7 +763,10 @@ final class TransmissionStore {
             }
         }
         if let rule, changes != UsageHold.Changes(), rule.action == .slowDown || !changes.pause.isEmpty {
-            note("Transfers \(rule.action == .pause ? "paused" : "slowed down"): \(rule.because.title)", about: "usage")
+            note(rule.action == .pause
+                ? String(localized: "Transfers paused: \(rule.because.title)", comment: "The variable is such as On Cellular or a Hotspot.")
+                : String(localized: "Transfers slowed down: \(rule.because.title)", comment: "The variable is such as On Cellular or a Hotspot."),
+                about: "usage")
         }
     }
 
@@ -846,7 +854,9 @@ final class TransmissionStore {
             case .pause(let hash):
                 if let item = torrents.first(where: { $0.hashString == hash }) { stopTorrent(item.id) }
             case .setSpeedLimits(let isOn):
-                note("Speed Limit was turned \(isOn ? "on" : "off") outside the app.", about: "controls")
+                note(isOn
+                    ? String(localized: "Speed Limit was turned on outside the app.")
+                    : String(localized: "Speed Limit was turned off outside the app."), about: "controls")
                 setSpeedLimitMode(isOn)
             }
             await finishSystemRequest()
@@ -1014,7 +1024,7 @@ final class TransmissionStore {
                 let isTorrent = prepareAddTorrentData(data, sourceURL: isInboxCopy ? nil : url)
                 if isInboxCopy && isTorrent { try? FileManager.default.removeItem(at: url) }
             } catch {
-                activeAlertMessage = "Could not open torrent file: \(error.localizedDescription)"
+                activeAlertMessage = String(localized: "Could not open torrent file: \(error.localizedDescription)")
             }
             return
         }
@@ -1127,7 +1137,7 @@ final class TransmissionStore {
             return
         }
         guard let url = URL(string: trimmed) else {
-            activeAlertMessage = "Please enter a valid http, https, or magnet URL."
+            activeAlertMessage = String(localized: "Please enter a valid http, https, or magnet URL.")
             return
         }
 
@@ -1137,22 +1147,24 @@ final class TransmissionStore {
         do {
             let (data, response) = try await URLSession.shared.data(from: url)
             if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
-                activeAlertMessage = "Server returned HTTP \(http.statusCode)."
+                activeAlertMessage = String(localized: "Server returned HTTP \(String(http.statusCode)).")
                 return
             }
             prepareAddTorrentData(data, asks: asks)
         } catch {
-            activeAlertMessage = "Download failed: \(error.localizedDescription)"
+            activeAlertMessage = String(localized: "Download failed: \(error.localizedDescription)")
         }
     }
 
     /// Reads the clipboard, which can make iOS ask for permission, so call it only from a user action.
     func addFromClipboard() {
-        add(fromText: UIPasteboard.general.string ?? UIPasteboard.general.url?.absoluteString ?? "", source: "The clipboard")
+        add(
+            fromText: UIPasteboard.general.string ?? UIPasteboard.general.url?.absoluteString ?? "",
+            ifNothing: String(localized: "The clipboard has no magnet link or torrent address."))
     }
 
-    /// - Parameter source: Where the text came from, as the start of the message when there is nothing to add.
-    func add(fromText text: String, source: String) {
+    /// - Parameter message: What to say when there is nothing to add.
+    func add(fromText text: String, ifNothing message: String) {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let lower = text.lowercased()
         if lower.hasPrefix("magnet:?") {
@@ -1160,7 +1172,7 @@ final class TransmissionStore {
         } else if lower.hasPrefix("http://") || lower.hasPrefix("https://") {
             Task { await fetchAndPrepareTorrentURL(text) }
         } else {
-            activeAlertMessage = "\(source) has no magnet link or torrent address."
+            activeAlertMessage = message
         }
     }
 
@@ -1282,9 +1294,9 @@ final class TransmissionStore {
 
         if addedID < 0 {
             if let dup = duplicateName {
-                activeAlertMessage = "\"\(dup)\" is already in your transfer list."
+                activeAlertMessage = String(localized: "\"\(dup)\" is already in your transfer list.")
             } else {
-                activeAlertMessage = nsError?.localizedDescription ?? "Could not add torrent."
+                activeAlertMessage = nsError?.localizedDescription ?? String(localized: "Could not add torrent.")
             }
             return false
         }
@@ -1406,7 +1418,7 @@ final class TransmissionStore {
             ask(.keptApart(folder: folder, canUseFiles: use == .files), about: item, in: place)
         case .checking, .asked, nil:
             // Remote Access or a shortcut, with nobody to ask.
-            note("The name of a new transfer was already used, so it went to a new folder.", about: "files")
+            note(String(localized: "The name of a new transfer was already used, so it went to a new folder."), about: "files")
         }
     }
 
@@ -1785,7 +1797,7 @@ final class TransmissionStore {
         var iterator = answers.makeAsyncIterator()
         guard await iterator.next() == true else { return nil }
         let names = Set(copies.map(\.0.folder.name))
-        return names.count == 1 ? "\"\(names.first!)\"" : "other folders"
+        return names.count == 1 ? "\"\(names.first!)\"" : String(localized: "other folders", comment: "Takes the place of a folder's name in \"They were copied to %1$@, and those copies stay.\"")
     }
 
     /// Finished files can be renamed, moved or deleted in the Files app, which leaves nothing to seed.
@@ -1800,8 +1812,10 @@ final class TransmissionStore {
     }
 
     private static func missingFilesMessage(for item: TorrentItem) -> String {
-        "Files of \"\(item.name)\" were renamed, moved or deleted outside Transmission. "
-            + "Put them back in the Files app, or use Verify Local Data and then resume to download them again."
+        String(localized: """
+            Files of "\(item.name)" were renamed, moved or deleted outside Transmission. \
+            Put them back in the Files app, or use Verify Local Data and then resume to download them again.
+            """)
     }
 
     // MARK: - Inspector Queries & Mutations
@@ -1862,7 +1876,7 @@ final class TransmissionStore {
     func setTrackerList(_ text: String, for torrentID: Int) -> Bool {
         let ok = bridge?.setTrackerList(text, forTorrent: torrentID) ?? false
         if !ok {
-            activeAlertMessage = "The tracker list was not changed. Check that every address is a valid HTTP, HTTPS or UDP announce URL."
+            activeAlertMessage = String(localized: "The tracker list was not changed. Check that every address is a valid HTTP, HTTPS or UDP announce URL.")
         }
         refreshSnapshot()
         return ok
@@ -1944,7 +1958,7 @@ final class TransmissionStore {
     private func announceWebInterface() {
         guard !isDemoMode else { return }
         let isAnnounced = webInterface.announce(port: settings.rpcEnabled && announcesWebInterface ? settings.rpcPort : nil)
-        if !isAnnounced { note("The web interface could not be announced with Bonjour.", about: "Remote Access") }
+        if !isAnnounced { note(String(localized: "The web interface could not be announced with Bonjour."), about: "Remote Access") }
     }
 
     func toggleTurtleMode() {
@@ -1975,7 +1989,7 @@ final class TransmissionStore {
         let port = settings.peerPort
         portCheckStatus = .checking
         guard let url = URL(string: "https://portcheck.transmissionbt.com/\(port)") else {
-            portCheckStatus = .error("Invalid port")
+            portCheckStatus = .error(String(localized: "Invalid port"))
             return
         }
         do {
@@ -1988,7 +2002,7 @@ final class TransmissionStore {
             } else if body == "0" {
                 portCheckStatus = .closed
             } else {
-                portCheckStatus = .error("Unexpected response")
+                portCheckStatus = .error(String(localized: "Unexpected response"))
             }
         } catch {
             portCheckStatus = .error(error.localizedDescription)
@@ -2007,17 +2021,17 @@ final class TransmissionStore {
     func updateBlocklist() async {
         let urlString = settings.blocklistURL.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let url = URL(string: urlString), !urlString.isEmpty else {
-            blocklistUpdateStatus = "Enter a valid blocklist URL first."
+            blocklistUpdateStatus = String(localized: "Enter a valid blocklist URL first.")
             return
         }
         isUpdatingBlocklist = true
-        blocklistUpdateStatus = "Downloading blocklist…"
+        blocklistUpdateStatus = String(localized: "Downloading blocklist…")
         defer { isUpdatingBlocklist = false }
 
         do {
             let (rawData, response) = try await URLSession.shared.data(from: url)
             if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
-                blocklistUpdateStatus = "HTTP error \(http.statusCode)"
+                blocklistUpdateStatus = String(localized: "HTTP error \(String(http.statusCode))")
                 return
             }
 
@@ -2033,11 +2047,11 @@ final class TransmissionStore {
                     blocklistUpdatedAt = .now
                     blocklistUpdateStatus = nil
                 } else {
-                    blocklistUpdateStatus = "Could not parse blocklist format."
+                    blocklistUpdateStatus = String(localized: "Could not parse blocklist format.")
                 }
             }
         } catch {
-            blocklistUpdateStatus = "Failed: \(error.localizedDescription)"
+            blocklistUpdateStatus = String(localized: "Failed: \(error.localizedDescription)")
         }
     }
 
@@ -2092,7 +2106,7 @@ final class TransmissionStore {
     private func postCompletionNotification(for item: TorrentItem) {
         guard completionNotificationsEnabled else { return }
         let content = UNMutableNotificationContent()
-        content.title = "Download Complete"
+        content.title = String(localized: "Download Complete")
         content.body = "\(item.name) (\(TRFormat.bytes(item.sizeWhenDone)))"
         content.sound = .default
         content.userInfo = ["hash": item.hashString]

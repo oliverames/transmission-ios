@@ -1,0 +1,65 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "%@ B/s" : {},
+    "%@ GB/s" : {},
+    "%@ KB/s" : {},
+    "%@ MB/s" : {},
+    "%@/s" : {
+      "comment" : "A speed. The variable is an amount with its unit, such as 1.2 MB."
+    },
+    "%@d %lldh" : {
+      "comment" : "Days and hours, as short as possible.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@d %2$lldh"
+          }
+        }
+      }
+    },
+    "%lldh %lldm" : {
+      "comment" : "Hours and minutes, as short as possible.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lldh %2$lldm"
+          }
+        }
+      }
+    },
+    "%lldm %llds" : {
+      "comment" : "Minutes and seconds, as short as possible.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lldm %2$llds"
+          }
+        }
+      }
+    },
+    "%llds" : {
+      "comment" : "Seconds, as short as possible."
+    },
+    "0 B/s" : {},
+    "0 KB" : {},
+    "0s" : {},
+    "Done" : {},
+    "N/A" : {
+      "comment" : "Shown instead of a ratio when there is none."
+    },
+    "Nothing to Add" : {},
+    "Open Transmission to add these transfers." : {},
+    "Open Transmission to add this transfer." : {},
+    "Saved for Transmission" : {},
+    "Transmission" : {
+      "shouldTranslate" : false
+    },
+    "Transmission can add torrent files, magnet links and web addresses of torrent files." : {},
+    "Unknown" : {}
+  },
+  "version" : "1.0"
+}

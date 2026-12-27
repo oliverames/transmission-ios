@@ -18,10 +18,12 @@ enum BackgroundPause: String {
     var message: String {
         switch self {
         case .nothingArriving:
-            "Nothing was arriving. This happens when no peer has the missing pieces or the connection is lost. "
-                + "Transmission keeps trying while it is open."
+            String(localized: """
+                Nothing was arriving. This happens when no peer has the missing pieces or the connection is lost. \
+                Transmission keeps trying while it is open.
+                """)
         case .endedBySystem:
-            "iOS ended the time Transmission had in the background. Downloads continue while it is open."
+            String(localized: "iOS ended the time Transmission had in the background. Downloads continue while it is open.")
         }
     }
 }
@@ -140,7 +142,7 @@ final class BackgroundDownload {
         let detail = if speed > 0 {
             "↓ \(TRFormat.compactSpeed(speed))"
         } else {
-            downloads.count == 1 ? first.phase.label : "Finding peers"
+            downloads.count == 1 ? first.phase.label : TransferPhase.findingPeers.label
         }
         task.updateTitle(
             Self.title(for: downloads, namesTransfers: namesTransfers),
@@ -150,8 +152,8 @@ final class BackgroundDownload {
 
     /// iOS shows this beside the app's own Live Activities, so it doesn't repeat a name that is there already.
     static func title(for downloads: [TorrentItem], namesTransfers: Bool) -> String {
-        guard downloads.count == 1 else { return "Downloading \(downloads.count) transfers" }
-        return namesTransfers ? downloads[0].name : "Downloading in the background"
+        guard downloads.count == 1 else { return String(localized: "Downloading \(downloads.count) transfers") }
+        return namesTransfers ? downloads[0].name : String(localized: "Downloading in the background")
     }
 
     private static func work(of item: TorrentItem) -> (done: Double, total: Double) {
@@ -169,7 +171,7 @@ final class BackgroundDownload {
         guard !isEnded else { return }
         isEnded = true
         if pause != nil {
-            task.updateTitle("Paused in the background", subtitle: "Open Transmission to continue")
+            task.updateTitle(String(localized: "Paused in the background"), subtitle: String(localized: "Open Transmission to continue"))
         }
         task.setTaskCompleted(success: true)
     }

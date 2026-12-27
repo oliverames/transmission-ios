@@ -29,7 +29,7 @@ extension UTType {
 
 enum TRFormat {
     static func bytes(_ value: UInt64) -> String {
-        guard value > 0 else { return "0 KB" }
+        guard value > 0 else { return String(localized: "0 KB") }
         return ByteCountFormatter.string(fromByteCount: Int64(min(value, UInt64(Int64.max))), countStyle: .file)
     }
 
@@ -40,21 +40,21 @@ enum TRFormat {
 
     static func speed(_ bytesPerSec: UInt64) -> String {
         if bytesPerSec == 0 {
-            return "0 B/s"
+            return String(localized: "0 B/s")
         }
-        return "\(bytes(bytesPerSec))/s"
+        return String(localized: "\(bytes(bytesPerSec))/s", comment: "A speed. The variable is an amount with its unit, such as 1.2 MB.")
     }
 
     static func compactSpeed(_ bytesPerSec: UInt64) -> String {
         let d = Double(bytesPerSec)
         if d >= 1_000_000_000 {
-            return String(format: "%.1f GB/s", d / 1_000_000_000)
+            return String(localized: "\(String(format: "%.1f", d / 1_000_000_000)) GB/s")
         } else if d >= 1_000_000 {
-            return String(format: "%.1f MB/s", d / 1_000_000)
+            return String(localized: "\(String(format: "%.1f", d / 1_000_000)) MB/s")
         } else if d >= 1_000 {
-            return String(format: "%.0f KB/s", d / 1_000)
+            return String(localized: "\(String(format: "%.0f", d / 1_000)) KB/s")
         } else {
-            return "\(bytesPerSec) B/s"
+            return String(localized: "\(String(bytesPerSec)) B/s")
         }
     }
 
@@ -70,32 +70,32 @@ enum TRFormat {
             return "∞"
         }
         if value < 0 {
-            return "N/A"
+            return String(localized: "N/A", comment: "Shown instead of a ratio when there is none.")
         }
         return String(format: "%.2f", value)
     }
 
     static func eta(_ seconds: Int) -> String {
         if seconds < 0 {
-            return "Unknown"
+            return String(localized: "Unknown")
         }
         return duration(seconds)
     }
 
     static func duration(_ seconds: Int) -> String {
-        guard seconds > 0 else { return "0s" }
+        guard seconds > 0 else { return String(localized: "0s") }
         let d = seconds / 86400
         let h = (seconds % 86400) / 3600
         let m = (seconds % 3600) / 60
         let s = seconds % 60
         if d > 0 {
-            return "\(d)d \(h)h"
+            return String(localized: "\(String(d))d \(h)h", comment: "Days and hours, as short as possible.")
         } else if h > 0 {
-            return "\(h)h \(m)m"
+            return String(localized: "\(h)h \(m)m", comment: "Hours and minutes, as short as possible.")
         } else if m > 0 {
-            return "\(m)m \(s)s"
+            return String(localized: "\(m)m \(s)s", comment: "Minutes and seconds, as short as possible.")
         } else {
-            return "\(s)s"
+            return String(localized: "\(s)s", comment: "Seconds, as short as possible.")
         }
     }
 

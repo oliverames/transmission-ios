@@ -117,7 +117,7 @@ struct TransferRowView: View {
                     Image(systemName: item.priority == .high ? "chevron.up.2" : "chevron.down.2")
                         .font(.caption2.weight(.bold))
                         .foregroundStyle(.secondary)
-                        .accessibilityLabel("\(item.priority.label) priority")
+                        .accessibilityLabel(item.priority == .high ? "High priority" : "Low priority")
                 }
 
                 if item.isPrivate {

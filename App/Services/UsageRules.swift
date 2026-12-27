@@ -9,26 +9,26 @@ struct UsageRules: Codable, Equatable {
 
         var title: String {
             switch self {
-            case .cellular: "On Cellular or a Hotspot"
-            case .lowDataMode: "In Low Data Mode"
-            case .lowPowerMode: "In Low Power Mode"
+            case .cellular: String(localized: "On Cellular or a Hotspot")
+            case .lowDataMode: String(localized: "In Low Data Mode")
+            case .lowPowerMode: String(localized: "In Low Power Mode")
             }
         }
 
         /// What a transfer paused by this waits for.
         var pausedStatus: String {
             switch self {
-            case .cellular: "Paused • Waiting for Wi-Fi"
-            case .lowDataMode: "Paused • Low Data Mode is on"
-            case .lowPowerMode: "Paused • Low Power Mode is on"
+            case .cellular: String(localized: "Paused • Waiting for Wi-Fi")
+            case .lowDataMode: String(localized: "Paused • Low Data Mode is on")
+            case .lowPowerMode: String(localized: "Paused • Low Power Mode is on")
             }
         }
 
         var pausedTitle: String {
             switch self {
-            case .cellular: "Paused on cellular data"
-            case .lowDataMode: "Paused in Low Data Mode"
-            case .lowPowerMode: "Paused in Low Power Mode"
+            case .cellular: String(localized: "Paused on cellular data")
+            case .lowDataMode: String(localized: "Paused in Low Data Mode")
+            case .lowPowerMode: String(localized: "Paused in Low Power Mode")
             }
         }
     }
@@ -41,9 +41,9 @@ struct UsageRules: Codable, Equatable {
 
         var title: String {
             switch self {
-            case .proceed: "Continue"
-            case .slowDown: "Slow Down"
-            case .pause: "Pause"
+            case .proceed: String(localized: "Continue")
+            case .slowDown: String(localized: "Slow Down")
+            case .pause: String(localized: "Pause")
             }
         }
 
