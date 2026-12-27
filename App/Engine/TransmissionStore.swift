@@ -1568,7 +1568,13 @@ final class TransmissionStore {
         return torrents.first { $0.id == id }.flatMap { filesAppURL(for: $0) }
     }
 
+    /// The engine creates a folder with its first data. Until then the Files app would open none of them,
+    /// so this opens the nearest folder that exists.
     private func filesAppURL(forFolder folder: URL) -> URL? {
+        var folder = folder
+        while !isDemoMode, folder.pathComponents.count > 1, !FileManager.default.fileExists(atPath: folder.path) {
+            folder.deleteLastPathComponent()
+        }
         var components = URLComponents(url: folder, resolvingAgainstBaseURL: false)
         components?.scheme = "shareddocuments"
         return components?.url
