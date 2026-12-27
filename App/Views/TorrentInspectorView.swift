@@ -91,8 +91,8 @@ struct TorrentInspectorView: View {
                     Menu {
                         TransferMenu(
                             state: store.menuState(for: item),
-                            rename: { pendingRename = RenameRequest(item) },
-                            remove: { pendingRemoval = RemovalRequest([item], in: store.downloadFolders, adopted: store.existingFiles.adopted) }
+                            rename: { pendingRename = RenameRequest($0) },
+                            remove: { pendingRemoval = RemovalRequest([$0], in: store.downloadFolders, adopted: store.existingFiles.adopted) }
                         )
                         .equatable()
                     } label: {
@@ -1141,6 +1141,7 @@ private struct FileNodeRow: View {
     private var menu: some View {
         FileMenu(
             name: node.name,
+            path: node.fullPath,
             priority: node.priority,
             finishedFile: node.fileIndex.flatMap { node.progress >= 1 ? store.fileURL(for: torrentID, fileIndex: $0) : nil },
             preview: node.fileIndex.map { index in { onPreview(index) } },
@@ -1174,6 +1175,8 @@ private struct FileNodeRow: View {
 /// A view of its own, so a file's progress doesn't build an open menu again.
 private struct FileMenu: View, Equatable {
     let name: String
+    /// Changes when a folder above the file is renamed, and the commands need the new one.
+    let path: String
     let priority: TorrentPriorityLevel?
     let finishedFile: URL?
     /// `nil` for a folder.
@@ -1184,7 +1187,7 @@ private struct FileMenu: View, Equatable {
     let setPriority: (TorrentPriorityLevel) -> Void
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.name == rhs.name && lhs.priority == rhs.priority && lhs.finishedFile == rhs.finishedFile
+        lhs.path == rhs.path && lhs.priority == rhs.priority && lhs.finishedFile == rhs.finishedFile
     }
 
     var body: some View {

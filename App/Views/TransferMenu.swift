@@ -18,8 +18,8 @@ struct TransferMenu: View, Equatable {
     }
 
     let state: State
-    let rename: () -> Void
-    let remove: () -> Void
+    let rename: (TorrentItem) -> Void
+    let remove: (TorrentItem) -> Void
 
     @Environment(TransmissionStore.self) private var store
     @Environment(\.openURL) private var openURL
@@ -43,7 +43,7 @@ struct TransferMenu: View, Equatable {
 
         Button("Move Data File To…", systemImage: "arrow.right.doc.on.clipboard") { store.requestMove([state.id]) }
             .disabled(state.isChecking)
-        Button("Rename File…", systemImage: "pencil", action: rename)
+        Button("Rename File…", systemImage: "pencil") { if let item { rename(item) } }
 
         if !state.groups.isEmpty {
             Menu("Group", systemImage: "tag") {
@@ -86,7 +86,7 @@ struct TransferMenu: View, Equatable {
 
         Divider()
 
-        Button("Remove…", systemImage: "trash", role: .destructive, action: remove)
+        Button("Remove…", systemImage: "trash", role: .destructive) { if let item { remove(item) } }
     }
 
     private func setGroup(_ id: UUID?) {

@@ -446,8 +446,8 @@ struct TransfersView: View {
     private func menu(for item: TorrentItem) -> some View {
         TransferMenu(
             state: store.menuState(for: item),
-            rename: { pendingRename = RenameRequest(item) },
-            remove: { pendingRemoval = RemovalRequest([item], in: store.downloadFolders, adopted: store.existingFiles.adopted) }
+            rename: { pendingRename = RenameRequest($0) },
+            remove: { pendingRemoval = RemovalRequest([$0], in: store.downloadFolders, adopted: store.existingFiles.adopted) }
         )
         .equatable()
     }
