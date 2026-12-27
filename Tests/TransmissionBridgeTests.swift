@@ -1363,14 +1363,14 @@ final class TransmissionBridgeTests: XCTestCase {
         let holdsDeleted = await copy.holds([("Album/01.flac", 4)], apartFrom: tempRoot)
         XCTAssertFalse(holdsDeleted, "Deleting the original would lose the only copy")
 
-        // The transfer itself was moved to where its copy had been.
-        let own = tempRoot.appending(path: "Downloads", directoryHint: .isDirectory)
-        try FileManager.default.createDirectory(at: own.appending(path: "Album"), withIntermediateDirectories: true)
-        try FileManager.default.moveItem(at: source, to: own.appending(path: "Album/01.flac"))
-        let link = target.appending(path: "Album 2")
-        try FileManager.default.removeItem(at: link)
-        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: own.appending(path: "Album"))
-        let holdsItself = await copy.holds([("Album/01.flac", 4)], apartFrom: own)
+        // The copy was deleted, and then the transfer itself was moved there.
+        let moved = tempRoot.appending(path: "Moved", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: moved.appending(path: "Album"), withIntermediateDirectories: true)
+        try Data("song".utf8).write(to: moved.appending(path: "Album/01.flac"))
+        let itself = FinishedCopies.Copy(folder: try CopyFolder(url: moved), name: "Album", transferSize: 4)
+        let holdsApart = await itself.holds([("Album/01.flac", 4)], apartFrom: tempRoot)
+        XCTAssertTrue(holdsApart)
+        let holdsItself = await itself.holds([("Album/01.flac", 4)], apartFrom: moved)
         XCTAssertFalse(holdsItself, "The transfer's own file is not a copy")
 
         copies.forget("a")
