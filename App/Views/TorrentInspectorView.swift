@@ -35,6 +35,7 @@ struct TorrentInspectorView: View {
     @State private var isShowingEditTrackers = false
     @State private var editableTrackerText = ""
     @State private var pendingRename: RenameRequest? = nil
+    @State private var fileFilter = ""
     @State private var previewedFile: PreviewedFile?
     @State private var unshownFile: PreviewedFile?
     @State private var sharedFile: PreviewedFile?
@@ -92,7 +93,7 @@ struct TorrentInspectorView: View {
                         TransferMenu(
                             state: store.menuState(for: item),
                             rename: { pendingRename = RenameRequest($0) },
-                            remove: { pendingRemoval = RemovalRequest([$0], in: store.downloadFolders, adopted: store.existingFiles.adopted) }
+                            remove: { item in Task { pendingRemoval = await store.removalRequest(for: [item]) } }
                         )
                         .equatable()
                     } label: {
@@ -672,30 +673,32 @@ struct TorrentInspectorView: View {
 
     // MARK: - 2. Files Tab (Hierarchical Tree + QuickLook + Priorities)
 
-    private func filesTotal(_ item: TorrentItem, count: Int) -> some View {
-        Text("\(count) \(count == 1 ? "file" : "files") · \(TRFormat.bytes(item.totalSize))")
+    private func filesTotal(_ size: UInt64, count: Int) -> some View {
+        Text("\(count) \(count == 1 ? "file" : "files") · \(TRFormat.bytes(size))")
             .font(.caption)
             .foregroundStyle(.secondary)
     }
 
     @ViewBuilder
-    private func checkButtons(_ item: TorrentItem, files: [TorrentFileItem]) -> some View {
+    private func checkButtons(_ item: TorrentItem, files: [TorrentFileItem], areAll: Bool) -> some View {
         Group {
-            Button("Check All") {
+            Button(areAll ? "Check All" : "Check Shown") {
                 store.setFilesWanted(files.map(\.id), wanted: true, for: item.id)
             }
             .disabled(files.allSatisfy(\.isChecked))
-            Button("Uncheck All") {
+            Button(areAll ? "Uncheck All" : "Uncheck Shown") {
                 store.setFilesWanted(files.map(\.id), wanted: false, for: item.id)
             }
-            .disabled(files.count == 1 || files.allSatisfy { $0.isFinished || !$0.wanted })
+            .disabled((areAll && files.count == 1) || files.allSatisfy { $0.isFinished || !$0.wanted })
         }
         .font(.caption.weight(.semibold))
     }
 
     private func filesSection(_ item: TorrentItem) -> some View {
         let files = store.files(for: item.id)
-        let nodes = FileTreeNode.buildTree(from: files)
+        let shown = files.filter { $0.name.matchesFilter(fileFilter) }
+        let nodes = FileTreeNode.buildTree(from: shown)
+        let size = shown.count == files.count ? item.totalSize : shown.reduce(0) { $0 + $1.length }
 
         return VStack(spacing: 12) {
             if files.isEmpty {
@@ -705,16 +708,23 @@ struct TorrentInspectorView: View {
                     description: Text(item.hasMetadata ? "This torrent has no files." : "The files appear here as soon as someone sends the details of this link.")
                 )
             } else {
+                if files.count > FileFilterField.fewFiles {
+                    FileFilterField(text: $fileFilter)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 14))
+                }
+
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 14) {
-                        filesTotal(item, count: files.count)
+                        filesTotal(size, count: shown.count)
                         Spacer()
-                        checkButtons(item, files: files)
+                        checkButtons(item, files: shown, areAll: shown.count == files.count)
                     }
                     .lineLimit(1)
                     VStack(alignment: .leading, spacing: 10) {
-                        filesTotal(item, count: files.count)
-                        checkButtons(item, files: files)
+                        filesTotal(size, count: shown.count)
+                        checkButtons(item, files: shown, areAll: shown.count == files.count)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }

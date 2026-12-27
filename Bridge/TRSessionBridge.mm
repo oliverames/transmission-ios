@@ -654,6 +654,7 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
         map->insert_or_assign(TR_KEY_pex_enabled, true);
         map->insert_or_assign(TR_KEY_lpd_enabled, true);
         map->insert_or_assign(TR_KEY_utp_enabled, true);
+        map->insert_or_assign(TR_KEY_torrent_complete_verify_enabled, true);
     }
 
     auto settings = tr_sessionLoadSettings(config_dir_std, &app_defaults);
@@ -664,6 +665,8 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
     if (auto* map = settings.get_if<tr_variant::Map>())
     {
         map->insert_or_assign(TR_KEY_torrent_added_verify_mode, std::string_view{ "full" });
+        // Bonjour gives this device a name such as "iPhone.local". Names on the internet never end that way.
+        map->insert_or_assign(TR_KEY_rpc_host_whitelist, std::string_view{ "*.local" });
     }
 
     // Ensure download_dir points inside this sandbox (iOS container UUID can change across launches)

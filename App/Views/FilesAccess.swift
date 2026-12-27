@@ -34,6 +34,56 @@ struct CopyFolderMenu: View {
     }
 }
 
+/// Whether a transfer's seeding ends once its copy is made. It has no effect without a folder.
+struct StopAfterCopyToggle: View {
+    let folder: CopyFolder?
+    @Binding var stops: Bool
+
+    var body: some View {
+        if folder != nil {
+            Toggle("Stop Seeding After Copying", isOn: $stops)
+        }
+    }
+
+    static func explanation(stops: Bool) -> String {
+        stops
+            ? "Transmission's own files stay until you remove the transfer, and use space until then."
+            : "Transmission keeps its own files and seeds from them. They use space until you remove the transfer."
+    }
+}
+
+struct FileFilterField: View {
+    /// Lists this short need no filter.
+    static let fewFiles = 3
+
+    @Binding var text: String
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            TextField("Filter Files by Name", text: $text)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .submitLabel(.done)
+            if !text.isEmpty {
+                Button("Clear", systemImage: "xmark.circle.fill") { text = "" }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+extension String {
+    /// Every word has to be somewhere in the path.
+    func matchesFilter(_ filter: String) -> Bool {
+        filter.split(whereSeparator: \.isWhitespace).allSatisfy { localizedStandardContains($0) }
+    }
+}
+
 struct FilesToExport: Identifiable {
     let id = UUID()
     let urls: [URL]

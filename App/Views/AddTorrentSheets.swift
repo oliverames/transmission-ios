@@ -15,6 +15,8 @@ struct AddTorrentOptionsSheet: View {
     @State private var startImmediately: Bool = true
     @State private var trashSource: Bool = false
     @State private var copyFolder: CopyFolder?
+    @State private var stopsSeedingAfterCopy = false
+    @State private var fileFilter = ""
 
     @State private var freeSpace: UInt64?
     @State private var isShortOfSpace = false
@@ -124,34 +126,42 @@ struct AddTorrentOptionsSheet: View {
                         }
                     }
                     CopyFolderMenu(folder: $copyFolder)
+                    StopAfterCopyToggle(folder: copyFolder, stops: $stopsSeedingAfterCopy)
                 } header: {
                     Text("Where It Goes")
                 } footer: {
                     if let copyFolder {
-                        Text("You can open Transmission's Downloads folder in the Files app. When the download finishes, it's also copied to \"\(copyFolder.name)\". The original stays, so Transmission can keep seeding it.")
+                        Text("You can open Transmission's Downloads folder in the Files app. When the download finishes, it's also copied to \"\(copyFolder.name)\". \(StopAfterCopyToggle.explanation(stops: stopsSeedingAfterCopy))")
                     } else {
                         Text("You can open Transmission's Downloads folder in the Files app. Copying to another folder is optional.")
                     }
                 }
 
                 if !pending.files.isEmpty {
+                    let shown = pending.files.filter { $0.path.matchesFilter(fileFilter) }
+                    let shownIndexes = Set(shown.map(\.id))
+                    let areAllChecked = unwantedIndexes.isDisjoint(with: shownIndexes)
                     Section {
+                        if pending.files.count > FileFilterField.fewFiles {
+                            FileFilterField(text: $fileFilter)
+                        }
                         HStack {
                             Text("\(pending.files.count - unwantedIndexes.count) of \(pending.files.count) files checked")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                             Spacer()
-                            Button(unwantedIndexes.isEmpty ? "Uncheck All" : "Check All") {
-                                if unwantedIndexes.isEmpty {
-                                    unwantedIndexes = Set(pending.files.map(\.id))
+                            Button(checkTitle(checks: !areAllChecked, all: shown.count == pending.files.count)) {
+                                if areAllChecked {
+                                    unwantedIndexes.formUnion(shownIndexes)
                                 } else {
-                                    unwantedIndexes.removeAll()
+                                    unwantedIndexes.subtract(shownIndexes)
                                 }
                             }
+                            .disabled(shown.isEmpty)
                             .font(.caption.weight(.semibold))
                         }
 
-                        ForEach(pending.files) { file in
+                        ForEach(shown) { file in
                             let selected = !unwantedIndexes.contains(file.id)
                             Button {
                                 if selected {
@@ -208,11 +218,16 @@ struct AddTorrentOptionsSheet: View {
                 startImmediately = store.settings.startAddedTorrents
                 trashSource = store.trashSourceTorrentAfterAdd
                 copyFolder = store.defaultCopyFolder
+                stopsSeedingAfterCopy = store.stopsSeedingAfterCopy
                 selectedGroupID = store.autoAssignedGroup(name: pending.name, trackers: pending.trackers)?.id
                 checkName()
             }
             .onChange(of: selectedGroupID) { checkName() }
         }
+    }
+
+    private func checkTitle(checks: Bool, all: Bool) -> String {
+        if checks { all ? "Check All" : "Check Shown" } else { all ? "Uncheck All" : "Uncheck Shown" }
     }
 
     private func add() {
@@ -223,6 +238,7 @@ struct AddTorrentOptionsSheet: View {
             priority: priority,
             startImmediately: startImmediately,
             copyFolder: copyFolder,
+            stopsSeedingAfterCopy: stopsSeedingAfterCopy,
             trashSourceFile: trashSource,
             usesExistingFiles: nameUse == .files && usesExistingFiles
         )
@@ -260,7 +276,7 @@ struct AddMagnetSheet: View {
                         magnetText = strings.first?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
                     }
                     .buttonBorderShape(.capsule)
-                    .tint(TransmissionTheme.accentRed)
+                    .tint(TransmissionTheme.actionTint)
                 }
             }
             .defaultFocus($isEditing, true)

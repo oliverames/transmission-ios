@@ -447,6 +447,76 @@ final class TransmissionBridgeTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: downloads.appendingPathComponent("file.bin")), contents)
     }
 
+    /// Finished downloads are verified unless that was turned off. The engine reports them as finished only after that.
+    func testAFinishedDownloadIsVerifiedAndThenReported() async throws {
+        XCTAssertTrue(bridge.sessionSettings().verifyOnCompletion)
+        let finished = expectation(description: "The engine reported the download as finished")
+        bridge.onTorrentCompleted = { _, completeness, _ in
+            if completeness == .seed { finished.fulfill() }
+        }
+
+        let contents = Data((0..<65_536).map { UInt8(truncatingIfNeeded: $0 &* 31) })
+        let server = try RangeServer(contents: contents)
+        let port = try await server.start()
+        defer { server.stop() }
+        var torrent = Data("d4:infod6:lengthi65536e4:name8:file.bin12:piece lengthi65536e6:pieces20:".utf8)
+        torrent.append(contentsOf: Insecure.SHA1.hash(data: contents))
+        let url = "http://127.0.0.1:\(port)/file.bin"
+        torrent.append(Data("e8:url-list\(url.utf8.count):\(url)e".utf8))
+        let id = add(torrent, to: tempRoot.appending(path: "downloads"), paused: false)
+        XCTAssertGreaterThan(id, 0)
+
+        await fulfillment(of: [finished], timeout: 60)
+        XCTAssertEqual(bridge.allTorrents().first?.leftUntilDone, 0)
+    }
+
+    func testRulesPauseOnlyWhatRunsAndResumeOnlyThat() {
+        var hold = UsageHold()
+        XCTAssertEqual(hold.apply(.pause, running: ["a", "b"], speedLimitIsOn: false).pause, ["a", "b"])
+        // The engine needs a moment to stop them, and "c" was paused by hand long before.
+        hold.resumedOrPausedByHand(["b"])
+        XCTAssertEqual(hold.apply(.pause, running: ["b"], speedLimitIsOn: false), .init())
+
+        let changes = hold.apply(.proceed, running: ["b"], speedLimitIsOn: false)
+        XCTAssertEqual(changes.resume, ["a"])
+        XCTAssertEqual(hold, UsageHold())
+    }
+
+    func testRulesLeaveSpeedLimitModeAsPeopleSetIt() {
+        var hold = UsageHold()
+        XCTAssertEqual(hold.apply(.slowDown, running: [], speedLimitIsOn: false).speedLimit, true)
+        XCTAssertEqual(hold.apply(.proceed, running: [], speedLimitIsOn: true).speedLimit, false)
+
+        // It was on before the rule applied, so it stays on afterwards.
+        XCTAssertNil(hold.apply(.slowDown, running: [], speedLimitIsOn: true).speedLimit)
+        XCTAssertNil(hold.apply(.proceed, running: [], speedLimitIsOn: true).speedLimit)
+
+        // Turned off by hand while the rule applies.
+        _ = hold.apply(.slowDown, running: [], speedLimitIsOn: false)
+        hold.speedLimitTurnedOffByHand()
+        XCTAssertNil(hold.apply(.slowDown, running: [], speedLimitIsOn: false).speedLimit)
+    }
+
+    func testTheStrictestRuleApplies() {
+        var rules = UsageRules()
+        XCTAssertNil(rules.current(in: [.cellular, .lowPowerMode]))
+        rules[.cellular] = .slowDown
+        rules[.lowPowerMode] = .pause
+        XCTAssertEqual(rules.current(in: [.cellular])?.action, .slowDown)
+        XCTAssertEqual(rules.current(in: [.cellular, .lowPowerMode])?.because, .lowPowerMode)
+        XCTAssertNil(rules.current(in: [.lowDataMode]))
+    }
+
+    func testSharedLinksAreHandedOutOnceAndInOrder() throws {
+        let folder = tempRoot.appending(path: "Shared", directoryHint: .isDirectory)
+        let magnet = SharedLinks.Item.link(try XCTUnwrap(URL(string: "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567")))
+        try SharedLinks.save(magnet, in: folder)
+        Thread.sleep(forTimeInterval: 0.01)
+        try SharedLinks.save(.torrent(Data("d4:infoe".utf8)), in: folder)
+        XCTAssertEqual(SharedLinks.take(from: folder), [magnet, .torrent(Data("d4:infoe".utf8))])
+        XCTAssertEqual(SharedLinks.take(from: folder), [])
+    }
+
     @MainActor
     func testOpenedFileCopiesAreNotLeftInTheInbox() throws {
         let inbox = URL.documentsDirectory.appending(path: "Inbox", directoryHint: .isDirectory)
@@ -1232,6 +1302,40 @@ final class TransmissionBridgeTests: XCTestCase {
 
         copies = FinishedCopies(defaults: defaults)
         XCTAssertFalse(copies.isWaiting("a"), "A finished copy must not be made twice")
+    }
+
+    @MainActor
+    func testACopyIsRememberedAndOnlyCountsWhileItIsComplete() async throws {
+        let suite = "copies-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let source = tempRoot.appending(path: "01.flac")
+        try Data("song".utf8).write(to: source)
+        let target = tempRoot.appending(path: "Picked", directoryHint: .isDirectory)
+        // The name is taken, so the copy gets another one.
+        try FileManager.default.createDirectory(at: target.appending(path: "Album"), withIntermediateDirectories: true)
+
+        var stopped = 0
+        var copies = FinishedCopies(defaults: defaults)
+        copies.setFolder(try CopyFolder(url: target), stopsSeeding: true, for: "a")
+        copies.setFolder(try CopyFolder(url: target), for: "b")
+        await copies.copy([(source, "Album/01.flac")], of: "Album", hash: "a") { stopped += 1 }?.value
+        XCTAssertEqual(stopped, 1)
+        await copies.copy([(source, "Album/01.flac")], of: "Album", hash: "b") { stopped += 1 }?.value
+        XCTAssertEqual(stopped, 1, "Seeding goes on unless stopping was chosen")
+
+        copies = FinishedCopies(defaults: defaults)
+        let copy = try XCTUnwrap(copies.finishedCopy(of: "a"))
+        let holdsAll = await copy.holds([("Album/01.flac", 4)])
+        XCTAssertTrue(holdsAll)
+        let holdsMore = await copy.holds([("Album/01.flac", 4), ("Album/02.flac", 4)])
+        XCTAssertFalse(holdsMore)
+        try FileManager.default.removeItem(at: target.appending(path: "Album 2/01.flac"))
+        let holdsDeleted = await copy.holds([("Album/01.flac", 4)])
+        XCTAssertFalse(holdsDeleted, "Deleting the original would lose the only copy")
+
+        copies.forget("a")
+        XCTAssertNil(FinishedCopies(defaults: defaults).finishedCopy(of: "a"))
     }
 
     @MainActor

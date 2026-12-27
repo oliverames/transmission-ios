@@ -54,6 +54,7 @@ targets:
       - sdk: QuickLook.framework
       - sdk: UniformTypeIdentifiers.framework
       - sdk: Network.framework
+      - target: TransmissionShare
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: "$(APP_BUNDLE_IDENTIFIER)"
@@ -125,6 +126,8 @@ targets:
           - "$(PRODUCT_BUNDLE_IDENTIFIER).processing"
           - "$(PRODUCT_BUNDLE_IDENTIFIER).transfer.*"
         NSLocalNetworkUsageDescription: "Transmission uses your local network to discover local peers, configure automatic port forwarding with UPnP/NAT-PMP, and serve the optional built-in Web Interface."
+        NSBonjourServices:
+          - _http._tcp
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
         CFBundleURLTypes:
@@ -174,6 +177,40 @@ targets:
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
 
+  TransmissionShare:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Share
+      - path: Shared/SharedLinks.swift
+      - path: App/Theme
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: "$(APP_BUNDLE_IDENTIFIER).share"
+        PRODUCT_NAME: TransmissionShare
+        SKIP_INSTALL: YES
+    entitlements:
+      path: Generated/TransmissionShare.entitlements
+      properties: *appGroup
+    info:
+      path: Generated/TransmissionShare-Info.plist
+      properties:
+        TRAppGroupIdentifier: "group.$(APP_BUNDLE_IDENTIFIER)"
+        CFBundleDisplayName: Transmission
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: "$(PRODUCT_MODULE_NAME).ShareViewController"
+          NSExtensionAttributes:
+            # Torrent files, magnet links and web addresses, but not every other kind of file.
+            NSExtensionActivationRule: >-
+              SUBQUERY(extensionItems, $item, SUBQUERY($item.attachments, $attachment,
+              ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "org.bittorrent.torrent"
+              OR (ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.url"
+              AND NOT ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.file-url")
+              ).@count >= 1).@count >= 1
+
   TransmissionTests:
     type: bundle.unit-test
     platform: iOS
@@ -207,6 +244,7 @@ schemes:
       targets:
         Transmission: all
         TransmissionWidgets: all
+        TransmissionShare: all
         TransmissionTests: [test]
         TransmissionUITests: [test]
     run:

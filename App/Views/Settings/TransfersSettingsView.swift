@@ -8,7 +8,11 @@ struct TransfersSettingsView: View {
 
         Form {
             Section("Adding") {
-                Toggle("Show Add Options Sheet", isOn: $store.showAddOptionsSheet)
+                Toggle("Show Options for Torrent Files", isOn: $store.showAddOptionsSheet)
+                if store.showAddOptionsSheet {
+                    Toggle("Only With Several Files", isOn: $store.showAddOptionsOnlyForSeveralFiles)
+                }
+                Toggle("Show Options for Magnet Links", isOn: $store.showAddOptionsForMagnets)
                 Toggle("Start Added Transfers Automatically", isOn: $store.editableSettings.startAddedTorrents)
                 Toggle("Delete .torrent File After Adding", isOn: $store.trashSourceTorrentAfterAdd)
             }
@@ -16,16 +20,23 @@ struct TransfersSettingsView: View {
             Section {
                 LabeledContent("Kept In", value: "Transmission / Downloads")
                 CopyFolderMenu(folder: $store.defaultCopyFolder)
+                StopAfterCopyToggle(folder: store.defaultCopyFolder, stops: $store.stopsSeedingAfterCopy)
             } header: {
                 Text("Where Downloads Go")
             } footer: {
-                Text("Open this folder in the Files app under On My \(UIDevice.current.model). If you choose another folder, new downloads are also copied there when they finish. The original stays, so Transmission can keep seeding it. You can change the folder for each download when you add it.")
+                Text("Open this folder in the Files app under On My \(UIDevice.current.model). "
+                    + (store.defaultCopyFolder == nil
+                        ? "If you choose another folder, new downloads are also copied there when they finish."
+                        : "New downloads are also copied to \"\(store.defaultCopyFolder?.name ?? "")\" when they finish. \(StopAfterCopyToggle.explanation(stops: store.stopsSeedingAfterCopy))")
+                    + " You can change this for each download when you add it.")
             }
 
             Section {
                 Toggle("Append .part to Incomplete Files", isOn: $store.editableSettings.renamePartialFiles)
                 Toggle("Use Incomplete Folder", isOn: $store.editableSettings.incompleteDirEnabled)
                 Toggle("Verify Data on Completion", isOn: $store.editableSettings.verifyOnCompletion)
+            } footer: {
+                Text("Verifying checks each finished download on this device again before it seeds or is copied.")
             }
 
             Section("Queues") {

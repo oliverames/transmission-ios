@@ -321,6 +321,10 @@ struct TorrentItem: Identifiable, Hashable, Sendable {
     var isQuiet = false
     /// Paused because the files that were there before don't match, and nobody has said what to do with them.
     var awaitsFileChoice = false
+    /// The rule that paused it, which also resumes it.
+    var heldBy: UsageRules.Condition?
+    /// The folder outside Transmission that has a copy.
+    var copiedTo: String?
     /// How far the comparison with files that were there before is, while it runs.
     var existingFilesProgress: Double?
     let isSequentialDownload: Bool
@@ -464,6 +468,8 @@ struct TorrentItem: Identifiable, Hashable, Sendable {
             }
             if let existingFilesProgress { return "Checking existing files (\(TRFormat.percent(existingFilesProgress)))" }
             if awaitsFileChoice { return "Paused • Existing files don't match" }
+            if let heldBy { return heldBy.pausedStatus }
+            if isComplete, let copiedTo { return "Completed • Copied to \"\(copiedTo)\"" }
             return isComplete ? "Paused • Completed" : "Paused • \(TRFormat.percent(percentDone))"
         case .checkWait:
             return "Waiting to check existing data…"
@@ -1203,7 +1209,7 @@ struct SessionSettingsModel: Equatable, Sendable {
     var incompleteDirEnabled: Bool = false
     var renamePartialFiles: Bool = true
     var startAddedTorrents: Bool = true
-    var verifyOnCompletion: Bool = false
+    var verifyOnCompletion: Bool = true
     var defaultTrackers: String = ""
 
     var downloadSpeedLimited: Bool = false
