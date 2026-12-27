@@ -69,6 +69,7 @@
 		D06CFA89C78E2020B212FF9B /* TransmissionLiveActivityView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C62DAEB49B98E187B1044926 /* TransmissionLiveActivityView.swift */; };
 		D3072017EB38178AAC55230E /* CopyFolder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F9E9ADB0FE2EFDA81D5AA1A /* CopyFolder.swift */; };
 		D68502583220F3A6CAE00DB9 /* PeersSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0D8FB750012F2F4DF41B863 /* PeersSettingsView.swift */; };
+		D87914A8A606775F149E9EBB /* TransferDrop.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1A0706D4768703806024551 /* TransferDrop.swift */; };
 		D87FB4475C327134204FEB27 /* FinishedCopies.swift in Sources */ = {isa = PBXBuildFile; fileRef = 711F0ADA59481C70671D66CE /* FinishedCopies.swift */; };
 		DB4FB531F2401067456B5CBB /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = F6760FAF890B0F55818A3DEB /* Foundation.framework */; };
 		DF6511EEABD63A23FFB61598 /* MoveToFolderSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 67343A5F4AEC805F13478347 /* MoveToFolderSheet.swift */; };
@@ -189,6 +190,7 @@
 		D9F13380F413F709F626A6BC /* Charts.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Charts.framework; path = System/Library/Frameworks/Charts.framework; sourceTree = SDKROOT; };
 		DD4752E6AFFFA69050F19A5D /* TransferRowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransferRowView.swift; sourceTree = "<group>"; };
 		E1722C6E7BEAB41378EDB1F3 /* AddTorrentSheets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddTorrentSheets.swift; sourceTree = "<group>"; };
+		E1A0706D4768703806024551 /* TransferDrop.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransferDrop.swift; sourceTree = "<group>"; };
 		EA9EA6C7901BC031D5B8DDBF /* GroupsSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroupsSettingsView.swift; sourceTree = "<group>"; };
 		F08C0053C01AD35BD0F8D92D /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		F0D8FB750012F2F4DF41B863 /* PeersSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PeersSettingsView.swift; sourceTree = "<group>"; };
@@ -263,6 +265,7 @@
 				1015AFEE1673C34BDD349DCD /* RootView.swift */,
 				5964EEC5826865A8894A9668 /* SegmentedChoice.swift */,
 				2CBA53A6F107981A31FBD8B9 /* TorrentInspectorView.swift */,
+				E1A0706D4768703806024551 /* TransferDrop.swift */,
 				9686B884094C28410256615E /* TransferMenu.swift */,
 				DD4752E6AFFFA69050F19A5D /* TransferRowView.swift */,
 				0ADC4816E72F63C6F77624B4 /* TransfersView.swift */,
@@ -628,6 +631,7 @@
 				B8874D31FF5771D4EF15D08E /* TorrentInspectorView.swift in Sources */,
 				97593067EF45478898EEEAF9 /* TorrentModels.swift in Sources */,
 				3D7A3DDCF3D19E5916BDD779 /* TransferControlIntents.swift in Sources */,
+				D87914A8A606775F149E9EBB /* TransferDrop.swift in Sources */,
 				19C1BA8FD389666A9E842BAE /* TransferEntity.swift in Sources */,
 				A3BD712E4D7CEB96FD83D710 /* TransferIntents.swift in Sources */,
 				1382F441935DE9F01EBD8834 /* TransferMenu.swift in Sources */,

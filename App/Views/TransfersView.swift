@@ -1,5 +1,4 @@
 import SwiftUI
-import UniformTypeIdentifiers
 
 struct TransfersView: View {
     /// Only a side-by-side layout marks the open transfer in the list.
@@ -166,35 +165,6 @@ struct TransfersView: View {
             }
         }
         .modifier(RenameAlert(request: $pendingRename))
-        .onDrop(of: [.torrent, .fileURL, .url, .plainText], isTargeted: nil) { providers in
-            handleDroppedProviders(providers)
-        }
-    }
-
-    private func handleDroppedProviders(_ providers: [NSItemProvider]) -> Bool {
-        var accepted = false
-        for provider in providers {
-            if provider.hasItemConformingToTypeIdentifier(UTType.torrent.identifier) {
-                accepted = true
-                provider.loadDataRepresentation(forTypeIdentifier: UTType.torrent.identifier) { data, _ in
-                    guard let data else { return }
-                    Task { @MainActor in store.prepareAddTorrentData(data) }
-                }
-            } else if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) {
-                accepted = true
-                _ = provider.loadObject(ofClass: URL.self) { url, _ in
-                    guard let url else { return }
-                    Task { @MainActor in store.handleIncomingURL(url) }
-                }
-            } else if provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier) {
-                accepted = true
-                _ = provider.loadObject(ofClass: String.self) { text, _ in
-                    guard let text, text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().hasPrefix("magnet:") else { return }
-                    Task { @MainActor in store.prepareAddMagnet(text) }
-                }
-            }
-        }
-        return accepted
     }
 
     private var subtitleText: String {
@@ -395,6 +365,8 @@ struct TransfersView: View {
                             applyReorder(difference, to: &ordered)
                             store.reorderQueue(orderedIDs: ordered.map(\.id))
                         }
+                        // The reorder container claims every drag over the list, also files from other apps.
+                        .dropsTransfers()
                         .padding(.horizontal, 16)
                         .padding(.bottom, isSelecting ? 84 : 24)
                     }

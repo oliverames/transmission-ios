@@ -1012,15 +1012,19 @@ final class TransmissionStore {
 
     /// Reads the clipboard, which can make iOS ask for permission, so call it only from a user action.
     func addFromClipboard() {
-        let text = (UIPasteboard.general.string ?? UIPasteboard.general.url?.absoluteString ?? "")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+        add(fromText: UIPasteboard.general.string ?? UIPasteboard.general.url?.absoluteString ?? "", source: "The clipboard")
+    }
+
+    /// - Parameter source: Where the text came from, as the start of the message when there is nothing to add.
+    func add(fromText text: String, source: String) {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let lower = text.lowercased()
         if lower.hasPrefix("magnet:?") {
             prepareAddMagnet(text)
         } else if lower.hasPrefix("http://") || lower.hasPrefix("https://") {
             Task { await fetchAndPrepareTorrentURL(text) }
         } else {
-            activeAlertMessage = "The clipboard has no magnet link or torrent address."
+            activeAlertMessage = "\(source) has no magnet link or torrent address."
         }
     }
 

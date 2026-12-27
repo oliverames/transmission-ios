@@ -44,6 +44,7 @@ struct RootView: View {
             Tab(AppTab.transfers.title, systemImage: AppTab.transfers.symbolName, value: AppTab.transfers) {
                 TransfersContainerView()
                     .tint(TransmissionTheme.actionTint)
+                    .modifier(TransferDrop())
             }
             // Only problems ask for attention. Running transfers show in the list and the speed bar.
             .badge(store.errorTorrentCount)
