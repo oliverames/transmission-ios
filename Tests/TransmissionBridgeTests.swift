@@ -588,6 +588,12 @@ final class TransmissionBridgeTests: XCTestCase {
         draft.shown = "300"
         draft.save(store)
         XCTAssertEqual(speed, 300)
+
+        // A step starts from a number that was typed a moment ago, even when it leads back to the old speed.
+        draft.shown = "200"
+        draft.step(by: 100, in: 10...500, store)
+        XCTAssertEqual(speed, 300)
+        XCTAssertEqual(draft.shown, "300")
     }
 
     func testSeedingShowsAgainOnlyWhenTheResultLeftByItself() {
