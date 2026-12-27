@@ -195,11 +195,10 @@ final class BackgroundTransferCoordinator {
 
     /// iOS warns only about three seconds before the time runs out and ends the app if the answer is late,
     /// which happens on a busy device. Giving the time back first leaves the app suspended instead.
-    /// The margin is wide because this check runs late too: iOS gives a background app little processor time.
     private func endBackgroundTimeEarly() {
         backgroundTimeWatch = Task { [weak self] in
             while !Task.isCancelled {
-                if UIApplication.shared.backgroundTimeRemaining < 15 {
+                if UIApplication.shared.backgroundTimeRemaining < 8 {
                     self?.shortBackgroundTimeEnds()
                     return
                 }
