@@ -557,6 +557,39 @@ final class TransmissionBridgeTests: XCTestCase {
         XCTAssertEqual(watch.quiet(in: [downloading(1, left: 49, peers: 1)], at: start + 3_721), [])
     }
 
+    /// Leaving the field used to write back the number from before a tap on the stepper.
+    func testLeavingANumberFieldKeepsWhatTheStepperChanged() {
+        var speed = 100
+        func store(_ typed: String) -> String {
+            speed = min(max(Int(typed) ?? speed, 10), 500)
+            return String(speed)
+        }
+        var draft = FieldDraft()
+        draft.show(String(speed))
+
+        speed = 200
+        draft.valueChanged(to: String(speed))
+        XCTAssertEqual(draft.shown, "200")
+        draft.save(store)
+        XCTAssertEqual(speed, 200)
+
+        // A number that is too low is corrected when typing pauses, without changing the text under the cursor.
+        draft.shown = "3"
+        draft.save(store)
+        draft.valueChanged(to: String(speed))
+        XCTAssertEqual(speed, 10)
+        XCTAssertEqual(draft.shown, "3")
+
+        speed = 110
+        draft.valueChanged(to: String(speed))
+        draft.save(store)
+        XCTAssertEqual(speed, 110)
+
+        draft.shown = "300"
+        draft.save(store)
+        XCTAssertEqual(speed, 300)
+    }
+
     func testSeedingShowsAgainOnlyWhenTheResultLeftByItself() {
         let now = Date.now
         let result = FinishedResult(activityID: "a", leavesAt: now + 1_800)
