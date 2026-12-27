@@ -195,6 +195,10 @@ transmission-ios/
 
 The engine encrypts peer connections itself (Diffie-Hellman key exchange and RC4) in addition to the HTTPS that iOS provides. The project therefore leaves `ITSAppUsesNonExemptEncryption` unset, so anyone distributing a build answers App Store Connect's encryption questions for their own release.
 
+## Maintaining
+
+Build, test and release notes, and problems already solved, are in [`docs/MAINTAINING.md`](docs/MAINTAINING.md).
+
 ## License
 
 Transmission for iOS follows upstream Transmission's licensing (GPLv2 / GPLv3 / MIT). See [`LICENSE`](LICENSE) for the full terms.

@@ -1,0 +1,61 @@
+# Maintaining Transmission for iOS
+
+What the code and the README do not say. Open work is in the [issues](https://github.com/oliverames/transmission-ios/issues), and checks that need a real device are in [#5](https://github.com/oliverames/transmission-ios/issues/5).
+
+## Rules
+
+- Keep the transfer card design in `App/Views/TransferRowView.swift`. Changes there fix problems and do not restyle it.
+- This repository is public. Team IDs, signing profiles, API keys and private bundle identifiers stay out of it. `Config/Local.xcconfig` and `ExportOptions*.plist` are ignored for that reason.
+- Transfer logic belongs in upstream `libtransmission`. The iOS changes to it are the seven files in `patches/libtransmission-ios.patch`.
+
+## Build and test
+
+- Rebuild `Vendor/LibTransmission.xcframework` with `./scripts/build-libtransmission-ios.sh` after the submodule or the patch changes. Git ignores the result.
+- Run `xcodegen generate` after changing `project.yml` or adding a file, and commit the generated project.
+- Tests run in GitHub Actions on a Mac runner, in about 20 minutes. A push cancels the run before it, so check that the commit you release has its own passing run.
+
+## Release
+
+1. Read the highest build number in App Store Connect and set `CURRENT_PROJECT_VERSION` above it.
+2. Archive the tested commit with `Config/Local.xcconfig` in place. Pass `-allowProvisioningUpdates`, so Xcode registers the App Group.
+3. In the archive, check both bundle identifiers, the App Group on the app and the widgets, the icon and `PrivacyInfo.xcprivacy`.
+4. Upload it for internal testing only.
+5. Answer the encryption question: standard algorithms in addition to those in iOS, because the engine encrypts peer connections itself.
+
+## State of 4.2.0 (3), December 26, 2026
+
+**Checked on an open iPhone Duo:** every settings switch, magnet and URL downloads, the transfer details, and pausing a stalled download in the background. A 1.33 GB download ran in the background from 17% to 99.9% with an earlier build.
+
+**Checked only in the simulator:** copying to Files, widgets, Create Torrent, and folding an iPhone Duo.
+
+**Never checked on a device:** the finish notification, Control Center, Shortcuts, and the rest of [#5](https://github.com/oliverames/transmission-ios/issues/5).
+**Never checked on a device:** folding, copying to Files, widgets, the finish notification, Control Center, Shortcuts, and the rest of [#5](https://github.com/oliverames/transmission-ios/issues/5).
+**Next:**
+
+1. Review and merge the branch `list-on-return` ([#13](https://github.com/oliverames/transmission-ios/issues/13)).
+2. Work through the device checks in [#5](https://github.com/oliverames/transmission-ios/issues/5).
+3. Fix the title that disappears after a text size change ([#9](https://github.com/oliverames/transmission-ios/issues/9)).
+
+## Things that cost time
+
+**Background downloads**
+- The simulator never starts background tasks. Test them on a device.
+- iOS ends a continued task whose progress stands still and shows "Task failed", whatever the app reports. On an iPhone Duo with iOS 27 this took 33 to 34 seconds in eight of nine timed runs, and 67 in the other. The limit is not documented.
+- If the app sets a title and calls `setTaskCompleted(success: true)` first, iOS shows the app's own words. `BackgroundDownload.swift` does this after 25 seconds without data. It also counts bytes and keeps finished downloads in the total, so progress never goes back.
+- A "Task failed" tile stays, listed above newer ones, until the app is closed. Close the app between tests, or an old tile looks like a new failure.
+- iOS closes an app that keeps `beginBackgroundTask` time too long, so hand it back early.
+- A closure from a main-actor class that iOS calls on another queue crashes the app on a device, even if it works in the simulator.
+
+**iPhone Duo**
+- A split view launched on a half-open phone folds with its old toolbar, without Back and Pause. The details need a new identity on each fold. Wrapping them in a `NavigationStack` was not reliable.
+- iOS resizes the window for its app switcher pictures and hides the transfer list to fit. Ignoring that change is not enough: SwiftUI then believes the list is showing and cannot bring it back ([#13](https://github.com/oliverames/transmission-ios/issues/13)).
+- Changing from a very large text size to a normal one can hide the title ([#9](https://github.com/oliverames/transmission-ios/issues/9)). Capping the title's text size and removing the toolbar title did not help.
+
+**Engine**
+- Take the bridge's `_sessionMutex` before the engine's lock. Never wait for the engine while holding its lock.
+- Save the engine's state after a rename or a move, or a restart loses it.
+- The `NSURLSession` backend has to apply speed limits and check for status 206 itself, as `libcurl` did.
+
+**Files**
+- Downloads stay in the app's own folder. A folder that iCloud Drive or another app manages is not reliable in the background, so finished files are copied to the chosen folder.
+- As on the desktop, a transfer whose name matches files already in Downloads reuses or overwrites them.
