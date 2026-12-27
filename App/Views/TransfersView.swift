@@ -280,116 +280,123 @@ struct TransfersView: View {
         let items = store.filteredTorrents
         let canReorder = store.sortOption == .queueOrder && store.sortAscending && store.selectedFilter == .all && store.searchText.isEmpty && store.selectedGroupFilter == nil && !isSelecting
 
-        return ScrollView {
-            VStack(spacing: 10) {
-                if showsTitleInList {
-                    Text("Transfers")
-                        .font(.title3.weight(.bold))
-                        .accessibilityAddTraits(.isHeader)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 16)
-                }
+        let added = items.first { $0.id == store.addedTorrentID }?.id
 
-                filterBar
-                    .padding(.horizontal, 16)
-                    .padding(.top, 6)
-
-                if let pause = store.backgroundCoordinator.pause {
-                    BackgroundPauseNote(pause: pause) {
-                        withAnimation(.snappy) { store.backgroundCoordinator.dismissPause() }
+        return ScrollViewReader { proxy in
+            ScrollView {
+                VStack(spacing: 10) {
+                    if showsTitleInList {
+                        Text("Transfers")
+                            .font(.title3.weight(.bold))
+                            .accessibilityAddTraits(.isHeader)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 16)
                     }
-                    .padding(.horizontal, 16)
-                }
 
-                if dynamicTypeSize.isAccessibilitySize && !isSelecting {
-                    GlobalSpeedAccessoryBar(largestTextSize: .accessibility1)
-                        .frame(minHeight: 56)
+                    filterBar
                         .padding(.horizontal, 16)
-                }
+                        .padding(.top, 6)
 
-                if let groupID = store.selectedGroupFilter,
-                   let group = store.groups.first(where: { $0.id == groupID }) {
-                    HStack {
-                        Label("Group: \(group.name)", systemImage: "circle.fill")
+                    if let pause = store.backgroundCoordinator.pause {
+                        BackgroundPauseNote(pause: pause) {
+                            withAnimation(.snappy) { store.backgroundCoordinator.dismissPause() }
+                        }
+                        .padding(.horizontal, 16)
+                    }
+
+                    if dynamicTypeSize.isAccessibilitySize && !isSelecting {
+                        GlobalSpeedAccessoryBar(largestTextSize: .accessibility1)
+                            .frame(minHeight: 56)
+                            .padding(.horizontal, 16)
+                    }
+
+                    if let groupID = store.selectedGroupFilter,
+                       let group = store.groups.first(where: { $0.id == groupID }) {
+                        HStack {
+                            Label("Group: \(group.name)", systemImage: "circle.fill")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(group.colorPreset.color)
+                            Spacer()
+                            Button("Clear") {
+                                store.selectedGroupFilter = nil
+                            }
                             .font(.caption.weight(.semibold))
-                            .foregroundStyle(group.colorPreset.color)
-                        Spacer()
-                        Button("Clear") {
-                            store.selectedGroupFilter = nil
                         }
-                        .font(.caption.weight(.semibold))
+                        .padding(.horizontal, 18)
                     }
-                    .padding(.horizontal, 18)
+
+                    if items.isEmpty {
+                        Group {
+                            if store.searchText.isEmpty {
+                                ContentUnavailableView(
+                                    store.selectedFilter == .errors ? "No Errors" : "No \(store.selectedFilter.rawValue) Transfers",
+                                    systemImage: "line.3.horizontal.decrease.circle"
+                                )
+                            } else {
+                                ContentUnavailableView.search(text: store.searchText)
+                            }
+                        }
+                        .padding(.top, 48)
+                    } else {
+                        LazyVStack(spacing: 10) {
+                            ForEach(items) { item in
+                                rowContainer(for: item)
+                                    .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                                        Button {
+                                            store.togglePlayPause(item)
+                                        } label: {
+                                            Label(
+                                                item.status.isActive ? "Pause" : "Resume",
+                                                systemImage: item.status.isActive ? "pause.fill" : "play.fill"
+                                            )
+                                        }
+                                        .tint(item.status.isActive ? .orange : TransmissionTheme.downloadingBlue)
+
+                                        Button {
+                                            store.verifyTorrent(item.id)
+                                        } label: {
+                                            Label("Verify", systemImage: "checkmark.shield")
+                                        }
+                                        .tint(TransmissionTheme.checkingYellow)
+                                    }
+                                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                        Button(role: .destructive) {
+                                            pendingRemoval = RemovalRequest([item], in: store.downloadFolders, adopted: store.existingFiles.adopted)
+                                        } label: {
+                                            Label("Remove", systemImage: "trash")
+                                        }
+
+                                        Button {
+                                            store.reannounceTorrent(item.id)
+                                        } label: {
+                                            Label("Update Tracker", systemImage: "antenna.radiowaves.left.and.right")
+                                        }
+                                        .tint(.indigo)
+                                        .disabled(!item.canManualAnnounce)
+                                    }
+                                    .contextMenu { menu(for: item) }
+                                    .overlay {
+                                        if !isSelecting, pendingRemoval?.ids == [item.id] {
+                                            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                                .strokeBorder(TransmissionTheme.errorRed, lineWidth: 2)
+                                        }
+                                    }
+                                    .removalQuestion(isSelecting ? .constant(nil) : removal(of: [item.id]))
+                            }
+                            .reorderable()
+                        }
+                        .reorderContainer(for: TorrentItem.self, isEnabled: canReorder) { difference in
+                            var ordered = items
+                            applyReorder(difference, to: &ordered)
+                            store.reorderQueue(orderedIDs: ordered.map(\.id))
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, isSelecting ? 84 : 24)
+                    }
                 }
-
-                if items.isEmpty {
-                    Group {
-                        if store.searchText.isEmpty {
-                            ContentUnavailableView(
-                                store.selectedFilter == .errors ? "No Errors" : "No \(store.selectedFilter.rawValue) Transfers",
-                                systemImage: "line.3.horizontal.decrease.circle"
-                            )
-                        } else {
-                            ContentUnavailableView.search(text: store.searchText)
-                        }
-                    }
-                    .padding(.top, 48)
-                } else {
-                    LazyVStack(spacing: 10) {
-                        ForEach(items) { item in
-                            rowContainer(for: item)
-                                .swipeActions(edge: .leading, allowsFullSwipe: true) {
-                                    Button {
-                                        store.togglePlayPause(item)
-                                    } label: {
-                                        Label(
-                                            item.status.isActive ? "Pause" : "Resume",
-                                            systemImage: item.status.isActive ? "pause.fill" : "play.fill"
-                                        )
-                                    }
-                                    .tint(item.status.isActive ? .orange : TransmissionTheme.downloadingBlue)
-
-                                    Button {
-                                        store.verifyTorrent(item.id)
-                                    } label: {
-                                        Label("Verify", systemImage: "checkmark.shield")
-                                    }
-                                    .tint(TransmissionTheme.checkingYellow)
-                                }
-                                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                                    Button(role: .destructive) {
-                                        pendingRemoval = RemovalRequest([item], in: store.downloadFolders, adopted: store.existingFiles.adopted)
-                                    } label: {
-                                        Label("Remove", systemImage: "trash")
-                                    }
-
-                                    Button {
-                                        store.reannounceTorrent(item.id)
-                                    } label: {
-                                        Label("Update Tracker", systemImage: "antenna.radiowaves.left.and.right")
-                                    }
-                                    .tint(.indigo)
-                                    .disabled(!item.canManualAnnounce)
-                                }
-                                .contextMenu { menu(for: item) }
-                                .overlay {
-                                    if !isSelecting, pendingRemoval?.ids == [item.id] {
-                                        RoundedRectangle(cornerRadius: 18, style: .continuous)
-                                            .strokeBorder(TransmissionTheme.errorRed, lineWidth: 2)
-                                    }
-                                }
-                                .removalQuestion(isSelecting ? .constant(nil) : removal(of: [item.id]))
-                        }
-                        .reorderable()
-                    }
-                    .reorderContainer(for: TorrentItem.self, isEnabled: canReorder) { difference in
-                        var ordered = items
-                        applyReorder(difference, to: &ordered)
-                        store.reorderQueue(orderedIDs: ordered.map(\.id))
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, isSelecting ? 84 : 24)
-                }
+            }
+            .onChange(of: added) {
+                if let added { withAnimation { proxy.scrollTo(added, anchor: .center) } }
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {

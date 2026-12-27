@@ -59,9 +59,13 @@ struct AddTorrentOptionsSheet: View {
                         LabeledContent("Privacy", value: "Private Torrent")
                     }
                     if !pending.hashString.isEmpty {
-                        Text(pending.hashString)
-                            .font(.system(.caption2, design: .monospaced))
-                            .foregroundStyle(.secondary)
+                        LabeledContent("Hash") {
+                            Text(pending.hashString)
+                                .font(.system(.caption2, design: .monospaced))
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                                .textSelection(.enabled)
+                        }
                     }
                 }
 

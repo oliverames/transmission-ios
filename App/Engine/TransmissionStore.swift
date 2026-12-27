@@ -50,6 +50,8 @@ final class TransmissionStore {
     var inspectorTab: InspectorTab = .overview
     /// Only a split view opens a transfer as soon as it is added; a compact stack stays on the list.
     var selectsAddedTorrents = false
+    /// The transfer that was just added. The list scrolls to it, because it goes to the end of the queue.
+    private(set) var addedTorrentID: Int?
     /// Set by a menu command, keyboard shortcut or Home Screen quick action to open one of the add screens.
     var requestedAdd: AddRequest? = nil
     /// Goes up when Siri, Spotlight or a notification opens a transfer, even one that is already selected.
@@ -1092,6 +1094,7 @@ final class TransmissionStore {
                 trackerHosts: pending.trackers
             )
             torrents.append(item)
+            addedTorrentID = nextID
             if let groupID {
                 torrentGroupAssignments[item.hashString] = groupID
             }
@@ -1163,6 +1166,7 @@ final class TransmissionStore {
             if accessed { sourceURL.stopAccessingSecurityScopedResource() }
         }
 
+        addedTorrentID = addedID
         if selectsAddedTorrents {
             selectedTorrentID = addedID
         }
