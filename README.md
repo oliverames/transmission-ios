@@ -44,7 +44,7 @@ This project wraps upstream `libtransmission` with a thin Objective-C++ bridge a
   <tr>
     <td align="center"><img src="docs/screenshots/transfers-light.png" width="240" alt="Transfers Light"><br><sub>Transfers (Light)</sub></td>
     <td align="center"><img src="docs/screenshots/transfers-dark.png" width="240" alt="Transfers Dark"><br><sub>Transfers (Dark)</sub></td>
-    <td align="center"><img src="docs/screenshots/inspector-activity.png" width="240" alt="Inspector Pieces Map"><br><sub>Inspector &amp; Pieces Map</sub></td>
+    <td align="center"><img src="docs/screenshots/inspector-activity.png" width="240" alt="Transfer Overview"><br><sub>Overview &amp; Pieces</sub></td>
   </tr>
   <tr>
     <td align="center"><img src="docs/screenshots/inspector-files.png" width="240" alt="Files Tree"><br><sub>Hierarchical Files &amp; Quick Look</sub></td>
@@ -53,24 +53,24 @@ This project wraps upstream `libtransmission` with a thin Objective-C++ bridge a
   </tr>
   <tr>
     <td align="center"><img src="docs/screenshots/activity.png" width="240" alt="Activity & Throughput"><br><sub>Activity &amp; Live Throughput</sub></td>
-    <td align="center"><img src="docs/screenshots/quick-limits.png" width="240" alt="Quick Limits Sheet"><br><sub>Quick Limits</sub></td>
+    <td align="center"><img src="docs/screenshots/quick-limits.png" width="240" alt="Speed Limits Sheet"><br><sub>Speed Limits</sub></td>
     <td align="center"><img src="docs/screenshots/settings.png" width="240" alt="Settings"><br><sub>Settings &amp; Preferences</sub></td>
   </tr>
 </table>
 
 <details>
-<summary>More screens (Inspector General &amp; Options, Message Log, Add Options, Create Torrent, Transfer Groups)</summary>
+<summary>More screens (Transfer Options, Message Log, Groups, Add Torrent, Open Magnet Link, Create Torrent)</summary>
 
 <table>
   <tr>
-    <td align="center"><img src="docs/screenshots/inspector-general.png" width="220" alt="Inspector General"><br><sub>Inspector General</sub></td>
-    <td align="center"><img src="docs/screenshots/inspector-options.png" width="220" alt="Inspector Options"><br><sub>Per-Torrent Options</sub></td>
+    <td align="center"><img src="docs/screenshots/inspector-options.png" width="220" alt="Transfer Options"><br><sub>Per-Torrent Options</sub></td>
     <td align="center"><img src="docs/screenshots/message-log.png" width="220" alt="Message Log"><br><sub>Message Log</sub></td>
+    <td align="center"><img src="docs/screenshots/transfer-groups.png" width="220" alt="Groups"><br><sub>Groups</sub></td>
   </tr>
   <tr>
-    <td align="center"><img src="docs/screenshots/add-options.png" width="220" alt="Add Torrent Options"><br><sub>Add Torrent Options</sub></td>
-    <td align="center"><img src="docs/screenshots/create-torrent.png" width="220" alt="Create Torrent"><br><sub>Create .torrent</sub></td>
-    <td align="center"><img src="docs/screenshots/transfer-groups.png" width="220" alt="Transfer Groups"><br><sub>Transfer Groups</sub></td>
+    <td align="center"><img src="docs/screenshots/add-options.png" width="220" alt="Add Torrent"><br><sub>Add Torrent</sub></td>
+    <td align="center"><img src="docs/screenshots/add-magnet.png" width="220" alt="Open Magnet Link"><br><sub>Open Magnet Link</sub></td>
+    <td align="center"><img src="docs/screenshots/create-torrent.png" width="220" alt="Create Torrent File"><br><sub>Create Torrent File</sub></td>
   </tr>
 </table>
 
@@ -142,7 +142,7 @@ xcodebuild test \
 | **Add & Create** | Add Options sheet with file selection and group auto-assignment, a check before files that were already there are used, `magnet:` link handler and paste from clipboard, HTTP/HTTPS torrent URL fetcher, drag-and-drop, and full `.torrent` file creator with piece size selector, private flag, anonymize mode, and share sheet |
 | **iOS Platform Integration** | iOS 27 `BGContinuedProcessingTask` with `NSProgress` plus `BGProcessingTask` / `BGAppRefreshTask`, ActivityKit Live Activities (Dynamic Island + Liquid Glass Lock Screen), Files app sharing (`Transmission / Downloads`), completion notifications that open the transfer, active download app badge, and optional screen wake lock |
 | **Siri, Shortcuts & Widgets** | App Intents to add, open, pause, resume, and check transfers, with ready-made App Shortcuts and transfers in Spotlight; Home Screen and Lock Screen widgets; Control Center controls for Speed Limit Mode and Pause; Pause and Speed Limit buttons on the Live Activity; Home Screen quick actions; and an iPad menu bar with keyboard shortcuts |
-| **Adaptive Layout** | Sidebar-adaptable `TabView`, scroll-minimizing tab bar, floating Liquid Glass speed bar and Quick Limits sheet, single-column compact navigation, and side-by-side `NavigationSplitView` for unfolded iPhone Duo and iPad |
+| **Adaptive Layout** | Sidebar-adaptable `TabView`, scroll-minimizing tab bar, floating Liquid Glass speed bar and Speed Limits sheet, single-column compact navigation, and side-by-side `NavigationSplitView` for unfolded iPhone Duo and iPad |
 | **Remote & Diagnostics** | Optional built-in Transmission Web Interface and RPC server (bundling upstream `web/public_html`), port-open checker, session and cumulative statistics, and searchable Message Log with severity filtering and export |
 
 ## How It Pulls Upstream Transmission
