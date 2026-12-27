@@ -103,12 +103,21 @@ struct TransmissionApp: App {
     }
 }
 
+extension FocusedValues {
+    /// The transfers checked in the list while selecting several.
+    @Entry var selectedTransferIDs: Set<Int>?
+}
+
 /// The iPad menu bar and hardware keyboard shortcuts, matching Transmission for Mac.
 private struct TransferCommands: Commands {
     let store: TransmissionStore
 
-    private var selected: TorrentItem? {
-        store.torrents.first { $0.id == store.selectedTorrentID }
+    @FocusedValue(\.selectedTransferIDs) private var checkedIDs
+
+    /// The checked transfers while selecting several, else the open one.
+    private var selected: [TorrentItem] {
+        let ids = checkedIDs ?? store.selectedTorrentID.map { [$0] } ?? []
+        return store.torrents.filter { ids.contains($0.id) }
     }
 
     var body: some Commands {
@@ -117,21 +126,22 @@ private struct TransferCommands: Commands {
                 .keyboardShortcut("o")
             Button("Open Magnet Link…", systemImage: "link") { store.requestedAdd = .magnet }
                 .keyboardShortcut("u")
-            Button("Open Torrent URL…", systemImage: "globe") { store.requestedAdd = .url }
+            Button("Open Torrent Address…", systemImage: "globe") { store.requestedAdd = .url }
                 .keyboardShortcut("u", modifiers: [.command, .shift])
             Button("Create Torrent File…", systemImage: "plus.square.on.square") { store.requestedAdd = .create }
                 .keyboardShortcut("n", modifiers: [.command, .shift])
         }
         CommandMenu("Transfers") {
-            Button(selected?.status.isActive == true ? "Pause Selected" : "Resume Selected", systemImage: "playpause.fill") {
-                if let selected { store.togglePlayPause(selected) }
+            let active = selected.filter(\.status.isActive)
+            Button(active.isEmpty ? "Resume Selected" : "Pause Selected", systemImage: "playpause.fill") {
+                store.together { for item in active.isEmpty ? selected : active { store.togglePlayPause(item) } }
             }
             .keyboardShortcut("p")
-            .disabled(selected == nil)
+            .disabled(selected.isEmpty)
             Button("Verify Selected", systemImage: "checkmark.shield") {
-                if let selected { store.verifyTorrent(selected.id) }
+                store.together { for item in selected { store.verifyTorrent(item.id) } }
             }
-            .disabled(selected == nil)
+            .disabled(selected.isEmpty)
             Divider()
             Button("Pause All", systemImage: "pause.fill") { store.pauseAll() }
                 .keyboardShortcut(".", modifiers: [.command, .option])

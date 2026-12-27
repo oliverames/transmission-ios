@@ -21,6 +21,18 @@ enum TransmissionTheme {
     static let pausedGray = Color(red: 0.55, green: 0.57, blue: 0.61)
     static let turtleTeal = Color(red: 0.16, green: 0.64, blue: 0.82)
     static let pieceBlinkOrange = Color.orange
+
+    /// The same colors for text. In light mode they are darker, because small text in the bar colors is hard to read on white.
+    static let downloadingText = text(downloadingBlue, onLight: Color(red: 0.17, green: 0.43, blue: 0.74))
+    static let seedingText = text(seedingGreen, onLight: Color(red: 0.15, green: 0.49, blue: 0.21))
+    static let checkingText = text(checkingYellow, onLight: Color(red: 0.52, green: 0.41, blue: 0.08))
+    static let errorText = text(errorRed, onLight: Color(red: 0.76, green: 0.24, blue: 0.26))
+    static let turtleText = text(turtleTeal, onLight: Color(red: 0.12, green: 0.46, blue: 0.59))
+
+    private static func text(_ dark: Color, onLight light: Color) -> Color {
+        let (light, dark) = (UIColor(light), UIColor(dark))
+        return Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? dark : light })
+    }
 }
 
 extension UTType {
@@ -48,21 +60,25 @@ enum TRFormat {
     static func compactSpeed(_ bytesPerSec: UInt64) -> String {
         let d = Double(bytesPerSec)
         if d >= 1_000_000_000 {
-            return String(localized: "\(String(format: "%.1f", d / 1_000_000_000)) GB/s")
+            return String(localized: "\(decimal(d / 1_000_000_000, digits: 1)) GB/s")
         } else if d >= 1_000_000 {
-            return String(localized: "\(String(format: "%.1f", d / 1_000_000)) MB/s")
+            return String(localized: "\(decimal(d / 1_000_000, digits: 1)) MB/s")
         } else if d >= 1_000 {
-            return String(localized: "\(String(format: "%.0f", d / 1_000)) KB/s")
+            return String(localized: "\(decimal(d / 1_000, digits: 0)) KB/s")
         } else {
             return String(localized: "\(String(bytesPerSec)) B/s")
         }
     }
 
+    static func decimal(_ value: Double, digits: Int) -> String {
+        value.formatted(.number.precision(.fractionLength(digits)))
+    }
+
     static func percent(_ fraction: Double) -> String {
         let clamped = max(0.0, min(1.0, fraction))
-        guard clamped < 1 else { return "100%" }
+        guard clamped < 1 else { return 1.0.formatted(.percent) }
         // Rounded down, so an unfinished transfer never reads as 100%.
-        return String(format: "%.1f%%", (clamped * 1000.0).rounded(.down) / 10.0)
+        return clamped.formatted(.percent.precision(.fractionLength(1)).rounded(rule: .down))
     }
 
     static func ratio(_ value: Double) -> String {
@@ -72,7 +88,7 @@ enum TRFormat {
         if value < 0 {
             return String(localized: "N/A", comment: "Shown instead of a ratio when there is none.")
         }
-        return String(format: "%.2f", value)
+        return decimal(value, digits: 2)
     }
 
     static func eta(_ seconds: Int) -> String {

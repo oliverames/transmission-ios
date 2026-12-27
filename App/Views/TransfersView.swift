@@ -11,6 +11,7 @@ struct TransfersView: View {
     @State private var selectedIDs: Set<Int> = []
     @State private var pendingRemoval: RemovalRequest? = nil
     @State private var pendingRename: RenameRequest? = nil
+    @State private var isConfirmingCleanup = false
 
     var body: some View {
         @Bindable var store = store
@@ -137,10 +138,11 @@ struct TransfersView: View {
                 }
 
                 Button {
-                    store.clearCompleted()
+                    isConfirmingCleanup = true
                 } label: {
-                    Label("Remove All Completed From List", systemImage: "checkmark.circle.badge.xmark")
+                    Label("Remove All Completed From List…", systemImage: "checkmark.circle.badge.xmark")
                 }
+                .disabled(store.completedTransfers.isEmpty)
 
                 Divider()
 
@@ -164,6 +166,18 @@ struct TransfersView: View {
             }
         }
         .modifier(RenameAlert(request: $pendingRename))
+        .focusedSceneValue(\.selectedTransferIDs, isSelecting ? selectedIDs : nil)
+        .alert("Remove \(store.completedTransfers.count) completed transfers from the list?", isPresented: $isConfirmingCleanup) {
+            Button("Remove From List") {
+                let ids = store.completedTransfers.map(\.id)
+                withAnimation(.snappy) {
+                    store.together { for id in ids { store.removeTorrent(id, deleteLocalData: false) } }
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Their files stay where they are. Transfers that are still seeding stay in the list.")
+        }
     }
 
     private var subtitleText: String {
@@ -178,6 +192,8 @@ struct TransfersView: View {
         }
         return parts.joined(separator: " • ")
     }
+
+    private var isFiltered: Bool { store.selectedFilter != .all || store.selectedGroupFilter != nil }
 
     private func setSelecting(_ selecting: Bool) {
         withAnimation(.snappy) {
@@ -302,7 +318,21 @@ struct TransfersView: View {
                                     systemImage: "line.3.horizontal.decrease.circle"
                                 )
                             } else {
-                                ContentUnavailableView.search(text: store.searchText)
+                                ContentUnavailableView {
+                                    Label("No Results for “\(store.searchText)”", systemImage: "magnifyingglass")
+                                } description: {
+                                    Text(isFiltered ? "Only the transfers of the chosen filter were searched." : "Check the spelling or try a new search.")
+                                } actions: {
+                                    if isFiltered {
+                                        Button("Search All Transfers") {
+                                            withAnimation(.snappy) {
+                                                store.selectedFilter = .all
+                                                store.selectedGroupFilter = nil
+                                            }
+                                        }
+                                        .buttonStyle(.glass)
+                                    }
+                                }
                             }
                         }
                         .padding(.top, 48)
@@ -407,6 +437,7 @@ struct TransfersView: View {
                 }
             }
             .buttonStyle(.plain)
+            .modifier(SpokenTransfer(item: item, group: store.group(for: item)?.name))
             .accessibilityRemoveTraits(isMultiSelected ? [] : .isSelected)
             .accessibilityAddTraits(isMultiSelected ? .isSelected : [])
         } else {
@@ -416,6 +447,8 @@ struct TransfersView: View {
                 TransferRowView(item: item, isSelected: isHighlighted)
             }
             .buttonStyle(.plain)
+            .modifier(SpokenTransfer(item: item, group: store.group(for: item)?.name))
+            .accessibilityAction(named: item.status.isActive ? "Pause" : "Resume") { store.togglePlayPause(item) }
             .accessibilityRemoveTraits(isHighlighted ? [] : .isSelected)
             .accessibilityAddTraits(isHighlighted ? .isSelected : [])
         }
@@ -446,7 +479,7 @@ struct TransfersView: View {
         GlassEffectContainer(spacing: 10) {
             HStack(spacing: 4) {
                 Button {
-                    for id in selectedIDs { store.startTorrent(id) }
+                    store.together { for id in selectedIDs { store.startTorrent(id) } }
                 } label: {
                     Image(systemName: "play.fill")
                         .frame(width: 44, height: 44)
@@ -455,7 +488,7 @@ struct TransfersView: View {
                 .accessibilityLabel("Resume Selected")
 
                 Button {
-                    for id in selectedIDs { store.stopTorrent(id) }
+                    store.together { for id in selectedIDs { store.stopTorrent(id) } }
                 } label: {
                     Image(systemName: "pause.fill")
                         .frame(width: 44, height: 44)
@@ -464,7 +497,7 @@ struct TransfersView: View {
                 .accessibilityLabel("Pause Selected")
 
                 Button {
-                    for id in selectedIDs { store.verifyTorrent(id) }
+                    store.together { for id in selectedIDs { store.verifyTorrent(id) } }
                 } label: {
                     Image(systemName: "checkmark.shield")
                         .frame(width: 44, height: 44)
@@ -475,7 +508,7 @@ struct TransfersView: View {
                 Button {
                     store.requestMove(Array(selectedIDs))
                 } label: {
-                    Image(systemName: "folder")
+                    Image(systemName: "arrow.right.doc.on.clipboard")
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
@@ -548,12 +581,12 @@ struct TransfersView: View {
 
     private var emptyStateButtons: some View {
         VStack(spacing: 12) {
-            Button { store.requestedAdd = .magnet } label: { emptyStateLabel("Add Magnet Link", icon: "link") }
+            Button { store.requestedAdd = .magnet } label: { emptyStateLabel("Open Magnet Link", icon: "link") }
                 .buttonStyle(.glassProminent)
                 .tint(TransmissionTheme.accentRed)
             Group {
-                Button { store.requestedAdd = .file } label: { emptyStateLabel("Open File", icon: "folder") }
-                Button { store.requestedAdd = .create } label: { emptyStateLabel("Create a Torrent", icon: "plus.square.on.square") }
+                Button { store.requestedAdd = .file } label: { emptyStateLabel("Open Torrent File", icon: "doc.badge.plus") }
+                Button { store.requestedAdd = .create } label: { emptyStateLabel("Create Torrent File", icon: "plus.square.on.square") }
             }
             .buttonStyle(.glass)
             .tint(.primary)
@@ -589,6 +622,30 @@ struct TransfersView: View {
         case .end:
             collection.append(contentsOf: moved)
         }
+    }
+}
+
+/// The card as VoiceOver reads it: the name, then its state, instead of every piece of text on its own.
+private struct SpokenTransfer: ViewModifier {
+    let item: TorrentItem
+    let group: String?
+
+    func body(content: Content) -> some View {
+        content
+            .accessibilityLabel(item.name)
+            .accessibilityValue(details.formatted(.list(type: .and, width: .narrow)))
+    }
+
+    private var details: [String] {
+        let progress = TRFormat.percent(item.displayProgress)
+        var parts = item.statusLine.contains(progress) ? [item.statusLine] : [item.statusLine, progress]
+        if item.downloadSpeed > 0 { parts.append(String(localized: "Download speed \(TRFormat.compactSpeed(item.downloadSpeed))")) }
+        if item.uploadSpeed > 0 { parts.append(String(localized: "Upload speed \(TRFormat.compactSpeed(item.uploadSpeed))")) }
+        if let group { parts.append(String(localized: "Group: \(group)")) }
+        if item.priority == .high { parts.append(String(localized: "High priority")) }
+        if item.priority == .low { parts.append(String(localized: "Low priority")) }
+        if item.isPrivate { parts.append(String(localized: "Private")) }
+        return parts
     }
 }
 

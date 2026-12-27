@@ -885,6 +885,22 @@ struct TorrentFileItem: Identifiable, Hashable, Sendable {
     }
 }
 
+/// A file or folder with how deep it is, so the list only builds the rows on screen.
+struct FileTreeRow: Identifiable {
+    let node: FileTreeNode
+    let depth: Int
+    var id: String { node.id }
+}
+
+extension [FileTreeNode] {
+    func rows(collapsed: Set<String>, depth: Int = 0) -> [FileTreeRow] {
+        flatMap { node in
+            [FileTreeRow(node: node, depth: depth)]
+                + (collapsed.contains(node.id) ? [] : node.children.rows(collapsed: collapsed, depth: depth + 1))
+        }
+    }
+}
+
 struct FileTreeNode: Identifiable, Hashable, Sendable {
     let id: String
     let name: String
@@ -1246,9 +1262,9 @@ enum LogSeverity: Int, CaseIterable, Identifiable, Sendable {
 
     var color: Color {
         switch self {
-        case .error: TransmissionTheme.errorRed
-        case .warn: TransmissionTheme.checkingYellow
-        case .info: TransmissionTheme.downloadingBlue
+        case .error: TransmissionTheme.errorText
+        case .warn: TransmissionTheme.checkingText
+        case .info: TransmissionTheme.downloadingText
         case .debug: .secondary
         }
     }

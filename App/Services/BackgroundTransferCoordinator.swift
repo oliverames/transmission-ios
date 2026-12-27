@@ -265,6 +265,7 @@ final class BackgroundTransferCoordinator {
             let backgroundTime = BackgroundTime(name: "ShowPause")
             pause = reason
             store?.syncLiveActivity()
+            store?.publishSnapshot()
             Task {
                 await store?.liveActivity.waitForUpdates()
                 backgroundTime.end()
@@ -300,6 +301,12 @@ final class BackgroundTransferCoordinator {
         endUIBackgroundAssertion()
     }
 
+    /// Someone turned Background Downloads off, so iOS must not start the app for it anymore.
+    func cancelScheduledWork() {
+        BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: Self.refreshTaskIdentifier)
+        BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: Self.processingTaskIdentifier)
+    }
+
     private func scheduleBackgroundProcessing() {
         let request = BGProcessingTaskRequest(identifier: Self.processingTaskIdentifier)
         request.requiresNetworkConnectivity = true
@@ -320,9 +327,13 @@ final class BackgroundTransferCoordinator {
     }
 
     private func handleAppRefresh(_ task: BGAppRefreshTask) async {
-        scheduleAppRefresh()
+        guard let store, store.backgroundDownloadsEnabled else {
+            task.setTaskCompleted(success: true)
+            return
+        }
+        store.refreshSnapshot()
+        if store.activeTorrentCount > 0 { scheduleAppRefresh() }
         let work = Task { [weak self] in
-            self?.store?.refreshSnapshot()
             try? await Task.sleep(for: .seconds(20))
             self?.store?.refreshSnapshot()
             self?.store?.saveSessionState()
@@ -333,6 +344,10 @@ final class BackgroundTransferCoordinator {
     }
 
     private func handleBackgroundProcessing(_ task: BGProcessingTask) async {
+        guard store?.backgroundDownloadsEnabled == true else {
+            task.setTaskCompleted(success: true)
+            return
+        }
         // libtransmission transfers on its own thread, so stay alive until iOS ends the grant
         // or nothing is left to download.
         let work = Task { [weak self] in

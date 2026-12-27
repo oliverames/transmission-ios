@@ -94,7 +94,7 @@ struct RootView: View {
                     // Clear glass over the blue pieces map makes switches that are off look on.
                     .presentationBackground(.thickMaterial)
             case .addMagnet:
-                AddMagnetSheet()
+                AddLinkSheet(isMagnet: true)
             case .createTorrent:
                 CreateTorrentSheet()
             case .groups:
@@ -272,8 +272,8 @@ private struct TransfersContainerView: View {
         content
             .sheet(item: $addSheet) { request in
                 switch request {
-                case .magnet: AddMagnetSheet()
-                case .url: AddURLSheet()
+                case .magnet: AddLinkSheet(isMagnet: true)
+                case .url: AddLinkSheet(isMagnet: false)
                 case .create: CreateTorrentSheet()
                 case .file: EmptyView()
                 }
@@ -496,7 +496,7 @@ private struct GlobalQuickOptionsSheet: View {
                         HStack(spacing: 10) {
                             Image(systemName: "tortoise.fill")
                                 .font(.body.weight(.semibold))
-                                .foregroundStyle(TransmissionTheme.turtleTeal)
+                                .foregroundStyle(TransmissionTheme.turtleText)
                                 .frame(minWidth: 24)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("Speed Limit Mode")

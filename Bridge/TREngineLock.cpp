@@ -43,6 +43,19 @@ void TRSaveTransfers(tr_session* session)
         torrent->save_resume_file();
     }
     session->torrent_queue().to_file();
+    session->stats().save_if_dirty();
+}
+
+void TRClearStats(tr_session* session)
+{
+    auto const lock = TRLockEngine(session);
+    session->stats().clear();
+    session->stats().save_if_dirty();
+}
+
+bool TRIsSequential(tr_torrent const* torrent)
+{
+    return torrent->is_sequential_download();
 }
 
 void TRSaveTransfersAfterQueuedWork(tr_session* session)

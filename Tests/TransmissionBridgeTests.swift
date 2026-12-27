@@ -468,6 +468,14 @@ final class TransmissionBridgeTests: XCTestCase {
 
         await fulfillment(of: [finished], timeout: 60)
         XCTAssertEqual(bridge.allTorrents().first?.leftUntilDone, 0)
+
+        // iOS ends the app without closing the engine, which has to have saved the totals by then.
+        bridge.saveTransfers()
+        try reopenFromWhatIsOnDisk()
+        XCTAssertEqual(bridge.cumulativeStats().downloadedBytes, 65_536)
+        bridge.resetStats()
+        try reopenFromWhatIsOnDisk()
+        XCTAssertEqual(bridge.cumulativeStats().downloadedBytes, 0)
     }
 
     func testRulesPauseOnlyWhatRunsAndResumeOnlyThat() {
@@ -589,6 +597,45 @@ final class TransmissionBridgeTests: XCTestCase {
     private func downloading(_ id: Int, left: UInt64, peers: Int = 0) -> TorrentItem {
         TorrentItem(id: id, hashString: "\(id)", name: "File \(id)", status: .downloading, totalSize: 100, sizeWhenDone: 100, leftUntilDone: left,
                     percentComplete: 0, percentDone: 0, peersConnected: peers)
+    }
+
+    @MainActor
+    func testOnlyADownloadThatJustRanCountsAsFailed() {
+        func item(_ id: Int, status: TorrentStatusKind, errorType: Int = 0, left: UInt64 = 50) -> TorrentItem {
+            TorrentItem(id: id, hashString: "\(id)", name: "File \(id)", errorString: errorType == 0 ? "" : "No space left on device",
+                        status: status, errorType: errorType, totalSize: 100, sizeWhenDone: 100, leftUntilDone: left,
+                        percentComplete: left == 0 ? 1 : 0.5, percentDone: left == 0 ? 1 : 0.5)
+        }
+        let before = [item(1, status: .downloading), item(2, status: .stopped, errorType: 3), item(3, status: .downloading), item(4, status: .seeding, left: 0)]
+        let after = [
+            item(1, status: .stopped, errorType: 3), item(2, status: .stopped, errorType: 3),
+            item(3, status: .downloading, errorType: 2), item(4, status: .stopped, errorType: 3, left: 0),
+        ]
+        XCTAssertEqual(TransmissionStore.failedDownloads(in: after, since: before).map(\.id), [1])
+        XCTAssertEqual(TransmissionStore.failedDownloads(in: after, since: after).map(\.id), [])
+    }
+
+    func testAClosedFolderHidesEverythingInIt() {
+        func file(_ id: Int, _ name: String) -> TorrentFileItem {
+            TorrentFileItem(id: id, name: name, length: 1, have: 0, progress: 0, priority: .normal, wanted: true)
+        }
+        let tree = FileTreeNode.buildTree(from: [file(0, "a/b/one"), file(1, "a/two"), file(2, "three")])
+        XCTAssertEqual(tree.rows(collapsed: []).map(\.node.name), ["a", "b", "one", "two", "three"])
+        XCTAssertEqual(tree.rows(collapsed: []).map(\.depth), [0, 1, 2, 1, 0])
+        XCTAssertEqual(tree.rows(collapsed: ["dir-a"]).map(\.node.name), ["a", "three"])
+    }
+
+    /// An address can lead to the download itself instead of its torrent file.
+    func testAnAddressIsNotReadPastTheSizeOfATorrentFile() async throws {
+        let server = try RangeServer(contents: Data(count: PendingTorrentAdd.largestTorrentFile + 1))
+        let port = try await server.start()
+        defer { server.stop() }
+        do {
+            _ = try await PendingTorrentAdd(address: "http://127.0.0.1:\(port)/file.bin")
+            XCTFail("A file this large is not a torrent file")
+        } catch {
+            XCTAssertEqual(error.localizedDescription, AddProblem.notATorrent.localizedDescription)
+        }
     }
 
     func testStalledDownloadsDoNotCountAsMoving() {
@@ -1596,6 +1643,11 @@ private final class RangeServer: Sendable {
             let request = received + String(decoding: data ?? Data(), as: UTF8.self)
             guard request.hasSuffix("\r\n\r\n") else {
                 if isDone || error != nil { connection.cancel() } else { answer(connection, received: request) }
+                return
+            }
+            guard request.localizedCaseInsensitiveContains("range:") else {
+                let head = "HTTP/1.1 200 OK\r\nContent-Length: \(contents.count)\r\n\r\n"
+                connection.send(content: Data(head.utf8) + contents, completion: .idempotent)
                 return
             }
             guard let match = request.firstMatch(of: /bytes=(\d+)-(\d+)/),

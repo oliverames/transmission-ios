@@ -227,7 +227,7 @@ private struct LiveActivityButtons: View {
                         .frame(maxWidth: .infinity)
                 }
                 .accessibilityAddTraits(state.speedLimitsEnabled ? .isSelected : [])
-                .tint(state.speedLimitsEnabled ? TransmissionTheme.turtleTeal : .white)
+                .tint(state.speedLimitsEnabled ? TransmissionTheme.turtleTeal : .primary)
             }
             .font(.caption.weight(.semibold))
             .lineLimit(1)
@@ -301,8 +301,8 @@ private struct LiveActivityProgressBar: View {
 
 private func widgetCompactSpeed(_ bytesPerSec: UInt64) -> String {
     let d = Double(bytesPerSec)
-    if d >= 1_000_000 { return String(localized: "\(String(format: "%.1f", d / 1_000_000))M", comment: "Megabytes per second, as short as possible.") }
-    if d >= 1_000 { return String(localized: "\(String(format: "%.0f", d / 1_000))K", comment: "Kilobytes per second, as short as possible.") }
+    if d >= 1_000_000 { return String(localized: "\(TRFormat.decimal(d / 1_000_000, digits: 1))M", comment: "Megabytes per second, as short as possible.") }
+    if d >= 1_000 { return String(localized: "\(TRFormat.decimal(d / 1_000, digits: 0))K", comment: "Kilobytes per second, as short as possible.") }
     return String(localized: "\(String(bytesPerSec))B", comment: "Bytes per second, as short as possible.")
 }
 
@@ -321,18 +321,21 @@ private extension TransferActivityAttributes.ContentState {
         case .finished: String(localized: "Finished")
         case .paused: String(localized: "Paused")
         case .removed: String(localized: "Removed")
+        case .failed: stateText
         case nil: isSuspended ? String(localized: "Paused, open to continue") : stateText
         }
     }
 
     var color: Color {
         if ending == .finished { return TransmissionTheme.seedingGreen }
+        if ending == .failed { return TransmissionTheme.errorRed }
         if !isRunning { return .secondary }
         return isUploading ? TransmissionTheme.seedingGreen : TransmissionTheme.downloadingBlue
     }
 
     var symbolName: String {
         if ending == .finished { return "checkmark.circle.fill" }
+        if ending == .failed { return "exclamationmark.triangle.fill" }
         if !isRunning { return "pause.circle.fill" }
         if speedLimitsEnabled { return "tortoise.circle.fill" }
         return isUploading ? "arrow.up.circle.fill" : "arrow.down.circle.fill"
@@ -340,6 +343,7 @@ private extension TransferActivityAttributes.ContentState {
 
     var smallSymbolName: String {
         if ending == .finished { return "checkmark" }
+        if ending == .failed { return "exclamationmark" }
         if !isRunning { return "pause.fill" }
         return isUploading ? "arrow.up" : "arrow.down"
     }
@@ -353,6 +357,9 @@ private extension TransferActivityAttributes.ContentState {
     )
     static let searching = Self(name: "Debian 14 DVD", stateText: "Finding peers")
     static let suspended = Self(name: "Debian 14 DVD", stateText: "Downloading", progress: 0.2, isSuspended: true)
+    static let failed = Self(
+        name: "Debian 14 DVD", stateText: "Not enough remaining disk space. Free some space, then resume.", progress: 0.8, ending: .failed
+    )
     static let finished = Self(name: "Debian 14 DVD", stateText: "Downloading", progress: 1, ending: .finished)
 }
 
@@ -362,6 +369,7 @@ private extension TransferActivityAttributes.ContentState {
     TransferActivityAttributes.ContentState.downloading
     TransferActivityAttributes.ContentState.searching
     TransferActivityAttributes.ContentState.suspended
+    TransferActivityAttributes.ContentState.failed
     TransferActivityAttributes.ContentState.finished
 }
 

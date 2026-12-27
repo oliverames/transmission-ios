@@ -245,7 +245,7 @@ final class LiveActivityCoordinator {
     }
 
     private func end(_ hash: String, item: TorrentItem?, movedToSummary: Bool) {
-        guard let current = shown.removeValue(forKey: hash) else { return }
+        guard var current = shown.removeValue(forKey: hash) else { return }
         guard !movedToSummary, let item else {
             finish(current, with: movedToSummary ? nil : .removed, keepFor: 0)
             return
@@ -254,6 +254,9 @@ final class LiveActivityCoordinator {
             let showsFor: TimeInterval = 30 * 60
             finished[hash] = FinishedResult(activityID: current.activityID, leavesAt: .now.addingTimeInterval(showsFor))
             finish(current, with: .finished, keepFor: showsFor)
+        } else if item.hasFileError {
+            current.state.stateText = item.statusLine
+            finish(current, with: .failed, keepFor: 30 * 60)
         } else if item.status == .stopped {
             finish(current, with: .paused, keepFor: 2 * 60)
         } else {

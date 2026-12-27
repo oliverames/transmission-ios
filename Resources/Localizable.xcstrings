@@ -11,6 +11,9 @@
         }
       }
     },
+    "“%@” and its rules are deleted. Its transfers and their files stay." : {
+
+    },
     "\"%@\" finished and is in Transmission's Downloads folder, but it could not be copied to \"%@\". %@" : {
       "comment" : "The last variable is a sentence from iOS about what went wrong.",
       "localizations" : {
@@ -234,7 +237,26 @@
       }
     },
     "%lld more transfers" : {
-
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld more transfer"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld more transfers"
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "%lld of %lld" : {
       "comment" : "Peers exchanging data, out of all connected ones.",
@@ -251,8 +273,30 @@
       "localizations" : {
         "en" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$lld of %2$lld files checked"
+            "state" : "translated",
+            "value" : "%1$lld of %#@files@ checked"
+          },
+          "substitutions" : {
+            "files" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg file"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg files"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -432,9 +476,6 @@
     "Add Magnet" : {
 
     },
-    "Add Magnet Link" : {
-
-    },
     "Add Rule" : {
 
     },
@@ -585,6 +626,9 @@
     "Check Shown" : {
 
     },
+    "Check the spelling or try a new search." : {
+
+    },
     "Checking existing data" : {
 
     },
@@ -609,13 +653,13 @@
     "Clear Log" : {
 
     },
+    "Clear the message log?" : {
+
+    },
     "Close" : {
 
     },
     "Collapse %@" : {
-
-    },
-    "Collecting live speed telemetry…" : {
 
     },
     "Color" : {
@@ -699,9 +743,6 @@
     "Create" : {
 
     },
-    "Create a Torrent" : {
-
-    },
     "Create Torrent File" : {
 
     },
@@ -741,7 +782,13 @@
     "Default Seeding Limits" : {
 
     },
+    "Delete" : {
+
+    },
     "Delete .torrent File After Adding" : {
+
+    },
+    "Delete This Group?" : {
 
     },
     "Delete Transmission's File (%@)" : {
@@ -780,6 +827,17 @@
     "Download %@" : {
 
     },
+    "Download %@, highest %@. Upload %@, highest %@." : {
+      "comment" : "Read aloud for the speed graph: the speed now and the highest one shown.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Download %1$@, highest %2$@. Upload %3$@, highest %4$@."
+          }
+        }
+      }
+    },
     "Download %@, upload %@, %@" : {
       "comment" : "Two speeds, then such as 2 active, 1 paused.",
       "localizations" : {
@@ -816,6 +874,9 @@
 
     },
     "Download speed %@" : {
+
+    },
+    "Download Stopped" : {
 
     },
     "Download to a New Folder" : {
@@ -868,10 +929,10 @@
     "Downloading in the background" : {
 
     },
-    "Downloading Time" : {
+    "Downloading the torrent file…" : {
 
     },
-    "Downloading torrent metadata…" : {
+    "Downloading Time" : {
 
     },
     "Downloads" : {
@@ -980,9 +1041,6 @@
 
     },
     "Free Space" : {
-
-    },
-    "Friday" : {
 
     },
     "From" : {
@@ -1300,9 +1358,6 @@
     "Max Peers: %lld" : {
 
     },
-    "MB/s" : {
-
-    },
     "Message Log" : {
 
     },
@@ -1313,9 +1368,6 @@
 
     },
     "Missing" : {
-
-    },
-    "Monday" : {
 
     },
     "More" : {
@@ -1411,6 +1463,9 @@
     "No peers found" : {
 
     },
+    "No Results for “%@”" : {
+
+    },
     "No Seeding Transfers" : {
 
     },
@@ -1495,6 +1550,9 @@
     "Only Check This" : {
 
     },
+    "Only the transfers of the chosen filter were searched." : {
+
+    },
     "Only this device is allowed now. Add the addresses of your other devices, such as 192.168.1.*." : {
 
     },
@@ -1505,9 +1563,6 @@
 
     },
     "Open & seed immediately" : {
-
-    },
-    "Open File" : {
 
     },
     "Open Magnet Link" : {
@@ -1536,10 +1591,10 @@
     "Open Torrent Address…" : {
 
     },
-    "Open Torrent File…" : {
+    "Open Torrent File" : {
 
     },
-    "Open Torrent URL…" : {
+    "Open Torrent File…" : {
 
     },
     "Open Transfer" : {
@@ -1818,10 +1873,32 @@
     "Remove \"%@\"?" : {
 
     },
+    "Remove %lld completed transfers from the list?" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Remove %lld completed transfer from the list?"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Remove %lld completed transfers from the list?"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "Remove %lld transfers?" : {
 
     },
-    "Remove All Completed From List" : {
+    "Remove All Completed From List…" : {
 
     },
     "Remove and Delete File (%@)" : {
@@ -1920,9 +1997,6 @@
     "Safer to post or send to someone" : {
 
     },
-    "Saturday" : {
-
-    },
     "Save" : {
 
     },
@@ -1933,6 +2007,9 @@
 
     },
     "Schedule" : {
+
+    },
+    "Search All Transfers" : {
 
     },
     "Search transfers, hashes, trackers" : {
@@ -2108,6 +2185,9 @@
     "Source tag (optional)" : {
 
     },
+    "Speed graph" : {
+
+    },
     "Speed Limit" : {
 
     },
@@ -2222,9 +2302,6 @@
     "Stops the screen from locking while transfers are active and the app is open." : {
 
     },
-    "Sunday" : {
-
-    },
     "Teal" : {
 
     },
@@ -2270,6 +2347,9 @@
     "The files stay in %@ unless you delete them too. Deleting can't be undone." : {
 
     },
+    "The graph starts in a moment." : {
+
+    },
     "The last pieces often take longest, because each one is asked of one person at a time." : {
 
     },
@@ -2311,16 +2391,19 @@
     "The torrent file is empty." : {
 
     },
-    "The tracker list was not changed. Check that every address is a valid HTTP, HTTPS or UDP announce URL." : {
-
-    },
     "The tracker reported: %@" : {
 
     },
     "The trackers know of no peers" : {
 
     },
+    "The trackers were not changed. Every address must be complete and start with http, https or udp." : {
+
+    },
     "The web interface could not be announced with Bonjour." : {
+
+    },
+    "Their files stay where they are. Transfers that are still seeding stay in the list." : {
 
     },
     "There is not enough space to move this. Nothing was moved, and the transfer is paused." : {
@@ -2362,6 +2445,12 @@
     "This folder contains the app's Downloads folder. Choose a file or folder inside it instead." : {
 
     },
+    "This is not a complete magnet link. Copy the whole link, which starts with magnet:?" : {
+
+    },
+    "This is not a torrent file." : {
+
+    },
     "This Name Can't Be Used" : {
 
     },
@@ -2369,9 +2458,6 @@
 
     },
     "This transfer is no longer in the list. Nothing was moved." : {
-
-    },
-    "Thursday" : {
 
     },
     "Tier %lld" : {
@@ -2540,9 +2626,6 @@
       }
     },
     "Trying to reach peers" : {
-
-    },
-    "Tuesday" : {
 
     },
     "Turn On by Schedule" : {
@@ -2729,9 +2812,6 @@
 
     },
     "Web Seeds (%lld)" : {
-
-    },
-    "Wednesday" : {
 
     },
     "Where Downloads Go" : {

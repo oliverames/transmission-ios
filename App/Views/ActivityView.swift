@@ -1,4 +1,3 @@
-import Charts
 import SwiftUI
 
 struct ActivityView: View {
@@ -45,13 +44,13 @@ struct ActivityView: View {
                     label: "Download",
                     value: TRFormat.speed(store.totalDownloadSpeed),
                     symbol: "arrow.down.circle.fill",
-                    color: TransmissionTheme.downloadingBlue
+                    color: TransmissionTheme.downloadingText
                 )
                 speedTile(
                     label: "Upload",
                     value: TRFormat.speed(store.totalUploadSpeed),
                     symbol: "arrow.up.circle.fill",
-                    color: TransmissionTheme.seedingGreen
+                    color: TransmissionTheme.seedingText
                 )
             }
 
@@ -71,7 +70,7 @@ struct ActivityView: View {
                     .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.glass)
-                .tint(store.settings.altSpeedEnabled ? TransmissionTheme.turtleTeal : .primary)
+                .tint(store.settings.altSpeedEnabled ? TransmissionTheme.turtleText : .primary)
             }
         }
         .padding(16)
@@ -95,79 +94,11 @@ struct ActivityView: View {
 
     private var speedChartCard: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("Real-Time Throughput")
-                    .font(.subheadline.weight(.semibold))
-                Spacer()
-                HStack(spacing: 12) {
-                    HStack(spacing: 4) {
-                        Circle().fill(TransmissionTheme.downloadingBlue).frame(width: 7, height: 7)
-                        Text("Down")
-                    }
-                    HStack(spacing: 4) {
-                        Circle().fill(TransmissionTheme.seedingGreen).frame(width: 7, height: 7)
-                        Text("Up")
-                    }
-                }
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(.secondary)
-            }
+            SpeedChartHeader(title: "Real-Time Throughput")
 
             if store.globalSpeedHistory.count >= 2 {
-                Chart {
-                    ForEach(store.globalSpeedHistory) { sample in
-                        AreaMark(
-                            x: .value("Time", sample.timestamp),
-                            y: .value("Download", Double(sample.downloadBytesPerSec) / 1_000_000.0),
-                            series: .value("Series", "DownloadArea"),
-                            stacking: .unstacked
-                        )
-                        .foregroundStyle(
-                            LinearGradient(
-                                colors: [TransmissionTheme.downloadingBlue.opacity(0.24), TransmissionTheme.downloadingBlue.opacity(0.02)],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            )
-                        )
-                        .interpolationMethod(.monotone)
-
-                        LineMark(
-                            x: .value("Time", sample.timestamp),
-                            y: .value("Download", Double(sample.downloadBytesPerSec) / 1_000_000.0),
-                            series: .value("Series", "Download")
-                        )
-                        .foregroundStyle(TransmissionTheme.downloadingBlue)
-                        .lineStyle(StrokeStyle(lineWidth: 2.2, lineCap: .round))
-                        .interpolationMethod(.monotone)
-
-                        AreaMark(
-                            x: .value("Time", sample.timestamp),
-                            y: .value("Upload", Double(sample.uploadBytesPerSec) / 1_000_000.0),
-                            series: .value("Series", "UploadArea"),
-                            stacking: .unstacked
-                        )
-                        .foregroundStyle(
-                            LinearGradient(
-                                colors: [TransmissionTheme.seedingGreen.opacity(0.20), TransmissionTheme.seedingGreen.opacity(0.02)],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            )
-                        )
-                        .interpolationMethod(.monotone)
-
-                        LineMark(
-                            x: .value("Time", sample.timestamp),
-                            y: .value("Upload", Double(sample.uploadBytesPerSec) / 1_000_000.0),
-                            series: .value("Series", "Upload")
-                        )
-                        .foregroundStyle(TransmissionTheme.seedingGreen)
-                        .lineStyle(StrokeStyle(lineWidth: 2.0, lineCap: .round))
-                        .interpolationMethod(.monotone)
-                    }
-                }
-                .chartYAxisLabel("MB/s")
-                .chartXAxis(.hidden)
-                .frame(height: 170)
+                SpeedChart(samples: store.globalSpeedHistory)
+                    .frame(height: 170)
             } else {
                 Text("Start a transfer to see live bandwidth history.")
                     .font(.callout)
@@ -186,49 +117,47 @@ struct ActivityView: View {
             Text("iOS Background & Live Activity")
                 .font(.subheadline.weight(.semibold))
 
-            HStack(spacing: 8) {
-                Label("Background Transfers", systemImage: "arrow.down.circle.dotted")
-                    .font(.subheadline)
-                    .lineLimit(1)
-                    .layoutPriority(1)
-                Spacer(minLength: 4)
+            integration("Background Transfers", icon: "arrow.down.circle.dotted") {
                 Text(store.backgroundCoordinator.backgroundStatusSummary)
                     .font(.caption.weight(.medium))
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
             }
 
             Divider()
 
-            HStack(spacing: 8) {
-                Label("Live Activity", systemImage: "platter.filled.top.and.arrow.up.iphone")
-                    .font(.subheadline)
-                    .lineLimit(1)
-                    .layoutPriority(1)
-                Spacer(minLength: 4)
+            integration("Live Activity", icon: "platter.filled.top.and.arrow.up.iphone") {
                 Text(store.liveActivity.lastStatusNote)
                     .font(.caption.weight(.medium))
-                    .foregroundStyle(store.liveActivity.isActivityActive ? TransmissionTheme.seedingGreen : .secondary)
-                    .lineLimit(1)
+                    .foregroundStyle(store.liveActivity.isActivityActive ? TransmissionTheme.seedingText : .secondary)
             }
 
             Divider()
 
-            HStack(spacing: 8) {
-                Label("Port Forwarding", systemImage: "network")
-                    .font(.subheadline)
-                    .lineLimit(1)
-                    .layoutPriority(1)
-                Spacer(minLength: 4)
+            integration("Port Forwarding", icon: "network") {
                 Text(portForwardingLabel)
                     .font(.caption.monospacedDigit().weight(.medium))
-                    .foregroundStyle(store.portForwardingState == .mapped ? TransmissionTheme.seedingGreen : .secondary)
-                    .lineLimit(1)
+                    .foregroundStyle(store.portForwardingState == .mapped ? TransmissionTheme.seedingText : .secondary)
             }
         }
         .labelReservedIconWidth(iconWidth)
         .padding(16)
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+    }
+
+    private func integration(_ name: LocalizedStringKey, icon: String, @ViewBuilder status: () -> some View) -> some View {
+        let isStacked = dynamicTypeSize.isAccessibilitySize
+        let layout = isStacked
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
+        return layout {
+            Label(name, systemImage: icon)
+                .font(.subheadline)
+                .layoutPriority(1)
+            if !isStacked { Spacer(minLength: 4) }
+            status()
+                .multilineTextAlignment(isStacked ? .leading : .trailing)
+        }
+        .accessibilityElement(children: .combine)
     }
 
     private var portForwardingLabel: String {
@@ -245,32 +174,21 @@ struct ActivityView: View {
         VStack(alignment: .leading, spacing: 10) {
             Text(title)
                 .font(.subheadline.weight(.semibold))
-            statRow("Downloaded", TRFormat.bytes(stats.downloadedBytes))
+            InfoRow("Downloaded", TRFormat.bytes(stats.downloadedBytes))
             Divider()
-            statRow("Uploaded", TRFormat.bytes(stats.uploadedBytes))
+            InfoRow("Uploaded", TRFormat.bytes(stats.uploadedBytes))
             Divider()
-            statRow("Share Ratio", TRFormat.ratio(stats.ratio))
+            InfoRow("Share Ratio", TRFormat.ratio(stats.ratio))
             Divider()
-            statRow("Time Active", TRFormat.duration(stats.secondsActive))
+            InfoRow("Time Active", TRFormat.duration(stats.secondsActive))
             Divider()
-            statRow("Torrents Added", stats.filesAdded.formatted())
+            InfoRow("Torrents Added", stats.filesAdded.formatted())
             if stats.sessionCount > 1 {
                 Divider()
-                statRow("Sessions Started", stats.sessionCount.formatted())
+                InfoRow("Sessions Started", stats.sessionCount.formatted())
             }
         }
         .padding(16)
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-    }
-
-    private func statRow(_ label: LocalizedStringKey, _ value: String) -> some View {
-        HStack {
-            Text(label)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-            Spacer()
-            Text(value)
-                .font(.subheadline.monospacedDigit().weight(.medium))
-        }
     }
 }

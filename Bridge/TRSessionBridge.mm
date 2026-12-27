@@ -15,7 +15,6 @@
 #include <memory>
 #include <mutex>
 #include <string>
-#include <unordered_set>
 #include <vector>
 
 #include <libtransmission/announce-list.h>
@@ -571,7 +570,6 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
     tr_session* _session;
     NSString* _configDir;
     NSString* _defaultDownloadDir;
-    std::unordered_set<tr_torrent_id_t> _sequentialTorrentIds;
     std::shared_ptr<TRFileChecker> _checker;
 }
 
@@ -1310,7 +1308,7 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
     snap.hasMetadata = tr_torrentHasMetadata(tor) ? YES : NO;
     snap.isFinished = st.finished ? YES : NO;
     snap.isStalled = st.is_stalled ? YES : NO;
-    snap.isSequentialDownload = (_sequentialTorrentIds.count(st.id) > 0) ? YES : NO;
+    snap.isSequentialDownload = TRIsSequential(tor) ? YES : NO;
     snap.canManualAnnounce = tr_torrentCanManualUpdate(tor) ? YES : NO;
 
     snap.totalSize = view.total_size;
@@ -1392,39 +1390,6 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
     return snap;
 }
 
-/// The public C API has no getter for sequential download, so ask through RPC. The engine persists the
-/// flag, and the web client can change it too. Call with `_sessionMutex` held.
-- (void)refreshSequentialTorrentIds
-{
-    using namespace std::literals;
-    std::unordered_set<tr_torrent_id_t> ids;
-    tr_rpc_request_exec(
-        _session,
-        R"({"jsonrpc":"2.0","id":1,"method":"torrent_get","params":{"fields":["id","sequential_download"]}})"sv,
-        [&ids](tr_variant&& response)
-        {
-            auto const* const map = response.get_if<tr_variant::Map>();
-            auto const* const result = map != nullptr ? map->find_if<tr_variant::Map>(TR_KEY_result) : nullptr;
-            auto const* const list = result != nullptr ? result->find_if<tr_variant::Vector>(TR_KEY_torrents) : nullptr;
-            if (list == nullptr)
-            {
-                return;
-            }
-            for (auto const& entry : *list)
-            {
-                auto const* const torrent = entry.get_if<tr_variant::Map>();
-                if (torrent != nullptr && torrent->value_if<bool>(TR_KEY_sequential_download).value_or(false))
-                {
-                    if (auto const tid = torrent->value_if<int64_t>(TR_KEY_id); tid)
-                    {
-                        ids.insert(static_cast<tr_torrent_id_t>(*tid));
-                    }
-                }
-            }
-        });
-    _sequentialTorrentIds = std::move(ids);
-}
-
 - (NSArray<TRTorrentSnapshot*>*)allTorrents
 {
     auto const lock = std::lock_guard{ _sessionMutex };
@@ -1449,7 +1414,6 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
         return @[];
     }
 
-    [self refreshSequentialTorrentIds];
     auto const stats = tr_torrentStat(torrents.data(), torrents.size());
     NSMutableArray<TRTorrentSnapshot*>* result = [NSMutableArray arrayWithCapacity:torrents.size()];
     for (size_t i = 0; i < torrents.size() && i < stats.size(); ++i)
@@ -1475,7 +1439,6 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
         return nil;
     }
 
-    [self refreshSequentialTorrentIds];
     auto const st = tr_torrentStat(tor);
     return [self snapshotForTorrent:tor stat:st];
 }
@@ -2322,7 +2285,7 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
     auto const lock = std::lock_guard{ _sessionMutex };
     if (_session != nullptr)
     {
-        tr_sessionClearStats(_session);
+        TRClearStats(_session);
     }
 }
 

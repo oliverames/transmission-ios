@@ -6,6 +6,7 @@ struct MessageLogView: View {
     @State private var searchText = ""
     @State private var filterSeverity: LogSeverity? = nil
     @State private var copyCount = 0
+    @State private var isConfirmingClear = false
     @State private var showsCopied = false
 
     private var visibleEntries: [LogEntryItem] {
@@ -25,7 +26,9 @@ struct MessageLogView: View {
         @Bindable var store = store
 
         List {
-            if visibleEntries.isEmpty {
+            if visibleEntries.isEmpty, !searchText.isEmpty {
+                ContentUnavailableView.search(text: searchText)
+            } else if visibleEntries.isEmpty {
                 ContentUnavailableView(
                     "No Log Messages",
                     systemImage: "text.alignleft",
@@ -147,11 +150,15 @@ struct MessageLogView: View {
                 .disabled(store.logEntries.isEmpty)
 
                 Button(role: .destructive) {
-                    store.clearLogs()
+                    isConfirmingClear = true
                 } label: {
                     Label("Clear Log", systemImage: "trash")
                 }
                 .disabled(store.logEntries.isEmpty)
+                .confirmationDialog("Clear the message log?", isPresented: $isConfirmingClear, titleVisibility: .visible) {
+                    Button("Clear Log", role: .destructive) { store.clearLogs() }
+                    Button("Cancel", role: .cancel) {}
+                }
             }
         }
     }

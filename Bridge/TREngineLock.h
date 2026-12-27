@@ -5,6 +5,7 @@
 #include <string>
 
 struct tr_session;
+struct tr_torrent;
 
 /// Holds the engine's own session lock. The engine frees removed torrents on its session thread while holding
 /// this lock, so a `tr_torrent*` is only safe to use while we hold it too. Returns an empty lock without a session.
@@ -14,7 +15,7 @@ struct tr_session;
 /// Never call this while holding the engine's lock.
 void TRWaitForEngine(tr_session* session);
 
-/// Writes the progress of every transfer to its resume file, and the list of transfers. The engine itself does this
+/// Writes the progress of every transfer to its resume file, the list of transfers and the statistics. The engine itself does this
 /// only every six minutes and when it closes, and iOS can end a suspended app without closing anything.
 void TRSaveTransfers(tr_session* session);
 
@@ -23,6 +24,12 @@ void TRSaveTransfersAfterQueuedWork(tr_session* session);
 
 /// Writes only the list of transfers, once the queued work is done.
 void TRSaveTransferListAfterQueuedWork(tr_session* session);
+
+/// Clears the totals of all sessions, also on disk, so they don't come back when iOS ends the app.
+void TRClearStats(tr_session* session);
+
+/// The public API can set this but not read it. Hold the engine's lock.
+[[nodiscard]] bool TRIsSequential(tr_torrent const* torrent);
 
 /// Moves a transfer and its files on the session thread, saves the result, and reports it from that thread.
 /// The engine refuses if the folder has files with the same names, so check for them first to offer a choice.

@@ -44,8 +44,10 @@ struct TorrentInspectorView: View {
     @State private var newTrackerURL = ""
     @State private var isShowingEditTrackers = false
     @State private var editableTrackerText = ""
+    @State private var trackerListWasRefused = false
     @State private var pendingRename: RenameRequest? = nil
     @State private var fileFilter = ""
+    @State private var collapsedFolders: Set<String> = []
     @State private var previewedFile: PreviewedFile?
     @State private var unshownFile: PreviewedFile?
     @State private var sharedFile: PreviewedFile?
@@ -118,10 +120,12 @@ struct TorrentInspectorView: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                 Button("Add") {
-                    if !store.addTracker(newTrackerURL, for: item.id) {
+                    if store.addTracker(newTrackerURL, for: item.id) {
+                        newTrackerURL = ""
+                    } else {
+                        // The address stays for the next try.
                         store.activeAlertMessage = String(localized: "That tracker was not added. Its address must start with http, https or udp.")
                     }
-                    newTrackerURL = ""
                 }
                 Button("Cancel", role: .cancel) { newTrackerURL = "" }
             } message: {
@@ -134,6 +138,12 @@ struct TorrentInspectorView: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .padding(.horizontal)
+                        if trackerListWasRefused {
+                            Text("The trackers were not changed. Every address must be complete and start with http, https or udp.")
+                                .font(.caption)
+                                .foregroundStyle(TransmissionTheme.errorText)
+                                .padding(.horizontal)
+                        }
                         TextEditor(text: $editableTrackerText)
                             .font(.system(.callout, design: .monospaced))
                             .textInputAutocapitalization(.never)
@@ -148,8 +158,8 @@ struct TorrentInspectorView: View {
                         }
                         ToolbarItem(placement: .confirmationAction) {
                             Button("Save") {
-                                store.setTrackerList(editableTrackerText, for: item.id)
-                                isShowingEditTrackers = false
+                                trackerListWasRefused = !store.setTrackerList(editableTrackerText, for: item.id)
+                                if !trackerListWasRefused { isShowingEditTrackers = false }
                             }
                             .fontWeight(.semibold)
                         }
@@ -209,7 +219,7 @@ struct TorrentInspectorView: View {
             if item.hasFileError {
                 Text(item.statusLine)
                     .font(.subheadline)
-                    .foregroundStyle(TransmissionTheme.errorRed)
+                    .foregroundStyle(TransmissionTheme.errorText)
             } else {
                 searchNote(item)
             }
@@ -296,7 +306,7 @@ struct TorrentInspectorView: View {
             Label(TRFormat.compactSpeed(speed), systemImage: item.isComplete ? "arrow.up" : "arrow.down")
                 .labelStyle(CompactSpeedLabelStyle())
                 .font(.headline.monospacedDigit())
-                .foregroundStyle(item.isComplete ? TransmissionTheme.seedingGreen : TransmissionTheme.downloadingBlue)
+                .foregroundStyle(item.isComplete ? TransmissionTheme.seedingText : TransmissionTheme.downloadingText)
                 .accessibilityLabel(item.isComplete
                     ? "Upload speed \(TRFormat.compactSpeed(speed))"
                     : "Download speed \(TRFormat.compactSpeed(speed))")
@@ -498,81 +508,13 @@ struct TorrentInspectorView: View {
 
             let samples = store.torrentSpeedHistory[item.id] ?? []
             VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Text("Transfer Speed")
-                        .font(.subheadline.weight(.semibold))
-                    Spacer()
-                    HStack(spacing: 12) {
-                        HStack(spacing: 4) {
-                            Circle().fill(TransmissionTheme.downloadingBlue).frame(width: 7, height: 7)
-                            Text("Down")
-                        }
-                        HStack(spacing: 4) {
-                            Circle().fill(TransmissionTheme.seedingGreen).frame(width: 7, height: 7)
-                            Text("Up")
-                        }
-                    }
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                }
+                SpeedChartHeader(title: "Transfer Speed")
 
                 if samples.count >= 2 {
-                    Chart {
-                        ForEach(samples) { s in
-                            AreaMark(
-                                x: .value("Time", s.timestamp),
-                                y: .value("Download", Double(s.downloadBytesPerSec) / 1_000_000.0),
-                                series: .value("Series", "DownloadArea"),
-                                stacking: .unstacked
-                            )
-                            .foregroundStyle(
-                                LinearGradient(
-                                    colors: [TransmissionTheme.downloadingBlue.opacity(0.24), TransmissionTheme.downloadingBlue.opacity(0.02)],
-                                    startPoint: .top,
-                                    endPoint: .bottom
-                                )
-                            )
-                            .interpolationMethod(.monotone)
-
-                            LineMark(
-                                x: .value("Time", s.timestamp),
-                                y: .value("Download", Double(s.downloadBytesPerSec) / 1_000_000.0),
-                                series: .value("Series", "Download")
-                            )
-                            .foregroundStyle(TransmissionTheme.downloadingBlue)
-                            .lineStyle(StrokeStyle(lineWidth: 2.2, lineCap: .round))
-                            .interpolationMethod(.monotone)
-
-                            AreaMark(
-                                x: .value("Time", s.timestamp),
-                                y: .value("Upload", Double(s.uploadBytesPerSec) / 1_000_000.0),
-                                series: .value("Series", "UploadArea"),
-                                stacking: .unstacked
-                            )
-                            .foregroundStyle(
-                                LinearGradient(
-                                    colors: [TransmissionTheme.seedingGreen.opacity(0.20), TransmissionTheme.seedingGreen.opacity(0.02)],
-                                    startPoint: .top,
-                                    endPoint: .bottom
-                                )
-                            )
-                            .interpolationMethod(.monotone)
-
-                            LineMark(
-                                x: .value("Time", s.timestamp),
-                                y: .value("Upload", Double(s.uploadBytesPerSec) / 1_000_000.0),
-                                series: .value("Series", "Upload")
-                            )
-                            .foregroundStyle(TransmissionTheme.seedingGreen)
-                            .lineStyle(StrokeStyle(lineWidth: 2.0, lineCap: .round))
-                            .interpolationMethod(.monotone)
-                        }
-                    }
-                    .chartYAxisLabel("MB/s")
-                    .chartXAxis(.hidden)
-                    .frame(height: 150)
+                    SpeedChart(samples: samples)
+                        .frame(height: 150)
                 } else {
-                    Text("Collecting live speed telemetry…")
+                    Text("The graph starts in a moment.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, minHeight: 80)
@@ -582,50 +524,50 @@ struct TorrentInspectorView: View {
             .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
 
             infoCard(title: "Progress & Integrity") {
-                infoRow("State", item.status.label)
+                InfoRow("State", item.status.label)
                 Divider()
-                infoRow("Have", String(localized: "\(TRFormat.bytes(item.haveValid)) verified"))
+                InfoRow("Have", String(localized: "\(TRFormat.bytes(item.haveValid)) verified"))
                 Divider()
-                infoRow("Remaining", TRFormat.bytes(item.leftUntilDone))
+                InfoRow("Remaining", TRFormat.bytes(item.leftUntilDone))
                 Divider()
-                infoRow("Downloaded", TRFormat.bytes(item.downloadedEver))
+                InfoRow("Downloaded", TRFormat.bytes(item.downloadedEver))
                 Divider()
-                infoRow("Uploaded", TRFormat.bytes(item.uploadedEver))
+                InfoRow("Uploaded", TRFormat.bytes(item.uploadedEver))
                 Divider()
-                infoRow("Failed Hash", TRFormat.bytes(item.corruptEver))
+                InfoRow("Failed Hash", TRFormat.bytes(item.corruptEver))
             }
 
             infoCard(title: "Dates & Duration") {
-                infoRow("Added", item.addedDate?.formatted(date: .abbreviated, time: .shortened) ?? "-")
+                InfoRow("Added", item.addedDate?.formatted(date: .abbreviated, time: .shortened) ?? "-")
                 Divider()
-                infoRow("Completed", item.doneDate?.formatted(date: .abbreviated, time: .shortened) ?? "-")
+                InfoRow("Completed", item.doneDate?.formatted(date: .abbreviated, time: .shortened) ?? "-")
                 Divider()
-                infoRow("Last Activity", item.activityDate?.formatted(date: .abbreviated, time: .shortened) ?? "-")
+                InfoRow("Last Activity", item.activityDate?.formatted(date: .abbreviated, time: .shortened) ?? "-")
                 Divider()
-                infoRow("Downloading Time", TRFormat.duration(item.secondsDownloading))
+                InfoRow("Downloading Time", TRFormat.duration(item.secondsDownloading))
                 Divider()
-                infoRow("Seeding Time", TRFormat.duration(item.secondsSeeding))
+                InfoRow("Seeding Time", TRFormat.duration(item.secondsSeeding))
             }
 
             infoCard(title: "Torrent Info") {
-                infoRow("Pieces", item.hasMetadata ? "\(item.pieceCount.formatted()) × \(TRFormat.pieceSize(item.pieceSize))" : String(localized: "Pending metadata"))
+                InfoRow("Pieces", item.hasMetadata ? "\(item.pieceCount.formatted()) × \(TRFormat.pieceSize(item.pieceSize))" : String(localized: "Pending metadata"))
                 Divider()
-                infoRow("Total Size", TRFormat.bytes(item.totalSize))
+                InfoRow("Total Size", TRFormat.bytes(item.totalSize))
                 Divider()
-                infoRow("Selected Size", TRFormat.bytes(item.sizeWhenDone))
+                InfoRow("Selected Size", TRFormat.bytes(item.sizeWhenDone))
                 Divider()
-                infoRow("Privacy", item.isPrivate ? String(localized: "Private (DHT/PEX disabled)") : String(localized: "Public torrent"))
+                InfoRow("Privacy", item.isPrivate ? String(localized: "Private (DHT/PEX disabled)") : String(localized: "Public torrent"))
                 if !item.creator.isEmpty {
                     Divider()
-                    infoRow("Creator", item.creator)
+                    InfoRow("Creator", item.creator)
                 }
                 if let created = item.dateCreated {
                     Divider()
-                    infoRow("Created On", created.formatted(date: .abbreviated, time: .shortened))
+                    InfoRow("Created On", created.formatted(date: .abbreviated, time: .shortened))
                 }
                 if !item.source.isEmpty {
                     Divider()
-                    infoRow("Source", item.source)
+                    InfoRow("Source", item.source)
                 }
             }
 
@@ -712,7 +654,7 @@ struct TorrentInspectorView: View {
     private func filesSection(_ item: TorrentItem) -> some View {
         let files = store.files(for: item.id)
         let shown = files.filter { $0.name.matchesFilter(fileFilter) }
-        let nodes = FileTreeNode.buildTree(from: shown)
+        let rows = FileTreeNode.buildTree(from: shown).rows(collapsed: collapsedFolders)
         let size = shown.count == files.count ? item.totalSize : shown.reduce(0) { $0 + $1.length }
 
         return VStack(spacing: 12) {
@@ -746,12 +688,14 @@ struct TorrentInspectorView: View {
                 .padding(.horizontal, 4)
 
                 LazyVStack(spacing: 8) {
-                    ForEach(nodes) { node in
+                    ForEach(rows) { row in
                         FileNodeRow(
                             torrentID: item.id,
-                            node: node,
+                            node: row.node,
                             isOnlyFile: files.count == 1,
-                            depth: 0,
+                            depth: row.depth,
+                            isExpanded: !collapsedFolders.contains(row.id),
+                            onToggle: { collapsedFolders.formSymmetricDifference([row.id]) },
                             onPreview: { fileIndex in
                                 preview(fileIndex, of: item, files: files)
                             },
@@ -818,7 +762,7 @@ struct TorrentInspectorView: View {
                             if ws.downloadBytesPerSec > 0 {
                                 Text(TRFormat.compactSpeed(ws.downloadBytesPerSec))
                                     .font(.caption.monospacedDigit().weight(.semibold))
-                                    .foregroundStyle(TransmissionTheme.downloadingBlue)
+                                    .foregroundStyle(TransmissionTheme.downloadingText)
                             }
                         }
                     }
@@ -868,12 +812,12 @@ struct TorrentInspectorView: View {
                                 if peer.rateToClient > 0 {
                                     Text(verbatim: "↓ \(TRFormat.compactSpeed(peer.rateToClient))")
                                         .font(.caption2.monospacedDigit().weight(.semibold))
-                                        .foregroundStyle(TransmissionTheme.downloadingBlue)
+                                        .foregroundStyle(TransmissionTheme.downloadingText)
                                 }
                                 if peer.rateToPeer > 0 {
                                     Text(verbatim: "↑ \(TRFormat.compactSpeed(peer.rateToPeer))")
                                         .font(.caption2.monospacedDigit().weight(.semibold))
-                                        .foregroundStyle(TransmissionTheme.seedingGreen)
+                                        .foregroundStyle(TransmissionTheme.seedingText)
                                 }
                             }
 
@@ -931,6 +875,7 @@ struct TorrentInspectorView: View {
 
                     Button {
                         editableTrackerText = store.trackerListString(for: item.id)
+                        trackerListWasRefused = false
                         isShowingEditTrackers = true
                     } label: {
                         Label("Edit", systemImage: "pencil")
@@ -976,7 +921,7 @@ struct TorrentInspectorView: View {
 
                                 Text(tracker.statusText)
                                     .font(.caption)
-                                    .foregroundStyle(tracker.hasAnnounced && !tracker.lastAnnounceSucceeded ? TransmissionTheme.errorRed : .secondary)
+                                    .foregroundStyle(tracker.hasAnnounced && !tracker.lastAnnounceSucceeded ? TransmissionTheme.errorText : .secondary)
 
                                 HStack(spacing: 14) {
                                     if tracker.seederCount >= 0 {
@@ -1021,27 +966,17 @@ struct TorrentInspectorView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
-
-    private func infoRow(_ label: LocalizedStringKey, _ value: String) -> some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text(label)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-            Spacer(minLength: 12)
-            Text(value)
-                .font(.subheadline.monospacedDigit())
-                .multilineTextAlignment(.trailing)
-        }
-    }
 }
 
-// MARK: - Recursive File Tree Row
+// MARK: - File Row
 
 private struct FileNodeRow: View {
     let torrentID: Int
     let node: FileTreeNode
     let isOnlyFile: Bool
     let depth: Int
+    let isExpanded: Bool
+    let onToggle: () -> Void
     let onPreview: (Int) -> Void
     let onCheckOnly: ([Int]) -> Void
     let onRename: (String, Bool) -> Void
@@ -1049,51 +984,34 @@ private struct FileNodeRow: View {
     @Environment(TransmissionStore.self) private var store
     @Environment(\.openURL) private var openURL
     @Environment(\.dynamicTypeSize) private var typeSize
-    @State private var isExpanded = true
     @ScaledMetric(relativeTo: .caption2) private var arrowWidth = 10.0
     @ScaledMetric(relativeTo: .body) private var iconWidth = 22.0
 
     var body: some View {
-        VStack(spacing: 6) {
-            Group {
-                if typeSize.isAccessibilitySize {
-                    // Beside the controls, the largest text has no room for a whole word.
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack(spacing: 10) {
-                            controls
-                            Spacer(minLength: 4)
-                            FileMenu(commands: commands).equatable()
-                        }
-                        details
-                    }
-                } else {
+        Group {
+            if typeSize.isAccessibilitySize {
+                // Beside the controls, the largest text has no room for a whole word.
+                VStack(alignment: .leading, spacing: 10) {
                     HStack(spacing: 10) {
                         controls
-                        details
                         Spacer(minLength: 4)
                         FileMenu(commands: commands).equatable()
                     }
+                    details
                 }
-            }
-            .padding(12)
-            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .contentShape(.contextMenuPreview, .rect(cornerRadius: 14))
-            .contextMenu { commands.equatable() }
-
-            if node.isFolder && isExpanded {
-                ForEach(node.children) { child in
-                    FileNodeRow(
-                        torrentID: torrentID,
-                        node: child,
-                        isOnlyFile: isOnlyFile,
-                        depth: depth + 1,
-                        onPreview: onPreview,
-                        onCheckOnly: onCheckOnly,
-                        onRename: onRename
-                    )
+            } else {
+                HStack(spacing: 10) {
+                    controls
+                    details
+                    Spacer(minLength: 4)
+                    FileMenu(commands: commands).equatable()
                 }
             }
         }
+        .padding(12)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .contentShape(.contextMenuPreview, .rect(cornerRadius: 14))
+        .contextMenu { commands.equatable() }
     }
 
     /// As on the Mac, there is nothing to choose for a finished file or the only one.
@@ -1121,10 +1039,10 @@ private struct FileNodeRow: View {
 
         if node.isFolder {
             Button {
-                withAnimation(.snappy) { isExpanded.toggle() }
+                withAnimation(.snappy, onToggle)
             } label: {
                 HStack(spacing: 5) {
-                    Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
+                    Image(systemName: isExpanded ? "chevron.down" : "chevron.forward")
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(.tertiary)
                         .frame(width: arrowWidth)
@@ -1166,7 +1084,7 @@ private struct FileNodeRow: View {
             if let index = node.fileIndex {
                 onPreview(index)
             } else {
-                withAnimation(.snappy) { isExpanded.toggle() }
+                withAnimation(.snappy, onToggle)
             }
         }
         .accessibilityElement(children: .combine)
