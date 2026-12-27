@@ -39,7 +39,9 @@ struct FolderChoices: View {
         .task { reload() }
         .alert("New Folder", isPresented: $isNaming) {
             TextField("Name", text: $newName)
+                .autocorrectionDisabled()
             Button("Add") { addFolder() }
+                .disabled(newName.trimmingCharacters(in: .whitespaces).isEmpty)
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("It goes inside \"\(DownloadFolders.Folder(path: selection ?? "").name)\".")
@@ -229,7 +231,7 @@ struct MoveToFolderSheet: View {
         } header: {
             Text("Outside Transmission")
         } footer: {
-            Text("Use this for iCloud Drive or another app. The original stays in Downloads, so seeding continues. "
+            Text("Use this for iCloud Drive or another app. The original stays where it is, so seeding continues. "
                 + "A copy on this device needs another \(TRFormat.bytes(item.sizeWhenDone))"
                 + (store.downloadFolders.freeSpace.map { "; \(TRFormat.bytes($0)) is free." } ?? "."))
         }
@@ -273,6 +275,7 @@ struct RenameAlert: ViewModifier {
             }
             .alert("Rename File", item: $request) { request in
                 TextField("Name", text: $text)
+                    .autocorrectionDisabled()
                 Button("Rename") {
                     guard let name = request.newName(from: text) else {
                         store.activeAlertMessage = "A name can't be empty, start with a period or contain a slash."

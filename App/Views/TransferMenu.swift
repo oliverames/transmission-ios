@@ -112,19 +112,22 @@ struct RemovalRequest: Identifiable, Equatable {
     let name: String
     let bytes: UInt64
     let needsLinkToContinue: Bool
+    let folder: String
     var id: [Int] { ids }
 
-    init?(_ items: [TorrentItem]) {
+    init?(_ items: [TorrentItem], in folders: DownloadFolders) {
         guard let first = items.first else { return nil }
         ids = items.map(\.id)
         name = items.count == 1 ? "\"\(first.name)\"" : "\(items.count) transfers"
         bytes = items.reduce(0) { $0 + $1.haveValid + $1.haveUnchecked }
+        let places = Set(items.map { folders.path(of: $0.currentDir) ?? "" })
+        folder = DownloadFolders.shown(places.count == 1 ? places.first ?? "" : "")
         needsLinkToContinue = items.contains { !$0.isComplete || $0.status.isActive }
     }
 
     var message: String {
         let files = ids.count == 1 ? "The data file stays" : "The data files stay"
-        var text = bytes > 0 ? "\(files) in Downloads unless you delete \(ids.count == 1 ? "it" : "them") too, which can't be undone." : ""
+        var text = bytes > 0 ? "\(files) in \(folder) unless you delete \(ids.count == 1 ? "it" : "them") too, which can't be undone." : ""
         if needsLinkToContinue {
             text += (text.isEmpty ? "" : "\n\n") + "Once removed, continuing the transfer will require the torrent file or magnet link."
         }

@@ -7,6 +7,8 @@ struct TransfersView: View {
 
     @Environment(TransmissionStore.self) private var store
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @ScaledMetric(relativeTo: .body) private var emptyStateTextWidth = 250.0
+    @ScaledMetric(relativeTo: .body) private var emptyStateIconWidth = 28.0
     @State private var isSelecting = false
     @State private var selectedIDs: Set<Int> = []
     @State private var pendingRemoval: RemovalRequest? = nil
@@ -356,7 +358,7 @@ struct TransfersView: View {
                                 }
                                 .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                                     Button(role: .destructive) {
-                                        pendingRemoval = RemovalRequest([item])
+                                        pendingRemoval = RemovalRequest([item], in: store.downloadFolders)
                                     } label: {
                                         Label("Remove", systemImage: "trash")
                                     }
@@ -445,7 +447,7 @@ struct TransfersView: View {
         TransferMenu(
             state: store.menuState(for: item),
             rename: { pendingRename = RenameRequest(item) },
-            remove: { pendingRemoval = RemovalRequest([item]) }
+            remove: { pendingRemoval = RemovalRequest([item], in: store.downloadFolders) }
         )
         .equatable()
     }
@@ -506,7 +508,7 @@ struct TransfersView: View {
                 Spacer()
 
                 Button(role: .destructive) {
-                    pendingRemoval = RemovalRequest(store.torrents.filter { selectedIDs.contains($0.id) })
+                    pendingRemoval = RemovalRequest(store.torrents.filter { selectedIDs.contains($0.id) }, in: store.downloadFolders)
                 } label: {
                     Image(systemName: "trash")
                         .frame(width: 44, height: 44)
@@ -547,40 +549,44 @@ struct TransfersView: View {
 
             Text("Add a magnet link or open a .torrent file to start.")
                 .foregroundStyle(.secondary)
+                // Wide enough for two even lines, at any text size.
+                .frame(maxWidth: emptyStateTextWidth)
 
+            // As wide as the longest label, or the whole width when large text needs it.
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 12) { emptyStateButtons }
-                VStack(spacing: 12) { emptyStateButtons }
+                emptyStateButtons.fixedSize(horizontal: true, vertical: false)
+                emptyStateButtons
             }
             .controlSize(.large)
             .padding(.top, 4)
-
-            Button("Create a Torrent") {
-                store.requestedAdd = .create
-            }
-            .frame(minHeight: 44)
         }
         .multilineTextAlignment(.center)
         .padding(24)
     }
 
-    @ViewBuilder
     private var emptyStateButtons: some View {
-        Button {
-            store.requestedAdd = .magnet
-        } label: {
-            Label("Add Magnet Link", systemImage: "link")
-                .fontWeight(.semibold)
+        VStack(spacing: 12) {
+            Button { store.requestedAdd = .magnet } label: { emptyStateLabel("Add Magnet Link", icon: "link") }
+                .buttonStyle(.glassProminent)
+                .tint(TransmissionTheme.accentRed)
+            Group {
+                Button { store.requestedAdd = .file } label: { emptyStateLabel("Open File", icon: "folder") }
+                Button { store.requestedAdd = .create } label: { emptyStateLabel("Create a Torrent", icon: "plus.square.on.square") }
+            }
+            .buttonStyle(.glass)
+            .tint(.primary)
         }
-        .buttonStyle(.glassProminent)
-        .tint(TransmissionTheme.accentRed)
+    }
 
-        Button {
-            store.requestedAdd = .file
-        } label: {
-            Label("Open File", systemImage: "folder")
+    private func emptyStateLabel(_ title: LocalizedStringKey, icon: String) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: icon)
+                .frame(width: emptyStateIconWidth)
+            Text(title)
+                .multilineTextAlignment(.leading)
+            Spacer(minLength: 0)
         }
-        .buttonStyle(.glass)
+        .fontWeight(.semibold)
     }
 
     private func applyReorder(

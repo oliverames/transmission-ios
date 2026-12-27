@@ -17,6 +17,20 @@ struct DownloadFolders {
         return values?.volumeAvailableCapacityForImportantUsage.map { UInt64(max(0, $0)) }
     }
 
+    /// Whether another file or folder has the name that a transfer's file or folder is about to get.
+    static func isTaken(_ newName: String, renaming path: String, in directories: [String]) -> Bool {
+        directories.contains { directory in
+            let old = URL(filePath: directory).appending(path: path)
+            let folder = old.deletingLastPathComponent()
+            let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+            // An unfinished file has ".part" at the end. Changing only capitals finds the file itself.
+            let own = [old.lastPathComponent, old.lastPathComponent + ".part"]
+            return names.contains { name in
+                !own.contains(name) && [newName, newName + ".part"].contains { $0.lowercased() == name.lowercased() }
+            }
+        }
+    }
+
     /// A folder as people see it in the Files app, such as "Downloads › Linux".
     static func shown(_ path: String) -> String {
         (["Downloads"] + path.split(separator: "/").map(String.init)).joined(separator: " › ")

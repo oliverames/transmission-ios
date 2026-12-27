@@ -36,6 +36,8 @@ struct TorrentInspectorView: View {
     @State private var editableTrackerText = ""
     @State private var pendingRename: RenameRequest? = nil
     @State private var previewedFile: PreviewedFile?
+    @State private var unshownFile: PreviewedFile?
+    @State private var sharedFile: PreviewedFile?
 
     private var item: TorrentItem? {
         store.torrents.first { $0.id == torrentID }
@@ -90,7 +92,7 @@ struct TorrentInspectorView: View {
                         TransferMenu(
                             state: store.menuState(for: item),
                             rename: { pendingRename = RenameRequest(item) },
-                            remove: { pendingRemoval = RemovalRequest([item]) }
+                            remove: { pendingRemoval = RemovalRequest([item], in: store.downloadFolders) }
                         )
                         .equatable()
                     } label: {
@@ -147,6 +149,13 @@ struct TorrentInspectorView: View {
             .fullScreenCover(item: $previewedFile) { file in
                 FilePreview(url: file.url).ignoresSafeArea()
             }
+            .alert("iOS Can't Show This File", item: $unshownFile) { file in
+                Button("Share…") { sharedFile = file }
+                Button("Cancel", role: .cancel) {}
+            } message: { _ in
+                Text("Share it to open it in another app.")
+            }
+            .sheet(item: $sharedFile) { ShareFileView(url: $0.url).ignoresSafeArea() }
         } else {
             ContentUnavailableView("Transfer Removed", systemImage: "tray")
         }
@@ -639,26 +648,26 @@ struct TorrentInspectorView: View {
             }
 
             GlassEffectContainer(spacing: 10) {
-                HStack(spacing: 10) {
-                    Button {
-                        UIPasteboard.general.string = store.magnetLink(for: item.id)
-                    } label: {
-                        Label("Copy Magnet", systemImage: "link")
-                            .font(.subheadline.weight(.medium))
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.glass)
-
-                    Button {
-                        store.verifyTorrent(item.id)
-                    } label: {
-                        Label("Verify Local Data", systemImage: "checkmark.shield")
-                            .font(.subheadline.weight(.medium))
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.glass)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) { dataButtons(item).lineLimit(1) }
+                    VStack(spacing: 10) { dataButtons(item) }
                 }
+                .buttonStyle(.glass)
             }
+        }
+    }
+
+    @ViewBuilder
+    private func dataButtons(_ item: TorrentItem) -> some View {
+        Button { UIPasteboard.general.string = store.magnetLink(for: item.id) } label: {
+            Label("Copy Magnet Link", systemImage: "link")
+                .font(.subheadline.weight(.medium))
+                .frame(maxWidth: .infinity)
+        }
+        Button { store.verifyTorrent(item.id) } label: {
+            Label("Verify Local Data", systemImage: "checkmark.shield")
+                .font(.subheadline.weight(.medium))
+                .frame(maxWidth: .infinity)
         }
     }
 
@@ -727,10 +736,12 @@ struct TorrentInspectorView: View {
         }
         if QLPreviewController.canPreview(url as NSURL) {
             previewedFile = PreviewedFile(url: url)
+        } else if file.progress < 1 {
+            store.activeAlertMessage = "This file can be opened when it has finished downloading."
+        } else if let text = FilePreview.textCopy(of: url) {
+            previewedFile = PreviewedFile(url: text)
         } else {
-            store.activeAlertMessage = file.progress >= 1
-                ? "iOS can't show this kind of file. Use Share to open it in another app."
-                : "This file can be opened when it has finished downloading."
+            unshownFile = PreviewedFile(url: url)
         }
     }
 

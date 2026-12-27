@@ -554,6 +554,20 @@ final class TransmissionBridgeTests: XCTestCase {
         XCTAssertNil(folders.url(for: "link/new"))
     }
 
+    /// The engine calls such a rename a success, and the transfer then owns the other file.
+    func testARenameNeverTakesAnotherFilesName() throws {
+        let folder = tempRoot.appending(path: "names", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for name in ["film.mp4", "someone else.mp4", "unfinished.mp4.part"] {
+            try Data().write(to: folder.appending(path: name))
+        }
+        func isTaken(_ name: String) -> Bool { DownloadFolders.isTaken(name, renaming: "film.mp4", in: [folder.path]) }
+        XCTAssertTrue(isTaken("someone else.mp4"))
+        XCTAssertTrue(isTaken("unfinished.mp4"))
+        XCTAssertFalse(isTaken("Film.mp4"))
+        XCTAssertFalse(isTaken("new.mp4"))
+    }
+
     func testMovesNeverReplaceFilesAndCanBeUndone() throws {
         let manager = FileManager.default
         let source = tempRoot.appending(path: "from", directoryHint: .isDirectory)
