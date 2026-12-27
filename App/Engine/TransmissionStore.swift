@@ -413,11 +413,10 @@ final class TransmissionStore {
         if let data = ud.data(forKey: Keys.groups), let decoded = try? JSONDecoder().decode([TransferGroup].self, from: data) {
             groups = decoded
         } else {
-            groups = [
-                TransferGroup(name: "Linux ISOs", colorPreset: .blue, usesCustomSubfolder: true, customSubfolder: "Linux"),
-                TransferGroup(name: "Open Media", colorPreset: .green, usesCustomSubfolder: true, customSubfolder: "Media"),
-                TransferGroup(name: "Archives", colorPreset: .orange)
-            ]
+            // The Mac app starts with the same seven.
+            groups = [.red, .orange, .yellow, .green, .blue, .purple, .gray].map { (color: GroupColorPreset) in
+                TransferGroup(name: color.title, colorPreset: color)
+            }
         }
         if let data = ud.data(forKey: Keys.groupAssignments),
            let decoded = try? JSONDecoder().decode([String: UUID].self, from: data) {
@@ -437,6 +436,7 @@ final class TransmissionStore {
     }
 
     private func saveGroups() {
+        guard !isDemoMode else { return }
         if let data = try? JSONEncoder().encode(groups) {
             UserDefaults.standard.set(data, forKey: Keys.groups)
         }
@@ -1919,6 +1919,11 @@ final class TransmissionStore {
     // MARK: - Isolated UI-Testing Demo Fixtures (only active when launched with --ui-testing-demo)
 
     private func populateDemoFixtures() {
+        groups = [
+            TransferGroup(name: "Linux ISOs", colorPreset: .blue, usesCustomSubfolder: true, customSubfolder: "Linux"),
+            TransferGroup(name: "Open Media", colorPreset: .green, usesCustomSubfolder: true, customSubfolder: "Media"),
+            TransferGroup(name: "Archives", colorPreset: .orange)
+        ]
         let linuxGroupID = groups.first?.id
         let mediaGroupID = groups.dropFirst().first?.id
 
