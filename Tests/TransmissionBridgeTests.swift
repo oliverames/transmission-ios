@@ -983,7 +983,7 @@ final class TransmissionBridgeTests: XCTestCase {
 
         let url = try XCTUnwrap(URL(string: "http://127.0.0.1:\(settings.rpcPort)/transmission/rpc"))
         var session = ""
-        func call(_ method: String, _ arguments: [String: Any]) async throws {
+        func call(_ method: String, _ arguments: [String: Any], succeeds: Bool = true) async throws {
             var request = URLRequest(url: url)
             request.httpMethod = "POST"
             request.httpBody = try JSONSerialization.data(withJSONObject: ["method": method, "arguments": arguments])
@@ -996,7 +996,7 @@ final class TransmissionBridgeTests: XCTestCase {
                     continue
                 }
                 let result = try JSONSerialization.jsonObject(with: data) as? [String: Any]
-                XCTAssertEqual(result?["result"] as? String, "success", method)
+                XCTAssertEqual(result?["result"] as? String == "success", succeeds, method)
                 return
             }
             XCTFail("Remote Access refused \(method)")
@@ -1021,6 +1021,14 @@ final class TransmissionBridgeTests: XCTestCase {
         try await waitUntil { self.bridge.torrent(withId: id).map { TorrentItem(snapshot: $0).status == .downloading } == true }
         XCTAssertEqual(try Data(contentsOf: file), mine)
         XCTAssertFalse(FileManager.default.fileExists(atPath: file.path + ".part"))
+
+        // Renaming goes straight to the engine, which must not take over another file either.
+        let taken = downloads.appending(path: "a 2/taken.bin")
+        try FileManager.default.createDirectory(at: taken.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try mine.write(to: taken)
+        try await call("torrent-rename-path", ["ids": [id], "path": "a.bin", "name": "taken.bin"], succeeds: false)
+        XCTAssertEqual(bridge.torrent(withId: id)?.name, "a.bin")
+        XCTAssertEqual(try Data(contentsOf: taken), mine)
     }
 
     func testANameThatIsTakenGetsANewFolder() throws {

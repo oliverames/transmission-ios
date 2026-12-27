@@ -6,7 +6,7 @@ What the code and the README do not say. Open work is in the [issues](https://gi
 
 - Keep the transfer card design in `App/Views/TransferRowView.swift`. Changes there fix problems and do not restyle it.
 - This repository is public. Team IDs, signing profiles, API keys and private bundle identifiers stay out of it. `Config/Local.xcconfig` and `ExportOptions*.plist` are ignored for that reason.
-- Transfer logic belongs in upstream `libtransmission`. The iOS changes to it are the seven files in `patches/libtransmission-ios.patch`.
+- Transfer logic belongs in upstream `libtransmission`. `patches/libtransmission-ios.patch` records every change to it: seven files for iOS, and a rename fix with its test that also belongs upstream.
 
 ## Build and test
 
@@ -22,18 +22,11 @@ What the code and the README do not say. Open work is in the [issues](https://gi
 4. Upload it for internal testing only.
 5. Answer the encryption question: standard algorithms in addition to those in iOS, because the engine encrypts peer connections itself.
 
-## State of 4.2.0 (3), December 26, 2026
+## State of 4.2.0 (5), December 27, 2026
 
-**Checked on an open iPhone Duo:** every settings switch, magnet and URL downloads, the transfer details, and pausing a stalled download in the background. A 1.33 GB download ran in the background from 17% to 99.9% with an earlier build.
+**Checked on an open iPhone Duo, with build 3:** every settings switch, magnet and URL downloads, the transfer details, and pausing a stalled download in the background. A 1.33 GB download ran in the background from 17% to 99.9% with an earlier build.
 
-**Checked only in the simulator:** copying to Files, widgets, Create Torrent, and folding an iPhone Duo.
-
-**Never checked on a device:** the finish notification, Control Center, Shortcuts, and the rest of [#5](https://github.com/oliverames/transmission-ios/issues/5).
-
-**Next:**
-
-1. Work through the device checks in [#5](https://github.com/oliverames/transmission-ios/issues/5).
-2. Fix the title that disappears after a text size change ([#9](https://github.com/oliverames/transmission-ios/issues/9)).
+**Builds 4 and 5 were checked only in the simulator.** What still needs a device, such as whether "Task failed" is gone, is in [#5](https://github.com/oliverames/transmission-ios/issues/5).
 
 ## Things that cost time
 
@@ -61,4 +54,4 @@ What the code and the README do not say. Open work is in the [issues](https://gi
 - Nothing may write over files that were there before a download, unless the person chose it after a full check. `Bridge/TRExistingFiles.h` holds the rules, and every way of adding goes through it. A magnet link is checked when the engine reports its details, before it opens any file.
 - A transfer whose name is taken stays in its own new folder until its files are known to match. The engine renames files that do not match to ".part", so never point it at files that nobody has checked. `TRCheckExistingFiles` compares them without the transfer and only reads.
 - Each magnet link without details has a mark in `MagnetsWithoutDetails`. If the app ends just as the details arrive, the next launch checks the name before anything starts.
-- Renaming and changing the location through Remote Access bypass this ([#17](https://github.com/oliverames/transmission-ios/issues/17)).
+- Changing the location through Remote Access bypasses this ([#17](https://github.com/oliverames/transmission-ios/issues/17)).
