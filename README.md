@@ -36,7 +36,7 @@ Transmission for iOS brings the real `libtransmission` engine to iPhone, iPhone 
 
 Most BitTorrent apps on iOS are either remote controls for a desktop daemon or wrappers around old, forked C code that drifts away from upstream fixes. Transmission already has one of the cleanest, best-maintained C++ BitTorrent engines in existence, and its Mac app set the bar for what a quiet, native Apple client should feel like.
 
-This project wraps upstream `libtransmission` with a thin Objective-C++ bridge and a native iOS 27 SwiftUI shell. All the heavy lifting stays in Transmission's own C++ core (DHT, PEX, LPD, uTP, encryption, blocklists, piece verification, torrent creation, and RPC), while Apple's platform frameworks handle the iOS layer: `NSURLSession` for tracker and web requests, CommonCrypto for SHA-1 and SHA-256, `BGContinuedProcessingTask` for background transfers, ActivityKit for Dynamic Island and Lock Screen Live Activities, and Liquid Glass chrome that adapts cleanly from a folded iPhone Duo cover screen to an unfolded split view.
+This project wraps upstream `libtransmission` with a thin Objective-C++ bridge and a native iOS 27 SwiftUI shell. All the heavy lifting stays in Transmission's own C++ core (DHT, PEX, uTP, encryption, blocklists, piece verification, torrent creation, and RPC), while Apple's platform frameworks handle the iOS layer: `NSURLSession` for tracker and web requests, CommonCrypto for SHA-1 and SHA-256, `BGContinuedProcessingTask` for background transfers, ActivityKit for Dynamic Island and Lock Screen Live Activities, and Liquid Glass chrome that adapts cleanly from a folded iPhone Duo cover screen to an unfolded split view.
 
 ## Screenshots
 
@@ -136,14 +136,14 @@ xcodebuild test \
 
 | Area | Capabilities |
 |---|---|
-| **Core Engine** | Upstream `libtransmission` 4.2 with DHT, PEX, LPD, uTP, UPnP / NAT-PMP port mapping, peer encryption, IP blocklist (`.gz` and `.txt`), persistent `settings.json`, and `magnet:` / `.torrent` system handlers |
+| **Core Engine** | Upstream `libtransmission` 4.2 with DHT, PEX, uTP, UPnP / NAT-PMP port mapping, peer encryption, IP blocklist (`.gz` and `.txt`) with weekly updates, persistent `settings.json`, and `magnet:` / `.torrent` system handlers |
 | **Transfers & Groups** | Liquid Glass filter pills (All, Active, Downloading, Seeding, Paused, Completed, Errors), 8 sort orders, drag-to-reorder queue, swipe actions, multi-select batch bar, Detailed and Compact row modes, optional Pieces Bar, custom Transfer Groups with their own folders and auto-assign rules |
-| **Inspector** | **Overview** (progress, where the files are, 18x18 Pieces Map with Progress/Availability modes, live throughput, integrity and date stats, metadata, magnet export), **Files** (hierarchical folder tree, selective download, priorities, Quick Look preview, and a rename that never takes another file's name), **Peers** (discovery breakdown, encryption/uTP flags, web seeds), **Trackers** (tiered list, add/edit/reannounce), **Options** (per-torrent bandwidth, ratio/idle limits, sequential download, peer limit, queue position, group) |
-| **Add & Create** | Add Options sheet with file selection and group auto-assignment, a check before files that were already there are used, `magnet:` link handler and paste from clipboard, HTTP/HTTPS torrent URL fetcher, drag-and-drop, and full `.torrent` file creator with piece size selector, private flag, anonymize mode, and share sheet |
-| **iOS Platform Integration** | iOS 27 `BGContinuedProcessingTask` with `NSProgress` plus `BGProcessingTask` / `BGAppRefreshTask`, ActivityKit Live Activities (Dynamic Island + Liquid Glass Lock Screen), Files app sharing (`Transmission / Downloads`), completion notifications that open the transfer, active download app badge, and optional screen wake lock |
+| **Inspector** | **Overview** (progress, where the files are, 18x18 Pieces Map with Progress/Availability modes, live throughput, integrity and date stats, metadata, magnet export), **Files** (hierarchical folder tree, selective download, priorities, a filter, Quick Look preview, and a rename that never takes another file's name), **Peers** (discovery breakdown, encryption/uTP flags, web seeds), **Trackers** (tiered list, add/edit/reannounce), **Options** (per-torrent bandwidth, ratio/idle limits, sequential download, peer limit, queue position, group) |
+| **Add & Create** | Add Options sheet with file selection and group auto-assignment, a check before files that were already there are used, `magnet:` link handler and paste from clipboard, HTTP/HTTPS torrent URL fetcher, a share extension for links and `.torrent` files, drag-and-drop, and full `.torrent` file creator with piece size selector, private flag, anonymize mode, and share sheet |
+| **iOS Platform Integration** | iOS 27 `BGContinuedProcessingTask` with `NSProgress` plus `BGProcessingTask` / `BGAppRefreshTask`, ActivityKit Live Activities (Dynamic Island + Liquid Glass Lock Screen), Files app sharing (`Transmission / Downloads`), copies of finished downloads in a folder you choose, pausing or slowing down on cellular data, in Low Data Mode and in Low Power Mode, completion notifications that open the transfer, active download app badge, and optional screen wake lock |
 | **Siri, Shortcuts & Widgets** | App Intents to add, open, pause, resume, and check transfers, with ready-made App Shortcuts and transfers in Spotlight; Home Screen and Lock Screen widgets; Control Center controls for Speed Limit Mode and Pause; Pause and Speed Limit buttons on the Live Activity; Home Screen quick actions; and an iPad menu bar with keyboard shortcuts |
 | **Adaptive Layout** | Sidebar-adaptable `TabView`, scroll-minimizing tab bar, floating Liquid Glass speed bar and Speed Limits sheet, single-column compact navigation, and side-by-side `NavigationSplitView` for unfolded iPhone Duo and iPad |
-| **Remote & Diagnostics** | Optional built-in Transmission Web Interface and RPC server (bundling upstream `web/public_html`), port-open checker, session and cumulative statistics, and searchable Message Log with severity filtering and export |
+| **Remote & Diagnostics** | Optional built-in Transmission Web Interface and RPC server (bundling upstream `web/public_html`), off by default and announced with Bonjour if you want, port-open checker, session and cumulative statistics, and searchable Message Log with severity filtering and export |
 
 ## How It Pulls Upstream Transmission
 
@@ -180,8 +180,9 @@ transmission-ios/
 │   └── Views/                                  # SwiftUI screens (Transfers, Inspector, Activity, Log, Settings)
 ├── Config/                                     # Build identifiers, with an ignored Local.xcconfig override
 ├── Bridge/                                     # Thin Objective-C++ wrapper around libtransmission
-├── Shared/                                     # Live Activity attributes, widget data & intents shared with the widgets
+├── Shared/                                     # Live Activity attributes, widget data & intents, and shared links
 ├── Widgets/                                    # Live Activity, Home & Lock Screen widgets, Control Center controls
+├── Share/                                      # Share extension for links & .torrent files
 ├── Resources/                                  # AppIcon.icon (Icon Composer) & PrivacyInfo.xcprivacy
 ├── Tests/ & UITests/                           # Unit tests (session persistence, creator, magnet) & UI tests
 ├── shims/include/net/route.h                   # Minimal BSD routing header for libnatpmp on iOS
