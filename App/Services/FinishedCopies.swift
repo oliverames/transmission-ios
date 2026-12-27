@@ -46,6 +46,8 @@ final class FinishedCopies {
         save()
     }
 
+    func folder(for hash: String) -> CopyFolder? { folders[hash] }
+
     func isWaiting(_ hash: String) -> Bool {
         folders[hash] != nil && !inProgress.contains(hash) && !onHold.contains(hash)
     }
@@ -77,7 +79,8 @@ final class FinishedCopies {
                 if folders[hash] == folder { setFolder(nil, for: hash) }
             } catch {
                 if folders[hash] == folder {
-                    fail(hash, "\"\(name)\" finished, but a copy could not be saved to \"\(folder.name)\". "
+                    fail(hash, "\"\(name)\" finished and is in Transmission's Downloads folder, "
+                        + "but it could not be copied to \"\(folder.name)\". "
                         + error.localizedDescription)
                 }
             }

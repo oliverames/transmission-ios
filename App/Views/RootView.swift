@@ -63,10 +63,8 @@ struct RootView: View {
             }
 
             Tab(AppTab.settings.title, systemImage: AppTab.settings.symbolName, value: AppTab.settings) {
-                NavigationStack {
-                    SettingsView()
-                }
-                .tint(TransmissionTheme.actionTint)
+                SettingsView()
+                    .tint(TransmissionTheme.actionTint)
             }
         }
         .tabViewStyle(.sidebarAdaptable)
@@ -78,6 +76,9 @@ struct RootView: View {
         .tint(.primary)
         .sheet(item: $store.pendingAdd, onDismiss: store.presentNextQueuedAdd) { pending in
             AddTorrentOptionsSheet(pending: pending)
+        }
+        .sheet(item: $store.moveRequest, onDismiss: store.moveScreenClosed) { request in
+            MoveToFolderSheet(request: request)
         }
         .sheet(item: $store.filesToExport) { export in
             SaveToFilesView(urls: export.urls)
@@ -97,7 +98,7 @@ struct RootView: View {
                 CreateTorrentSheet()
             case .groups:
                 NavigationStack {
-                    TransferGroupsSettingsView()
+                    GroupsSettingsView()
                 }
             }
         }
@@ -115,13 +116,13 @@ struct RootView: View {
         } message: { message in
             Text(message)
         }
-        .alert("Copy Not Saved", item: unseenCopyFailure) { failure in
+        .alert("Download Not Copied", item: unseenCopyFailure) { failure in
             Button("Try Again Later", role: .cancel) {}
-            Button("Don't Save a Copy", role: .destructive) {
+            Button("Don't Copy", role: .destructive) {
                 store.finishedCopies.setFolder(nil, for: failure.id)
             }
         } message: { failure in
-            Text("\(failure.message)\n\nTransmission tries again the next time you open it.")
+            Text("\(failure.message)\n\nTransmission tries to copy it again the next time you open the app.")
         }
         #if DEBUG
         .task {
@@ -161,7 +162,7 @@ struct RootView: View {
             selectedTab = .activity
         case "log":
             selectedTab = .log
-        case "settings":
+        case _ where target.hasPrefix("settings"):
             selectedTab = .settings
         case "quick-limits":
             selectedTab = .transfers
@@ -225,14 +226,12 @@ private struct TransfersContainerView: View {
     @State private var addSheet: AddRequest?
     @State private var isImportingFiles = false
 
-    /// iOS resizes the window for its app switcher pictures and hides the list to fit. Only changes made
-    /// while the app is in use count, so the list is still there on return. It also shows whenever no
-    /// transfer is open, because there is nothing else to see.
-    private var userColumnVisibility: Binding<NavigationSplitViewVisibility> {
-        Binding(
-            get: { store.selectedTorrentID == nil ? .all : columnVisibility },
-            set: { if scenePhase == .active { columnVisibility = $0 } }
-        )
+    /// The columns as they were when the app was last in use.
+    @State private var columnsInUse: NavigationSplitViewVisibility = .all
+
+    /// Brings the list back when nothing is open beside it.
+    private func showListIfNothingIsOpen() {
+        if store.selectedTorrentID == nil { columnVisibility = .all }
     }
 
     /// Follows the selection: going back in a single column clears it.
@@ -288,7 +287,7 @@ private struct TransfersContainerView: View {
     }
 
     private var splitView: some View {
-        NavigationSplitView(columnVisibility: userColumnVisibility, preferredCompactColumn: compactColumn) {
+        NavigationSplitView(columnVisibility: $columnVisibility, preferredCompactColumn: compactColumn) {
             TransfersView(highlightsSelection: horizontalSizeClass == .regular)
                 .navigationSplitViewColumnWidth(min: 340, ideal: 410, max: 520)
         } detail: {
@@ -312,6 +311,19 @@ private struct TransfersContainerView: View {
         .onChange(of: horizontalSizeClass) { _, sizeClass in
             if sizeClass != .regular { foldCount += 1 }
         }
+        // iOS resizes the window for its app switcher pictures and hides the list to fit, so put it back on return.
+        .onChange(of: scenePhase) { old, phase in
+            if old == .active { columnsInUse = columnVisibility }
+            if phase == .active {
+                columnVisibility = columnsInUse
+                showListIfNothingIsOpen()
+            }
+        }
+        // Rotating and unfolding can hide it too.
+        .onGeometryChange(for: CGFloat.self, of: \.size.width) { _ in
+            if scenePhase == .active { showListIfNothingIsOpen() }
+        }
+        .onChange(of: store.selectedTorrentID) { showListIfNothingIsOpen() }
         #if DEBUG
         .task {
             if let arg = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix("--review-screen=inspector-") }),
@@ -324,7 +336,7 @@ private struct TransfersContainerView: View {
     }
 }
 
-/// Liquid Glass bar displaying aggregate ↓ / ↑ speeds and Turtle Mode toggle.
+/// Liquid Glass bar that says what the transfers are doing and opens the speed limits.
 /// Tapping the speed summary opens the Quick Bandwidth & Limits sheet (Mac GlobalOptionsPopover parity).
 struct GlobalSpeedAccessoryBar: View {
     /// The system fixes the accessory's height, so there larger text is offered through the large content viewer.
@@ -334,38 +346,23 @@ struct GlobalSpeedAccessoryBar: View {
     @State private var isShowingQuickLimits = false
 
     var body: some View {
-        HStack(spacing: 10) {
-            Button {
-                withAnimation(.snappy) {
-                    store.toggleTurtleMode()
-                }
-            } label: {
-                Image(systemName: store.settings.altSpeedEnabled ? "tortoise.fill" : "tortoise")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(store.settings.altSpeedEnabled ? TransmissionTheme.turtleTeal : .secondary)
-                    .frame(minWidth: 32, maxHeight: .infinity)
-                    .contentShape(Rectangle())
+        Button {
+            isShowingQuickLimits = true
+        } label: {
+            ViewThatFits(in: .horizontal) {
+                row(showsCount: true)
+                row(showsCount: false)
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(store.settings.altSpeedEnabled ? "Disable Speed Limit Mode" : "Enable Speed Limit Mode")
-
-            Button {
-                isShowingQuickLimits = true
-            } label: {
-                ViewThatFits(in: .horizontal) {
-                    speedAccessoryRow(compactCount: false)
-                    speedAccessoryRow(compactCount: true)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Global Speed and Seeding Limits")
-            .accessibilityValue("Download \(TRFormat.compactSpeed(store.totalDownloadSpeed)), upload \(TRFormat.compactSpeed(store.totalUploadSpeed))")
-            .accessibilityShowsLargeContentViewer {
-                Text("↓ \(TRFormat.compactSpeed(store.totalDownloadSpeed))  ↑ \(TRFormat.compactSpeed(store.totalUploadSpeed))")
-            }
+            .frame(maxHeight: .infinity)
+            .contentShape(Rectangle())
         }
-        .padding(.horizontal, 12)
+        .buttonStyle(.plain)
+        .accessibilityLabel("Speed Limits")
+        .accessibilityValue(spokenSummary)
+        .accessibilityShowsLargeContentViewer {
+            Text(spokenSummary)
+        }
+        .padding(.horizontal, 14)
         .dynamicTypeSize(...largestTextSize)
         // Cards scrolling behind clear glass would make the speeds hard to read.
         .background(Color(.secondarySystemGroupedBackground).opacity(0.94), in: .capsule)
@@ -377,50 +374,72 @@ struct GlobalSpeedAccessoryBar: View {
         }
     }
 
-    @ViewBuilder
-    private func speedAccessoryRow(compactCount: Bool) -> some View {
-        HStack(spacing: compactCount ? 8 : 10) {
-            HStack(spacing: 3) {
-                Image(systemName: "arrow.down")
-                    .font(.caption2.weight(.bold))
-                    .foregroundStyle(TransmissionTheme.downloadingBlue)
-                Text(TRFormat.compactSpeed(store.totalDownloadSpeed))
-                    .font(.caption.monospacedDigit().weight(.semibold))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-            }
-            .fixedSize(horizontal: true, vertical: false)
+    private var isMoving: Bool { store.totalDownloadSpeed > 0 || store.totalUploadSpeed > 0 }
 
-            HStack(spacing: 3) {
-                Image(systemName: "arrow.up")
-                    .font(.caption2.weight(.bold))
-                    .foregroundStyle(TransmissionTheme.seedingGreen)
-                Text(TRFormat.compactSpeed(store.totalUploadSpeed))
-                    .font(.caption.monospacedDigit().weight(.semibold))
-                    .foregroundStyle(.primary)
+    private var spokenSummary: String {
+        var parts: [String] = []
+        if store.settings.altSpeedEnabled { parts.append("Speed Limit Mode is on") }
+        if isMoving {
+            parts.append("Download \(TRFormat.compactSpeed(store.totalDownloadSpeed))")
+            parts.append("Upload \(TRFormat.compactSpeed(store.totalUploadSpeed))")
+            parts.append(store.transferCountSummary)
+        } else {
+            parts.append(store.activitySummary)
+        }
+        return parts.joined(separator: ", ")
+    }
+
+    private func row(showsCount: Bool) -> some View {
+        HStack(spacing: 10) {
+            if isMoving {
+                if store.totalDownloadSpeed > 0 {
+                    speed(store.totalDownloadSpeed, symbol: "arrow.down", color: TransmissionTheme.downloadingBlue)
+                }
+                if store.totalUploadSpeed > 0 {
+                    speed(store.totalUploadSpeed, symbol: "arrow.up", color: TransmissionTheme.seedingGreen)
+                }
+            } else {
+                Text(store.activitySummary)
+                    .font(.caption.weight(.semibold))
                     .lineLimit(1)
             }
-            .fixedSize(horizontal: true, vertical: false)
 
             Spacer(minLength: 4)
 
             if store.settings.altSpeedEnabled {
-                Text("Limited")
+                Label("Speed Limit On", systemImage: "tortoise.fill")
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(TransmissionTheme.turtleTeal)
                     .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
+                    .fixedSize()
                     .padding(.horizontal, 7)
                     .padding(.vertical, 3)
                     .background(TransmissionTheme.turtleTeal.opacity(0.14), in: Capsule())
-            } else if !compactCount {
-                Text("\(store.torrents.count) \(store.torrents.count == 1 ? "transfer" : "transfers")")
+            } else if isMoving && showsCount {
+                Text(store.transferCountSummary)
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
+                    .fixedSize()
             }
+
+            // Shows that the bar opens something, now that it has no buttons of its own.
+            Image(systemName: "slider.horizontal.3")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
         }
+    }
+
+    private func speed(_ value: UInt64, symbol: String, color: Color) -> some View {
+        HStack(spacing: 3) {
+            Image(systemName: symbol)
+                .font(.caption2.weight(.bold))
+                .foregroundStyle(color)
+            Text(TRFormat.compactSpeed(value))
+                .font(.caption.monospacedDigit().weight(.semibold))
+                .lineLimit(1)
+        }
+        .fixedSize()
     }
 }
 
@@ -451,12 +470,12 @@ private struct GlobalQuickOptionsSheet: View {
 
                     Toggle("Limit Download", isOn: $store.editableSettings.downloadSpeedLimited)
                     if store.settings.downloadSpeedLimited {
-                        Stepper("\(store.settings.downloadSpeedLimitKBps) KB/s", value: $store.editableSettings.downloadSpeedLimitKBps, in: 10...500_000, step: 100)
+                        SpeedField("Download", speed: $store.editableSettings.downloadSpeedLimitKBps, in: 10...500_000, step: 100)
                     }
 
                     Toggle("Limit Upload", isOn: $store.editableSettings.uploadSpeedLimited)
                     if store.settings.uploadSpeedLimited {
-                        Stepper("\(store.settings.uploadSpeedLimitKBps) KB/s", value: $store.editableSettings.uploadSpeedLimitKBps, in: 10...500_000, step: 50)
+                        SpeedField("Upload", speed: $store.editableSettings.uploadSpeedLimitKBps, in: 10...500_000, step: 50)
                     }
                 }
 
@@ -472,7 +491,7 @@ private struct GlobalQuickOptionsSheet: View {
                     }
                 }
             }
-            .navigationTitle("Quick Limits")
+            .navigationTitle("Speed Limits")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {

@@ -163,7 +163,7 @@ To keep upstream merging clean, iOS portability is isolated to 7 files captured 
 | `CMAKE_BUILD_TYPE` | No | `Release` | CMake build configuration (`Release` or `Debug`) for `libtransmission` |
 | `TRANSMISSION_SRC` | No | `Vendor/transmission` | Path to a local Transmission checkout if building against a custom tree |
 | `--ui-testing-demo` | No | (off) | Launch argument that loads isolated sample transfers for UI testing and screenshot review without touching live state |
-| `--review-screen=<name>` | No | (off) | `DEBUG`-only launch argument that jumps directly to a screen (`transfers`, `inspector-activity`, `inspector-files`, `activity`, `log`, `settings`, `quick-limits`, `add-options`, `create-torrent`, `groups`) |
+| `--review-screen=<name>` | No | (off) | `DEBUG`-only launch argument that jumps directly to a screen (`transfers`, `inspector-activity`, `inspector-files`, `activity`, `log`, `settings`, `settings-<category>`, `quick-limits`, `add-options`, `create-torrent`, `groups`) |
 
 ## Project Structure
 

@@ -1,20 +1,96 @@
 import ActivityKit
 import Foundation
+import UIKit
 
-/// Coordinates ActivityKit Live Activities (Lock Screen + Dynamic Island) for active Transmission transfers.
+/// Decides which transfers get a Live Activity.
+struct LiveActivityPlan: Equatable {
+    /// Apple says there is a limit per app but not what it is. Developers report five.
+    static let usualLimit = 5
+
+    /// Info hashes of the transfers with one of their own.
+    var own: [String] = []
+    /// Transfers that share the summary.
+    var rest: [String] = []
+
+    /// Transfers that already have one keep it, so they don't come and go as speeds change.
+    init(candidates: [TorrentItem], shown: Set<String>, limit: Int) {
+        func rank(_ item: TorrentItem) -> Int {
+            if shown.contains(item.hashString) { return 0 }
+            switch item.phase {
+            case .downloading, .finishing: return 1
+            case .seeding: return 3
+            default: return 2
+            }
+        }
+        let ordered = candidates.sorted { (rank($0), $0.queuePosition, $0.id) < (rank($1), $1.queuePosition, $1.id) }
+            .map(\.hashString)
+        guard ordered.count > limit else {
+            own = ordered
+            return
+        }
+        own = Array(ordered.prefix(max(limit - 1, 0)))
+        rest = Array(ordered.dropFirst(own.count))
+    }
+}
+
+/// How many activities to try. iOS can allow fewer for a while, so a lower number is forgotten after ten minutes.
+struct LiveActivityLimit {
+    private var lowered: (count: Int, at: Date)?
+
+    mutating func lower(to count: Int, at now: Date) {
+        lowered = (count, now)
+    }
+
+    func current(at now: Date) -> Int {
+        guard let lowered, now.timeIntervalSince(lowered.at) < 600 else { return LiveActivityPlan.usualLimit }
+        return lowered.count
+    }
+}
+
+/// The result of a finished download, which stays on the Lock Screen for a while.
+struct FinishedResult: Equatable {
+    enum Fate { case showing, expired, swipedAway }
+
+    let activityID: String
+    let leavesAt: Date
+
+    func fate(isShowing: Bool, at now: Date) -> Fate {
+        if isShowing { return .showing }
+        return now < leavesAt ? .swipedAway : .expired
+    }
+}
+
+/// Shows what each active transfer is doing on the Lock Screen and in the Dynamic Island.
 @MainActor
 @Observable
 final class LiveActivityCoordinator {
+    private typealias State = TransferActivityAttributes.ContentState
+    private static let summaryKey = "summary"
+    /// Without news for this long, iOS has suspended the app, and the activity says so.
+    private static let staleAfter: TimeInterval = 30
+
+    private struct Shown {
+        var activityID: String
+        var state: State
+        var updatedAt: Date
+    }
+
     private(set) var isActivityActive = false
     private(set) var lastStatusNote: String = "Idle"
 
-    private var currentActivityID: String?
-    private var lastUpdateDate: Date = .distantPast
-    private let minimumUpdateInterval: TimeInterval = 1.5
-    private var shownState: TransmissionActivityAttributes.ContentState?
-    private var pendingWork: Task<Void, Never>?
-    /// Activities being ended stay listed for a moment and must not be picked up again.
-    private var endedIDs: Set<String> = []
+    /// By info hash, or `summaryKey`.
+    @ObservationIgnored private var shown: [String: Shown] = [:]
+    /// Someone removed the activity from the Lock Screen, so it stays away until the transfer is started again.
+    @ObservationIgnored private var dismissed: Set<String> = []
+    /// These show their result. Seeding starts another one only when the result has gone.
+    @ObservationIgnored private var finished: [String: FinishedResult] = [:]
+    /// Until iOS has ended an activity, it still counts toward the limit.
+    @ObservationIgnored private var endingsUnderway = 0
+    @ObservationIgnored private var lastUploads: [String: Date] = [:]
+    @ObservationIgnored private var limit = LiveActivityLimit()
+    @ObservationIgnored private var nextRequest: Date = .distantPast
+    @ObservationIgnored private var hasAdopted = false
+    @ObservationIgnored private var pendingWork: Task<Void, Never>?
 
     /// Returns once iOS has every change made so far. A button's intent waits for this, because iOS can suspend the app
     /// as soon as the intent ends.
@@ -34,143 +110,227 @@ final class LiveActivityCoordinator {
         ActivityAuthorizationInfo().areActivitiesEnabled
     }
 
-    func sync(
-        enabled: Bool,
-        torrents: [TorrentItem],
-        totalDownloadSpeed: UInt64,
-        totalUploadSpeed: UInt64,
-        isTurtleMode: Bool,
-        isPaused: Bool
-    ) {
+    func userDidStartTransfer(_ hash: String) {
+        dismissed.remove(hash)
+        dismissed.remove(Self.summaryKey)
+        finished[hash] = nil
+        nextRequest = .distantPast
+        limit = LiveActivityLimit()
+    }
+
+    func sync(enabled: Bool, torrents: [TorrentItem], speedLimitsEnabled: Bool, isSuspended: Bool, at now: Date = .now) {
         guard enabled, isSupportedBySystem else {
-            if currentActivityID != nil || !Activity<TransmissionActivityAttributes>.activities.isEmpty {
-                endActivity()
-            }
-            lastStatusNote = enabled ? "Live Activities disabled in iOS Settings" : "Disabled"
+            endAll()
+            lastStatusNote = enabled ? "Off in the iOS Settings app" : "Off"
             return
         }
+        adoptEarlierActivities()
+        noteDismissals(at: now)
 
-        let activeTorrents = torrents.filter { $0.status.isActive }
-        let downloading = activeTorrents.filter { $0.status == .downloading || $0.status == .downloadWait }
-        let seeding = activeTorrents.filter { $0.status == .seeding || $0.status == .seedWait }
+        // One that was swiped away must not use up a place.
+        let candidates = torrents.filter { isBusy($0, at: now) && !dismissed.contains($0.hashString) }
+        let plan = LiveActivityPlan(candidates: candidates, shown: Set(shown.keys), limit: limit.current(at: now))
+        let byHash = Dictionary(torrents.map { ($0.hashString, $0) }) { first, _ in first }
 
-        guard !activeTorrents.isEmpty else {
-            if currentActivityID != nil || !Activity<TransmissionActivityAttributes>.activities.isEmpty {
-                endActivity()
-            }
-            lastStatusNote = "No active transfers"
-            return
+        for hash in Array(shown.keys) where hash != Self.summaryKey && !plan.own.contains(hash) {
+            end(hash, item: byHash[hash], movedToSummary: plan.rest.contains(hash))
         }
-
-        let lead = downloading.max(by: { $0.downloadSpeed < $1.downloadSpeed })
-            ?? activeTorrents.first!
-
-        let totalBytes = downloading.reduce(UInt64(0)) { $0 + $1.sizeWhenDone }
-        let doneBytes = downloading.reduce(UInt64(0)) {
-            $0 + ($1.sizeWhenDone >= $1.leftUntilDone ? ($1.sizeWhenDone - $1.leftUntilDone) : 0)
+        for hash in plan.own {
+            guard let item = byHash[hash] else { continue }
+            show(hash, state(of: item, speedLimitsEnabled: speedLimitsEnabled, isSuspended: isSuspended), at: now)
         }
-        let overallProgress: Double = {
-            if totalBytes > 0 {
-                return Double(doneBytes) / Double(totalBytes)
-            }
-            return lead.displayProgress
-        }()
-
-        let state = TransmissionActivityAttributes.ContentState(
-            activeCount: activeTorrents.count,
-            downloadingCount: downloading.count,
-            seedingCount: seeding.count,
-            downloadSpeedBytesPerSec: totalDownloadSpeed,
-            uploadSpeedBytesPerSec: totalUploadSpeed,
-            overallProgress: overallProgress,
-            leadTorrentName: lead.name,
-            leadTorrentProgress: lead.displayProgress,
-            leadTorrentETA: lead.eta,
-            isTurtleMode: isTurtleMode,
-            isPaused: isPaused
-        )
-
-        if let existingID = currentActivityID ?? Activity<TransmissionActivityAttributes>.activities.first(where: { !endedIDs.contains($0.id) })?.id {
-            currentActivityID = existingID
-            isActivityActive = true
-            let now = Date()
-            // Speeds and progress can wait for the next update. What the buttons change cannot.
-            let isPrompt = shownState.map {
-                $0.isTurtleMode != state.isTurtleMode || $0.activeCount != state.activeCount
-                    || $0.downloadingCount != state.downloadingCount || $0.isPaused != state.isPaused
-            } ?? true
-            guard isPrompt || now.timeIntervalSince(lastUpdateDate) >= minimumUpdateInterval else { return }
-            lastUpdateDate = now
-            shownState = state
-            let staleDate = now.addingTimeInterval(60)
-            enqueue {
-                await Self.updateActivity(id: existingID, state: state, staleDate: staleDate)
-            }
-            lastStatusNote = "Live • \(activeTorrents.count) active"
+        if plan.rest.isEmpty {
+            if let summary = shown.removeValue(forKey: Self.summaryKey) { finish(summary, with: nil, keepFor: 0) }
         } else {
-            do {
-                let attributes = TransmissionActivityAttributes(sessionStartedAt: .now)
-                let content = ActivityContent(state: state, staleDate: Date().addingTimeInterval(60))
-                let activity = try Activity.request(attributes: attributes, content: content, pushType: nil)
-                currentActivityID = activity.id
-                isActivityActive = true
-                lastUpdateDate = .now
-                shownState = state
-                lastStatusNote = "Live • \(activeTorrents.count) active"
-            } catch {
-                isActivityActive = false
-                lastStatusNote = "Unavailable: \(error.localizedDescription)"
-            }
+            let items = plan.rest.compactMap { byHash[$0] }
+            show(Self.summaryKey, summary(of: items, speedLimitsEnabled: speedLimitsEnabled, isSuspended: isSuspended), at: now)
+        }
+
+        isActivityActive = !shown.isEmpty
+        if isActivityActive {
+            lastStatusNote = shown.count == 1 ? "Showing 1" : "Showing \(shown.count)"
+        } else if candidates.isEmpty {
+            lastStatusNote = "Nothing to show"
         }
     }
 
-    func endActivity() {
-        let targetIDs = Activity<TransmissionActivityAttributes>.activities.map(\.id).filter { !endedIDs.contains($0) }
-        endedIDs.formUnion(targetIDs)
-        currentActivityID = nil
-        isActivityActive = false
-        lastStatusNote = "Ended"
+    /// Downloads count while they look for peers. Seeding counts while someone downloads, with a pause in between.
+    private func isBusy(_ item: TorrentItem, at now: Date) -> Bool {
+        switch item.phase {
+        case .paused, .waiting: return false
+        case .checking: return !item.isComplete || shown[item.hashString] != nil
+        case .seeding:
+            if item.uploadSpeed > 0 { lastUploads[item.hashString] = now }
+            guard finished[item.hashString] == nil, let last = lastUploads[item.hashString] else { return false }
+            // A download that has just finished ends with its result instead.
+            if let earlier = shown[item.hashString], !earlier.state.isUploading { return false }
+            return now.timeIntervalSince(last) < 120
+        default: return true
+        }
+    }
 
-        guard !targetIDs.isEmpty else { return }
-        let finalState = TransmissionActivityAttributes.ContentState(
-            activeCount: 0,
-            downloadingCount: 0,
-            seedingCount: 0,
-            downloadSpeedBytesPerSec: 0,
-            uploadSpeedBytesPerSec: 0,
-            overallProgress: 1.0,
-            leadTorrentName: "Transfers complete",
-            leadTorrentProgress: 1.0,
-            leadTorrentETA: -1,
-            isTurtleMode: false,
-            isPaused: true
+    private func state(of item: TorrentItem, speedLimitsEnabled: Bool, isSuspended: Bool) -> State {
+        let hasProgress = !item.phase.isSearching || item.displayProgress > 0
+        return State(
+            name: item.name,
+            stateText: item.phase.label,
+            progress: hasProgress ? item.displayProgress : nil,
+            isUploading: item.phase == .seeding,
+            downloadSpeed: item.downloadSpeed,
+            uploadSpeed: item.uploadSpeed,
+            peers: item.peersConnected,
+            secondsLeft: item.phase == .downloading ? item.eta : -1,
+            speedLimitsEnabled: speedLimitsEnabled,
+            isSuspended: isSuspended
         )
-        shownState = nil
-        enqueue {
-            for id in targetIDs {
-                await Self.endActivity(id: id, finalState: finalState)
+    }
+
+    private func summary(of items: [TorrentItem], speedLimitsEnabled: Bool, isSuspended: Bool) -> State {
+        let downloads = items.filter { $0.phase != .seeding }
+        let wanted = downloads.reduce(0.0) { $0 + Double($1.sizeWhenDone) }
+        let done = downloads.reduce(0.0) { $0 + Double($1.doneBytes) }
+        return State(
+            name: "\(items.count) more transfers",
+            stateText: downloads.isEmpty ? "Seeding" : "\(downloads.count) downloading",
+            progress: wanted > 0 ? done / wanted : nil,
+            isUploading: downloads.isEmpty,
+            downloadSpeed: items.reduce(0) { $0 + $1.downloadSpeed },
+            uploadSpeed: items.reduce(0) { $0 + $1.uploadSpeed },
+            peers: items.reduce(0) { $0 + $1.peersConnected },
+            speedLimitsEnabled: speedLimitsEnabled,
+            isSuspended: isSuspended
+        )
+    }
+
+    // MARK: - ActivityKit
+
+    private func show(_ key: String, _ state: State, at now: Date) {
+        guard !dismissed.contains(key) else { return }
+        if var current = shown[key] {
+            // Speeds and progress can wait for the next update. A new state cannot.
+            let isPrompt = current.state.stateText != state.stateText || current.state.name != state.name
+                || current.state.isSuspended != state.isSuspended || current.state.speedLimitsEnabled != state.speedLimitsEnabled
+            let age = now.timeIntervalSince(current.updatedAt)
+            guard isPrompt || (age >= 2 && current.state != state) || age >= Self.staleAfter / 2 else { return }
+            current.state = state
+            current.updatedAt = now
+            shown[key] = current
+            let id = current.activityID
+            let content = content(state, for: key, at: now)
+            enqueue { await Self.activity(id)?.update(content) }
+            return
+        }
+
+        // iOS only starts them for an app on the screen. The next pass comes a second later.
+        guard endingsUnderway == 0, now >= nextRequest, UIApplication.shared.applicationState == .active else { return }
+        do {
+            let activity = try Activity.request(
+                attributes: TransferActivityAttributes(transferID: key == Self.summaryKey ? nil : key),
+                content: content(state, for: key, at: now)
+            )
+            shown[key] = Shown(activityID: activity.id, state: state, updatedAt: now)
+        } catch ActivityAuthorizationError.targetMaximumExceeded where shown.count > 1 {
+            // The next pass makes room for the summary.
+            limit.lower(to: shown.count, at: now)
+        } catch {
+            nextRequest = now.addingTimeInterval(30)
+            lastStatusNote = "Not available: \(error.localizedDescription)"
+        }
+    }
+
+    private func content(_ state: State, for key: String, at now: Date) -> ActivityContent<State> {
+        // The Dynamic Island shows the highest score: what downloads now, then what tries to.
+        let score: Double = key == Self.summaryKey ? 0 : (state.downloadSpeed > 0 ? 3 : (state.isUploading ? 1 : 2))
+        return ActivityContent(state: state, staleDate: now.addingTimeInterval(Self.staleAfter), relevanceScore: score)
+    }
+
+    private func end(_ hash: String, item: TorrentItem?, movedToSummary: Bool) {
+        guard let current = shown.removeValue(forKey: hash) else { return }
+        guard !movedToSummary, let item else {
+            finish(current, with: movedToSummary ? nil : .removed, keepFor: 0)
+            return
+        }
+        if item.isComplete, !current.state.isUploading {
+            let showsFor: TimeInterval = 30 * 60
+            finished[hash] = FinishedResult(activityID: current.activityID, leavesAt: .now.addingTimeInterval(showsFor))
+            finish(current, with: .finished, keepFor: showsFor)
+        } else if item.status == .stopped {
+            finish(current, with: .paused, keepFor: 2 * 60)
+        } else {
+            finish(current, with: nil, keepFor: 0)
+        }
+    }
+
+    private func finish(_ current: Shown, with ending: State.Ending?, keepFor seconds: TimeInterval) {
+        var state = current.state
+        state.ending = ending
+        state.downloadSpeed = 0
+        state.uploadSpeed = 0
+        state.secondsLeft = -1
+        state.isSuspended = false
+        if ending == .finished { state.progress = 1 }
+        let content = ActivityContent(state: state, staleDate: nil)
+        let policy: ActivityUIDismissalPolicy = seconds > 0 ? .after(.now.addingTimeInterval(seconds)) : .immediate
+        let id = current.activityID
+        endingsUnderway += 1
+        enqueue { [weak self] in
+            await Self.activity(id)?.end(content, dismissalPolicy: policy)
+            await self?.endingDone()
+        }
+    }
+
+    private func endingDone() { endingsUnderway -= 1 }
+
+    func endAll() {
+        // Earlier launches may have left some that are not known here.
+        guard !shown.isEmpty || !hasAdopted else { return }
+        adoptEarlierActivities()
+        for current in shown.values { finish(current, with: nil, keepFor: 0) }
+        shown = [:]
+        isActivityActive = false
+    }
+
+    private func adoptEarlierActivities() {
+        guard !hasAdopted else { return }
+        hasAdopted = true
+        for activity in Activity<TransferActivityAttributes>.activities {
+            let key = activity.attributes.transferID ?? Self.summaryKey
+            if activity.activityState == .ended, activity.content.state.ending == .finished {
+                finished[key] = FinishedResult(activityID: activity.id, leavesAt: .distantPast)
+            }
+            guard activity.activityState == .active || activity.activityState == .stale else { continue }
+            shown[key] = Shown(activityID: activity.id, state: activity.content.state, updatedAt: .distantPast)
+        }
+    }
+
+    private func noteDismissals(at now: Date) {
+        guard !shown.isEmpty || !finished.isEmpty else { return }
+        let states = Dictionary(Activity<TransferActivityAttributes>.activities.map { ($0.id, $0.activityState) }) { first, _ in first }
+        // An ending still underway looks active. One that iOS has removed is dismissed or no longer listed.
+        for (hash, result) in finished {
+            let isShowing = states[result.activityID].map { $0 != .dismissed } ?? false
+            switch result.fate(isShowing: isShowing, at: now) {
+            case .showing: continue
+            case .expired: finished[hash] = nil
+            case .swipedAway:
+                finished[hash] = nil
+                dismissed.insert(hash)
+            }
+        }
+        for (key, current) in shown {
+            switch states[current.activityID] {
+            case .active, .stale, .pending: continue
+            case .ended:
+                // iOS ends them after eight hours. A new one may follow.
+                shown[key] = nil
+            default:
+                shown[key] = nil
+                dismissed.insert(key)
             }
         }
     }
 
-    private nonisolated static func updateActivity(
-        id: String,
-        state: TransmissionActivityAttributes.ContentState,
-        staleDate: Date
-    ) async {
-        guard let activity = Activity<TransmissionActivityAttributes>.activities.first(where: { $0.id == id }) else {
-            return
-        }
-        await activity.update(ActivityContent(state: state, staleDate: staleDate))
-    }
-
-    private nonisolated static func endActivity(
-        id: String,
-        finalState: TransmissionActivityAttributes.ContentState
-    ) async {
-        guard let activity = Activity<TransmissionActivityAttributes>.activities.first(where: { $0.id == id }) else {
-            return
-        }
-        await activity.end(ActivityContent(state: finalState, staleDate: nil), dismissalPolicy: .immediate)
+    private nonisolated static func activity(_ id: String) -> Activity<TransferActivityAttributes>? {
+        Activity<TransferActivityAttributes>.activities.first { $0.id == id }
     }
 }

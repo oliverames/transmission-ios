@@ -28,11 +28,7 @@ struct TorrentInspectorView: View {
     @State private var newTrackerURL = ""
     @State private var isShowingEditTrackers = false
     @State private var editableTrackerText = ""
-    @State private var isShowingRenameAlert = false
-    @State private var renameTargetPath = ""
-    @State private var renameNewValue = ""
-    @State private var isShowingMoveAlert = false
-    @State private var moveSubfolder = ""
+    @State private var pendingRename: RenameRequest? = nil
     @State private var quickLookURL: URL? = nil
 
     private var item: TorrentItem? {
@@ -126,18 +122,15 @@ struct TorrentInspectorView: View {
                         }
 
                         Button {
-                            renameTargetPath = item.name
-                            renameNewValue = item.name
-                            isShowingRenameAlert = true
+                            pendingRename = RenameRequest(item)
                         } label: {
                             Label("Rename…", systemImage: "pencil")
                         }
 
                         Button {
-                            moveSubfolder = ""
-                            isShowingMoveAlert = true
+                            store.requestMove([item.id])
                         } label: {
-                            Label("Move Data File…", systemImage: "folder")
+                            Label("Move to Folder…", systemImage: "folder")
                         }
 
                         TransferFilesButtons(item: item)
@@ -171,12 +164,14 @@ struct TorrentInspectorView: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                 Button("Add") {
-                    store.addTracker(newTrackerURL, for: item.id)
+                    if !store.addTracker(newTrackerURL, for: item.id) {
+                        store.activeAlertMessage = "That tracker was not added. Its address must start with http, https or udp."
+                    }
                     newTrackerURL = ""
                 }
                 Button("Cancel", role: .cancel) { newTrackerURL = "" }
             } message: {
-                Text("Enter an HTTP, HTTPS, or UDP tracker announce URL.")
+                Text("Paste the tracker's full address. A tracker helps Transmission find people who share this.")
             }
             .sheet(isPresented: $isShowingEditTrackers) {
                 NavigationStack {
@@ -207,30 +202,7 @@ struct TorrentInspectorView: View {
                     }
                 }
             }
-            .alert("Rename", isPresented: $isShowingRenameAlert) {
-                TextField("New name", text: $renameNewValue)
-                Button("Rename") {
-                    let target = renameNewValue.trimmingCharacters(in: .whitespacesAndNewlines)
-                    guard !target.isEmpty else { return }
-                    Task {
-                        if let err = await store.renameTorrent(item.id, oldPath: renameTargetPath, newName: target) {
-                            store.activeAlertMessage = err
-                        }
-                    }
-                }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("Rename \"\(renameTargetPath)\".")
-            }
-            .alert("Move Data File", isPresented: $isShowingMoveAlert) {
-                TextField("Subfolder inside Downloads", text: $moveSubfolder)
-                Button("Move") {
-                    store.moveTorrent(item.id, toSubfolder: moveSubfolder, moveData: true)
-                }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("Enter a subfolder inside Transmission's Downloads folder (leave blank for root Downloads).")
-            }
+            .modifier(RenameAlert(request: $pendingRename))
             .quickLookPreview($quickLookURL)
         } else {
             ContentUnavailableView("Transfer Removed", systemImage: "tray")
@@ -271,10 +243,12 @@ struct TorrentInspectorView: View {
 
             TransmissionProgressBar(progress: item.displayProgress, color: item.barColor)
 
-            if item.hasError || (!item.hasMetadata && item.status.isActive) {
+            if item.hasFileError {
                 Text(item.statusLine)
                     .font(.subheadline)
-                    .foregroundStyle(item.hasError ? TransmissionTheme.errorRed : .secondary)
+                    .foregroundStyle(TransmissionTheme.errorRed)
+            } else {
+                searchNote(item)
             }
 
             LazyVGrid(columns: metricColumns, alignment: .leading, spacing: 10) {
@@ -300,20 +274,61 @@ struct TorrentInspectorView: View {
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 
+    /// Says why nothing is arriving and what to try.
+    @ViewBuilder
+    private func searchNote(_ item: TorrentItem) -> some View {
+        let advice: String? = switch item.phase {
+        case .offline: "The download goes on when this device is online again."
+        case .trackersUnreachable:
+            "Trackers tell Transmission who has the files. It keeps asking them, and also looks for peers in other ways."
+        case .tryingPeers: "Transmission knows of other people, but none of them has answered yet."
+        case .noPeersFound:
+            "Transmission keeps looking while it is open. You can also ask the tracker again, add another tracker, "
+                + "or find a link that more people share."
+        case .nothingArriving:
+            "The connected peers have nothing to send right now. This often changes after a few minutes."
+        case .finishing:
+            "The last pieces often take longest, because each one is asked of one person at a time."
+        case .seeding where item.peersGettingFromUs == 0:
+            "Others can download from you while Transmission is open. People who already have everything don't ask for more."
+        case .findingPeers: "This can take a few minutes."
+        case .gettingDetails: "The name, size and files arrive from other people who have this link."
+        default: nil
+        }
+        if advice != nil || item.trackerMessage != nil {
+            VStack(alignment: .leading, spacing: 4) {
+                if let advice {
+                    Text(item.phase.label)
+                        .font(.subheadline.weight(.semibold))
+                    Text(advice)
+                        .foregroundStyle(.secondary)
+                }
+                if let message = item.trackerMessage {
+                    Text("The tracker reported: \(message)")
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .font(.subheadline)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityElement(children: .combine)
+        }
+    }
+
     private func percentText(_ item: TorrentItem) -> some View {
         Text(TRFormat.percent(item.displayProgress))
             .font(.largeTitle.monospacedDigit().weight(.bold))
     }
 
     private func stateText(_ item: TorrentItem) -> some View {
-        Text(item.status == .downloading && item.eta >= 0 ? "\(TRFormat.eta(item.eta)) left" : item.status.label)
+        Text(item.status == .downloading && item.eta >= 0 ? "\(TRFormat.eta(item.eta)) left" : item.phase.label)
             .font(.subheadline)
             .foregroundStyle(.secondary)
     }
 
     @ViewBuilder
     private func mainSpeed(_ item: TorrentItem) -> some View {
-        if item.status.isActive {
+        // A bare zero says nothing that the state beside it does not.
+        if item.downloadSpeed > 0 || item.uploadSpeed > 0 {
             let speed = item.isComplete ? item.uploadSpeed : item.downloadSpeed
             Label(TRFormat.compactSpeed(speed), systemImage: item.isComplete ? "arrow.up" : "arrow.down")
                 .labelStyle(CompactSpeedLabelStyle())
@@ -329,7 +344,7 @@ struct TorrentInspectorView: View {
             Button("Show in Files", systemImage: "folder") { openURL(url) }
                 .buttonStyle(.glass)
         }
-        Button("Save a Copy…", systemImage: "square.and.arrow.down") { store.saveToFiles(item) }
+        Button("Copy to Another Folder…", systemImage: "folder.badge.plus") { store.saveToFiles(item) }
             .buttonStyle(.glass)
     }
 
@@ -690,9 +705,9 @@ struct TorrentInspectorView: View {
         return VStack(spacing: 12) {
             if files.isEmpty {
                 ContentUnavailableView(
-                    item.hasMetadata ? "No Files" : "Waiting for Metadata",
+                    item.hasMetadata ? "No Files" : "Getting Details",
                     systemImage: "doc.questionmark",
-                    description: Text(item.hasMetadata ? "This torrent has no files." : "File list will appear as soon as magnet metadata downloads.")
+                    description: Text(item.hasMetadata ? "This torrent has no files." : "The files appear here as soon as someone sends the details of this link.")
                 )
             } else {
                 HStack(spacing: 12) {
@@ -722,13 +737,11 @@ struct TorrentInspectorView: View {
                                 if let url = store.fileURL(for: item.id, fileIndex: fileIndex) {
                                     quickLookURL = url
                                 } else {
-                                    store.activeAlertMessage = "File has not been written to disk yet."
+                                    store.activeAlertMessage = "Nothing of this file has arrived yet."
                                 }
                             },
-                            onRename: { path, currentName in
-                                renameTargetPath = path
-                                renameNewValue = currentName
-                                isShowingRenameAlert = true
+                            onRename: { path, isFolder in
+                                pendingRename = RenameRequest(transferID: item.id, path: path, isFolder: isFolder)
                             }
                         )
                     }
@@ -991,7 +1004,7 @@ private struct FileNodeRow: View {
     let node: FileTreeNode
     let depth: Int
     let onPreview: (Int) -> Void
-    let onRename: (String, String) -> Void
+    let onRename: (String, Bool) -> Void
 
     @Environment(TransmissionStore.self) private var store
     @State private var isExpanded = true
@@ -1076,7 +1089,7 @@ private struct FileNodeRow: View {
                     }
 
                     Button {
-                        onRename(node.fullPath, node.name)
+                        onRename(node.fullPath, node.isFolder)
                     } label: {
                         Label("Rename…", systemImage: "pencil")
                     }
@@ -1162,7 +1175,7 @@ private struct InspectorOptionsSection: View {
                         store.setDownloadLimit(kbps: downloadLimitKBps, enabled: val, for: item.id)
                     }
                 if usesDownloadLimit {
-                    Stepper("\(downloadLimitKBps) KB/s", value: $downloadLimitKBps, in: 10...500_000, step: 100)
+                    SpeedField("Download", speed: $downloadLimitKBps, in: 10...500_000, step: 100)
                         .onChange(of: downloadLimitKBps) { _, val in
                             store.setDownloadLimit(kbps: val, enabled: usesDownloadLimit, for: item.id)
                         }
@@ -1175,7 +1188,7 @@ private struct InspectorOptionsSection: View {
                         store.setUploadLimit(kbps: uploadLimitKBps, enabled: val, for: item.id)
                     }
                 if usesUploadLimit {
-                    Stepper("\(uploadLimitKBps) KB/s", value: $uploadLimitKBps, in: 10...500_000, step: 50)
+                    SpeedField("Upload", speed: $uploadLimitKBps, in: 10...500_000, step: 50)
                         .onChange(of: uploadLimitKBps) { _, val in
                             store.setUploadLimit(kbps: val, enabled: usesUploadLimit, for: item.id)
                         }

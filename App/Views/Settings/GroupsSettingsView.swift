@@ -1,0 +1,192 @@
+import SwiftUI
+
+struct GroupsSettingsView: View {
+    @Environment(TransmissionStore.self) private var store
+    @State private var editingGroup: TransferGroup? = nil
+
+    var body: some View {
+        List {
+            ForEach(store.groups) { group in
+                Button {
+                    editingGroup = group
+                } label: {
+                    HStack(spacing: 12) {
+                        Circle()
+                            .fill(group.colorPreset.color)
+                            .frame(width: 14, height: 14)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(group.name)
+                                .foregroundStyle(.primary)
+                                .fontWeight(.medium)
+                            let details = groupSubtitle(group)
+                            if !details.isEmpty {
+                                Text(details)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.caption)
+                            .foregroundStyle(.tertiary)
+                    }
+                }
+                .buttonStyle(.plain)
+            }
+            .onDelete { offsets in
+                store.groups.remove(atOffsets: offsets)
+            }
+            .onMove { from, to in
+                store.groups.move(fromOffsets: from, toOffset: to)
+            }
+        }
+        .overlay {
+            if store.groups.isEmpty {
+                ContentUnavailableView {
+                    Label("No Groups", systemImage: "pin")
+                } description: {
+                    Text("Groups sort transfers by color. A group can have its own download folder and pick its transfers by itself.")
+                } actions: {
+                    Button("Add Group", action: addGroup)
+                        .buttonStyle(.glass)
+                }
+            }
+        }
+        .settingsPageTitle(.groups)
+        .toolbar {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                if !store.groups.isEmpty { EditButton() }
+                Button("Add Group", systemImage: "plus", action: addGroup)
+            }
+        }
+        .sheet(item: $editingGroup) { group in
+            GroupEditorSheet(group: group, isNew: !store.groups.contains { $0.id == group.id }) { saved in
+                if let idx = store.groups.firstIndex(where: { $0.id == saved.id }) {
+                    store.groups[idx] = saved
+                } else {
+                    store.groups.append(saved)
+                }
+            }
+        }
+    }
+
+    private func addGroup() {
+        editingGroup = TransferGroup(name: "New Group", colorPreset: .blue)
+    }
+
+    private func groupSubtitle(_ group: TransferGroup) -> String {
+        var parts: [String] = []
+        if group.usesCustomSubfolder, !group.customSubfolder.isEmpty {
+            parts.append("Folder: \(group.customSubfolder)")
+        }
+        if group.usesAutoAssignRules, !group.rules.isEmpty {
+            parts.append("\(group.rules.count) auto-assign \(group.rules.count == 1 ? "rule" : "rules")")
+        }
+        return parts.joined(separator: " • ")
+    }
+}
+
+private struct GroupEditorSheet: View {
+    @State var group: TransferGroup
+    let isNew: Bool
+    let onSave: (TransferGroup) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    private var folder: Binding<String?> {
+        Binding(
+            get: { DownloadFolders.cleaned(group.customSubfolder) ?? "" },
+            set: { group.customSubfolder = $0 ?? "" }
+        )
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Group") {
+                    TextField("Group Name", text: $group.name)
+                    Picker("Color", selection: $group.colorPreset) {
+                        ForEach(GroupColorPreset.allCases) { preset in
+                            Label(preset.title, systemImage: "circle.fill")
+                                .foregroundStyle(preset.color)
+                                .tag(preset)
+                        }
+                    }
+                    // The menu button draws its label in the picker's tint.
+                    .tint(group.colorPreset.color)
+                }
+
+                Section {
+                    Toggle("Use Its Own Folder", isOn: $group.usesCustomSubfolder)
+                    if group.usesCustomSubfolder {
+                        NavigationLink {
+                            Form {
+                                FolderChoices(selection: folder)
+                            }
+                            .navigationTitle("Folder")
+                        } label: {
+                            LabeledContent("Folder", value: DownloadFolders.Folder(path: folder.wrappedValue ?? "").name)
+                        }
+                    }
+                } header: {
+                    Text("Download Location")
+                } footer: {
+                    Text("New downloads in this group are kept in this folder inside Downloads.")
+                }
+
+                Section {
+                    Toggle("Auto-Assign Matching Transfers", isOn: $group.usesAutoAssignRules)
+                    if group.usesAutoAssignRules {
+                        Picker("Match", selection: $group.matchAllRules) {
+                            Text("Any Rule").tag(false)
+                            Text("All Rules").tag(true)
+                        }
+
+                        ForEach($group.rules) { $rule in
+                            VStack(spacing: 8) {
+                                HStack {
+                                    Picker("Field", selection: $rule.field) {
+                                        ForEach(GroupRuleField.allCases) { f in Text(f.rawValue).tag(f) }
+                                    }
+                                    .labelsHidden()
+                                    Picker("Operator", selection: $rule.op) {
+                                        ForEach(GroupRuleOperator.allCases) { o in Text(o.rawValue).tag(o) }
+                                    }
+                                    .labelsHidden()
+                                }
+                                TextField("Match text (e.g. ubuntu or .iso)", text: $rule.value)
+                                    .textInputAutocapitalization(.never)
+                                    .autocorrectionDisabled()
+                            }
+                        }
+                        .onDelete { offsets in
+                            group.rules.remove(atOffsets: offsets)
+                        }
+
+                        Button {
+                            group.rules.append(GroupAutoAssignRule())
+                        } label: {
+                            Label("Add Rule", systemImage: "plus.circle")
+                        }
+                    }
+                } header: {
+                    Text("Auto-Assign Rules")
+                }
+            }
+            .navigationTitle(isNew ? "New Group" : "Edit Group")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        onSave(group)
+                        dismiss()
+                    }
+                    .fontWeight(.semibold)
+                    .disabled(group.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+        }
+    }
+}

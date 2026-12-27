@@ -1,18 +1,18 @@
 import SwiftUI
 import UIKit
 
-/// Chooses a folder in Files that gets a copy of finished downloads.
+/// Chooses another folder in Files that finished downloads are also copied to.
 struct CopyFolderMenu: View {
     @Binding var folder: CopyFolder?
     @State private var isChoosing = false
     @State private var errorMessage: String?
 
     var body: some View {
-        LabeledContent("Save a Copy To") {
+        LabeledContent("Also Copy When Finished") {
             Menu {
                 Button("Choose Folder…", systemImage: "folder") { isChoosing = true }
                 if folder != nil {
-                    Button("Don't Save a Copy", systemImage: "xmark") { folder = nil }
+                    Button("Don't Copy", systemImage: "xmark") { folder = nil }
                 }
             } label: {
                 Text(folder?.name ?? "None")
@@ -57,7 +57,7 @@ struct TransferFilesButtons: View {
 
     var body: some View {
         if item.isComplete {
-            Button("Save a Copy…", systemImage: "square.and.arrow.down") {
+            Button("Copy to Another Folder…", systemImage: "folder.badge.plus") {
                 store.saveToFiles(item)
             }
         }

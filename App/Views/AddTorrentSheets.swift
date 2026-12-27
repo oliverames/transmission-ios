@@ -16,6 +16,13 @@ struct AddTorrentOptionsSheet: View {
     @State private var trashSource: Bool = false
     @State private var copyFolder: CopyFolder?
 
+    /// The folder as the Files app shows it, with the group's own folder if it has one.
+    private var keptIn: String {
+        let base = store.downloadDirectory(forGroupID: nil)
+        let folder = store.downloadDirectory(forGroupID: selectedGroupID).dropFirst(base.count)
+        return "Transmission / Downloads" + folder.replacingOccurrences(of: "/", with: " / ")
+    }
+
     var body: some View {
         NavigationStack {
             Form {
@@ -58,16 +65,21 @@ struct AddTorrentOptionsSheet: View {
                         }
                     }
 
-                    LabeledContent("Destination") {
-                        let path = store.downloadDirectory(forGroupID: selectedGroupID)
-                        Text((path as NSString).lastPathComponent)
-                            .foregroundStyle(.secondary)
-                    }
-
-                    CopyFolderMenu(folder: $copyFolder)
-
                     if pending.sourceFileURL != nil {
                         Toggle("Delete .torrent File After Adding", isOn: $trashSource)
+                    }
+                }
+
+                Section {
+                    LabeledContent("Kept In", value: keptIn)
+                    CopyFolderMenu(folder: $copyFolder)
+                } header: {
+                    Text("Where It Goes")
+                } footer: {
+                    if let copyFolder {
+                        Text("You can open Transmission's Downloads folder in the Files app. When the download finishes, it's also copied to \"\(copyFolder.name)\". The original stays, so Transmission can keep seeding it.")
+                    } else {
+                        Text("You can open Transmission's Downloads folder in the Files app. Copying to another folder is optional.")
                     }
                 }
 

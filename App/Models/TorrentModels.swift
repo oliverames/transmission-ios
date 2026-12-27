@@ -186,6 +186,115 @@ struct TransferGroup: Identifiable, Codable, Hashable, Sendable {
     }
 }
 
+/// A transfer, or a file or folder in one, that is about to get another name.
+struct RenameRequest: Identifiable, Hashable {
+    let transferID: Int
+    /// The path in the transfer, beginning with the transfer's own name.
+    let path: String
+    let isFolder: Bool
+    var id: String { "\(transferID)/\(path)" }
+
+    init(transferID: Int, path: String, isFolder: Bool) {
+        self.transferID = transferID
+        self.path = path
+        self.isFolder = isFolder
+    }
+
+    init(_ item: TorrentItem) {
+        // Without its details, nobody knows yet whether a magnet link is a file.
+        self.init(transferID: item.id, path: item.name, isFolder: item.isFolder || !item.hasMetadata)
+    }
+
+    var fullName: String { path.split(separator: "/").last.map(String.init) ?? path }
+
+    /// The ending that tells iOS what kind of file it is. "2.0" in a name is not one.
+    var ending: String {
+        let ending = (fullName as NSString).pathExtension
+        let isEnding = (1...8).contains(ending.count) && ending.contains(where: \.isLetter)
+            && ending.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) }
+        return isFolder || !isEnding ? "" : ending
+    }
+
+    var editableName: String { ending.isEmpty ? fullName : (fullName as NSString).deletingPathExtension }
+
+    func newName(from text: String) -> String? {
+        let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !typed.isEmpty, !typed.contains("/"), !typed.hasPrefix(".") else { return nil }
+        if ending.isEmpty || typed.lowercased().hasSuffix(".\(ending.lowercased())") { return typed }
+        return "\(typed).\(ending)"
+    }
+}
+
+/// Asks for the screen that moves transfers to another folder.
+struct MoveRequest: Identifiable, Hashable {
+    let id = UUID()
+    let ids: [Int]
+}
+
+/// What a transfer is doing, in the words shown everywhere.
+enum TransferPhase: Hashable, Sendable {
+    case paused, waiting, checking, gettingDetails, findingPeers, offline, trackersUnreachable, tryingPeers, noPeersFound, connecting, nothingArriving, downloading, finishing,
+        seeding
+
+    var label: String {
+        switch self {
+        case .paused: "Paused"
+        case .waiting: "Waiting"
+        case .checking: "Checking files"
+        case .gettingDetails: "Getting details"
+        case .findingPeers: "Finding peers"
+        case .offline: "No internet connection"
+        case .trackersUnreachable: "Can't reach the trackers"
+        case .tryingPeers: "Trying to reach peers"
+        case .noPeersFound: "The trackers know of no peers"
+        case .connecting: "Waiting for data"
+        case .nothingArriving: "Stalled"
+        case .downloading: "Downloading"
+        case .finishing: "Waiting for the last pieces"
+        case .seeding: "Seeding"
+        }
+    }
+}
+
+extension TransferPhase {
+    /// Nobody is connected yet.
+    var isSearching: Bool {
+        [.findingPeers, .offline, .trackersUnreachable, .tryingPeers, .noPeersFound].contains(self)
+    }
+}
+
+/// Why a download has nobody to download from. It claims only what is known.
+enum SearchResult: Hashable, Sendable {
+    case offline, trackersUnreachable, tryingPeers, noPeersFound
+
+    var phase: TransferPhase {
+        switch self {
+        case .offline: .offline
+        case .trackersUnreachable: .trackersUnreachable
+        case .tryingPeers: .tryingPeers
+        case .noPeersFound: .noPeersFound
+        }
+    }
+
+    /// `nil` when the search has no answer yet.
+    init?(isOnline: Bool, peersKnown: Int, trackers: [TorrentTrackerItem]) {
+        let asked = trackers.filter { !$0.isBackup }
+        if !isOnline {
+            self = .offline
+        } else if peersKnown > 0 {
+            self = .tryingPeers
+        } else if asked.isEmpty || asked.contains(where: { !$0.hasAnnounced }) {
+            return nil
+        } else if asked.allSatisfy({ !$0.lastAnnounceSucceeded }) {
+            self = .trackersUnreachable
+        } else if asked.allSatisfy({ $0.lastAnnounceSucceeded && $0.lastAnnouncePeerCount == 0 && $0.seederCount <= 0 && $0.leecherCount <= 0 }) {
+            self = .noPeersFound
+        } else {
+            return nil
+        }
+    }
+}
+
 // MARK: - Core Torrent Value Model
 
 struct TorrentItem: Identifiable, Hashable, Sendable {
@@ -195,8 +304,8 @@ struct TorrentItem: Identifiable, Hashable, Sendable {
     let comment: String
     let creator: String
     let source: String
-    let downloadDir: String
-    let currentDir: String
+    var downloadDir: String
+    var currentDir: String
     let errorString: String
 
     let status: TorrentStatusKind
@@ -206,7 +315,10 @@ struct TorrentItem: Identifiable, Hashable, Sendable {
     let isFolder: Bool
     let hasMetadata: Bool
     let isFinished: Bool
+    /// The engine's own judgment, which it only makes when the queue ignores stalled transfers.
     let isStalled: Bool
+    /// Connected to peers, but nothing has arrived for a while.
+    var isQuiet = false
     let isSequentialDownload: Bool
     let canManualAnnounce: Bool
 
@@ -270,8 +382,34 @@ struct TorrentItem: Identifiable, Hashable, Sendable {
     let peerLimit: Int
     let trackerHosts: [String]
 
+    /// Set after a while without a single connection. The engine does not report how long it has looked.
+    var peersKnown = 0
+    /// What a search that has found no one for a while has come to.
+    var searchResult: SearchResult?
+
     var isMagnetPending: Bool { !hasMetadata }
     var hasError: Bool { errorType != 0 && !errorString.isEmpty }
+    /// A problem with the files on this device. Everything else is about trackers, and peers can be found without them.
+    var hasFileError: Bool { errorType >= 3 && !errorString.isEmpty }
+    var trackerMessage: String? { hasError && !hasFileError ? errorString : nil }
+
+    var phase: TransferPhase {
+        switch status {
+        case .stopped: return .paused
+        case .checkWait, .checking: return .checking
+        case .downloadWait, .seedWait: return .waiting
+        case .seeding: return .seeding
+        case .downloading:
+            // The engine asks one peer for each last piece, and tries another only after 25 seconds.
+            if hasMetadata, peersConnected > 0, percentDone >= 0.99, leftUntilDone < 20_000_000, downloadSpeed < 50_000 {
+                return .finishing
+            }
+            if downloadSpeed > 0 { return .downloading }
+            if peersConnected == 0 && webSeedsSendingToUs == 0 { return searchResult?.phase ?? .findingPeers }
+            if !hasMetadata { return .gettingDetails }
+            return isStalled || isQuiet ? .nothingArriving : .connecting
+        }
+    }
     var isComplete: Bool { leftUntilDone == 0 && hasMetadata && sizeWhenDone > 0 }
     var isTransmitting: Bool { downloadSpeed > 0 || uploadSpeed > 0 }
 
@@ -288,7 +426,7 @@ struct TorrentItem: Identifiable, Hashable, Sendable {
     }
 
     var barColor: Color {
-        if hasError && errorType >= 2 {
+        if hasFileError {
             return TransmissionTheme.errorRed
         }
         switch status {
@@ -306,11 +444,11 @@ struct TorrentItem: Identifiable, Hashable, Sendable {
     }
 
     var statusLine: String {
-        if hasError {
+        if hasFileError {
             return errorString
         }
-        if !hasMetadata && status.isActive {
-            return "Fetching magnet metadata (\(TRFormat.percent(metadataPercentComplete)))"
+        if phase == .gettingDetails {
+            return "\(phase.label) (\(TRFormat.percent(metadataPercentComplete)))"
         }
         switch status {
         case .stopped:
@@ -324,6 +462,12 @@ struct TorrentItem: Identifiable, Hashable, Sendable {
             return "Verifying local data (\(TRFormat.percent(recheckProgress)))"
         case .downloadWait:
             return "Queued to download (#\(queuePosition + 1))"
+        case .downloading where [.nothingArriving, .connecting, .finishing].contains(phase):
+            return "\(phase.label) · \(peersConnected) \(peersConnected == 1 ? "peer" : "peers") connected"
+        case .downloading where phase == .tryingPeers:
+            return "Trying \(peersKnown) \(peersKnown == 1 ? "peer" : "peers")"
+        case .downloading where phase != .downloading:
+            return phase.label
         case .downloading:
             let etaText = eta >= 0 ? " · \(TRFormat.eta(eta))" : ""
             let webSeedText = webSeedsSendingToUs > 0 ? " · \(webSeedsSendingToUs) web seed\(webSeedsSendingToUs == 1 ? "" : "s")" : ""
@@ -332,6 +476,7 @@ struct TorrentItem: Identifiable, Hashable, Sendable {
             return "Queued to seed (#\(queuePosition + 1))"
         case .seeding:
             let ratioText = "Ratio \(TRFormat.ratio(uploadRatio))"
+            if peersGettingFromUs == 0 { return "Ready to share · no one is asking right now · \(ratioText)" }
             return "Seeding · \(peersSummary) peers · \(ratioText)"
         }
     }
@@ -411,6 +556,7 @@ struct TorrentItem: Identifiable, Hashable, Sendable {
         etaIdle = s.etaIdle
         queuePosition = Int(s.queuePosition)
         peersConnected = s.peersConnected
+        peersKnown = s.peersKnown
         peersSendingToUs = s.peersSendingToUs
         peersGettingFromUs = s.peersGettingFromUs
         webSeedsSendingToUs = s.webSeedsSendingToUs
@@ -1205,5 +1351,31 @@ struct PendingTorrentAdd: Identifiable, Sendable {
         let id: Int
         let path: String
         let length: UInt64
+    }
+}
+
+/// Notices when connected peers send nothing.
+struct ArrivalWatch {
+    static let patience: TimeInterval = 120
+    private var last: [Int: (bytes: UInt64, at: Date)] = [:]
+    private var checkedAt: Date?
+
+    /// The IDs of the downloads that have peers but have received nothing for two minutes.
+    mutating func quiet(in items: [TorrentItem], at now: Date) -> Set<Int> {
+        // Nothing can arrive while iOS suspends the app, so that time doesn't count.
+        if let checkedAt, now.timeIntervalSince(checkedAt) > 15 { last = [:] }
+        checkedAt = now
+        var next: [Int: (bytes: UInt64, at: Date)] = [:]
+        for item in items
+        where item.status == .downloading && item.hasMetadata && (item.peersConnected > 0 || item.webSeedsSendingToUs > 0) {
+            let bytes = item.doneBytes
+            if let earlier = last[item.id], earlier.bytes == bytes, item.downloadSpeed <= 0 {
+                next[item.id] = earlier
+            } else {
+                next[item.id] = (bytes, now)
+            }
+        }
+        last = next
+        return Set(next.filter { now.timeIntervalSince($0.value.at) >= Self.patience }.keys)
     }
 }

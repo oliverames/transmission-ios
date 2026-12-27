@@ -5,7 +5,10 @@
 #import "TRSessionBridge.h"
 #import "TREngineLock.h"
 
+#include <sys/stat.h>
+
 #include <atomic>
+#include <cerrno>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -197,6 +200,7 @@ NSError* TRError(NSInteger code, NSString* message)
 @property(nonatomic, readwrite) NSInteger peersFromPEX;
 @property(nonatomic, readwrite) NSInteger peersFromResume;
 @property(nonatomic, readwrite) NSInteger peersFromLTEP;
+@property(nonatomic, readwrite) NSInteger peersKnown;
 
 @property(nonatomic, nullable, readwrite) NSDate* addedDate;
 @property(nonatomic, nullable, readwrite) NSDate* doneDate;
@@ -378,6 +382,34 @@ NSError* TRError(NSInteger code, NSString* message)
 
 @end
 
+/// Takes transfers whose file no longer exists out of the saved list. The engine would report each one as an error at
+/// every launch and never drop it. Files that exist but can't be read stay, so the engine still reports those.
+static void TRForgetMissingTransfers(NSString* configDir, NSString* torrentFolder)
+{
+    NSString* path = [configDir stringByAppendingPathComponent:@"queue.json"];
+    NSData* data = [NSData dataWithContentsOfFile:path];
+    NSArray* saved = data != nil ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+    if (![saved isKindOfClass:NSArray.class])
+    {
+        return;
+    }
+
+    NSIndexSet* kept = [saved indexesOfObjectsPassingTest:^BOOL(id name, NSUInteger, BOOL*) {
+        if (![name isKindOfClass:NSString.class])
+        {
+            return YES;
+        }
+        struct stat info;
+        char const* const file = [torrentFolder stringByAppendingPathComponent:name].fileSystemRepresentation;
+        return stat(file, &info) == 0 || errno != ENOENT;
+    }];
+    if (kept.count < saved.count)
+    {
+        NSData* json = [NSJSONSerialization dataWithJSONObject:[saved objectsAtIndexes:kept] options:0 error:nil];
+        [json writeToFile:path options:NSDataWritingAtomic error:nil];
+    }
+}
+
 // MARK: - TRSessionBridge
 
 @implementation TRSessionBridge
@@ -500,6 +532,7 @@ NSError* TRError(NSInteger code, NSString* message)
     }
 
     // Load previously saved torrents
+    TRForgetMissingTransfers(_configDir, TRNSStringFromStd(TRTorrentFolder(_session)));
     tr_ctor* ctor = tr_ctorNew(_session);
     tr_sessionLoadTorrents(_session, ctor);
     tr_ctorFree(ctor);
@@ -1057,6 +1090,10 @@ NSError* TRError(NSInteger code, NSString* message)
     snap.peersFromPEX = st.peers_from[TR_PEER_FROM_PEX];
     snap.peersFromResume = st.peers_from[TR_PEER_FROM_RESUME];
     snap.peersFromLTEP = st.peers_from[TR_PEER_FROM_LTEP];
+    for (auto const known : st.known_peers_from)
+    {
+        snap.peersKnown += known;
+    }
 
     snap.addedDate = TRNSDateFromTimeT(st.added_date);
     snap.doneDate = TRNSDateFromTimeT(st.done_date);
@@ -1527,6 +1564,8 @@ NSError* TRError(NSInteger code, NSString* message)
     if (auto* tor = _session ? tr_torrentFindFromId(_session, static_cast<tr_torrent_id_t>(torrentId)) : nullptr)
     {
         tr_torrentRemove(tor, deleteLocalData ? true : false);
+        // An app that ends before the engine's next save would look for the removed transfer again.
+        TRSaveTransferListAfterQueuedWork(_session);
     }
 }
 
@@ -1562,16 +1601,29 @@ NSError* TRError(NSInteger code, NSString* message)
     TRSaveTransfersAfterQueuedWork(_session);
 }
 
-- (void)moveTorrent:(NSInteger)torrentId toDirectory:(NSString*)directory moveData:(BOOL)moveData
+- (void)moveTorrent:(NSInteger)torrentId
+        toDirectory:(NSString*)directory
+         completion:(void (^)(BOOL success, NSString* _Nullable errorMessage))completion
 {
     auto const lock = std::lock_guard{ _sessionMutex };
-    auto const engineLock = TRLockEngine(_session);
-    if (auto* tor = _session ? tr_torrentFindFromId(_session, static_cast<tr_torrent_id_t>(torrentId)) : nullptr)
+    if (_session == nullptr)
     {
-        [[NSFileManager defaultManager] createDirectoryAtPath:directory withIntermediateDirectories:YES attributes:nil error:nil];
-        tr_torrentSetLocation(tor, directory.UTF8String, moveData ? true : false, nullptr);
-        TRSaveTransfersAfterQueuedWork(_session);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            completion(NO, nil);
+        });
+        return;
     }
+    TRMoveTransfer(
+        _session,
+        static_cast<int>(torrentId),
+        directory.UTF8String,
+        [completion](bool const moved, std::string const& message)
+        {
+            NSString* const text = message.empty() ? nil : TRNSStringFromStd(message);
+            dispatch_async(dispatch_get_main_queue(), ^{
+                completion(moved ? YES : NO, text);
+            });
+        });
 }
 
 - (void)setQueuePosition:(NSUInteger)position forTorrent:(NSInteger)torrentId

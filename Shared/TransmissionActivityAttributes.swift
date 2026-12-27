@@ -1,51 +1,29 @@
 import ActivityKit
 import Foundation
 
-/// Shared ActivityKit attributes for Transmission Live Activities (Lock Screen + Dynamic Island).
-public struct TransmissionActivityAttributes: ActivityAttributes {
-    public struct ContentState: Codable, Hashable, Sendable {
-        public var activeCount: Int
-        public var downloadingCount: Int
-        public var seedingCount: Int
-        public var downloadSpeedBytesPerSec: UInt64
-        public var uploadSpeedBytesPerSec: UInt64
-        public var overallProgress: Double
-        public var leadTorrentName: String
-        public var leadTorrentProgress: Double
-        public var leadTorrentETA: Int
-        public var isTurtleMode: Bool
-        public var isPaused: Bool
-
-        public init(
-            activeCount: Int,
-            downloadingCount: Int,
-            seedingCount: Int,
-            downloadSpeedBytesPerSec: UInt64,
-            uploadSpeedBytesPerSec: UInt64,
-            overallProgress: Double,
-            leadTorrentName: String,
-            leadTorrentProgress: Double,
-            leadTorrentETA: Int,
-            isTurtleMode: Bool,
-            isPaused: Bool
-        ) {
-            self.activeCount = activeCount
-            self.downloadingCount = downloadingCount
-            self.seedingCount = seedingCount
-            self.downloadSpeedBytesPerSec = downloadSpeedBytesPerSec
-            self.uploadSpeedBytesPerSec = uploadSpeedBytesPerSec
-            self.overallProgress = overallProgress
-            self.leadTorrentName = leadTorrentName
-            self.leadTorrentProgress = leadTorrentProgress
-            self.leadTorrentETA = leadTorrentETA
-            self.isTurtleMode = isTurtleMode
-            self.isPaused = isPaused
+/// One Live Activity follows one transfer, or stands for the transfers that have none of their own.
+struct TransferActivityAttributes: ActivityAttributes {
+    struct ContentState: Codable, Hashable, Sendable {
+        enum Ending: String, Codable, Sendable {
+            case finished, paused, removed
         }
+
+        var name: String
+        /// What it is doing, in the app's own words.
+        var stateText: String
+        /// `nil` while nothing can be measured, as when it looks for peers.
+        var progress: Double?
+        var isUploading = false
+        var downloadSpeed: UInt64 = 0
+        var uploadSpeed: UInt64 = 0
+        var peers = 0
+        var secondsLeft = -1
+        var speedLimitsEnabled = false
+        /// The app is about to be suspended by iOS.
+        var isSuspended = false
+        var ending: Ending?
     }
 
-    public var sessionStartedAt: Date
-
-    public init(sessionStartedAt: Date = .now) {
-        self.sessionStartedAt = sessionStartedAt
-    }
+    /// The transfer's info hash, or `nil` for the summary of the rest.
+    var transferID: String?
 }

@@ -1,6 +1,8 @@
 #pragma once
 
+#include <functional>
 #include <mutex>
+#include <string>
 
 struct tr_session;
 
@@ -12,9 +14,19 @@ struct tr_session;
 /// Never call this while holding the engine's lock.
 void TRWaitForEngine(tr_session* session);
 
-/// Writes the progress of every transfer to its resume file. The engine itself does this only every six minutes
-/// and when it closes, and iOS can end a suspended app without closing anything.
+/// Writes the progress of every transfer to its resume file, and the list of transfers. The engine itself does this
+/// only every six minutes and when it closes, and iOS can end a suspended app without closing anything.
 void TRSaveTransfers(tr_session* session);
 
 /// Saves as above, once the engine has carried out the work already queued on its session thread.
 void TRSaveTransfersAfterQueuedWork(tr_session* session);
+
+/// Writes only the list of transfers, once the queued work is done. Cheap enough to call for each of many removals.
+void TRSaveTransferListAfterQueuedWork(tr_session* session);
+
+/// Moves a transfer and its files on the session thread, saves the result, and reports it from that thread.
+/// The engine replaces files that have the same name, so check for them first.
+void TRMoveTransfer(tr_session* session, int torrent_id, std::string folder, std::function<void(bool, std::string)> done);
+
+/// Where the engine keeps the .torrent and .magnet file of every transfer.
+[[nodiscard]] std::string TRTorrentFolder(tr_session const* session);

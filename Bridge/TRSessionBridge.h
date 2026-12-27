@@ -125,6 +125,8 @@ typedef NS_ENUM(NSInteger, TRCompleteness) { TRCompletenessLeech = 0, TRComplete
 @property(nonatomic, readonly) NSInteger peersFromPEX;
 @property(nonatomic, readonly) NSInteger peersFromResume;
 @property(nonatomic, readonly) NSInteger peersFromLTEP;
+/// Peers the engine has heard of, connected or not.
+@property(nonatomic, readonly) NSInteger peersKnown;
 
 @property(nonatomic, nullable, readonly) NSDate* addedDate;
 @property(nonatomic, nullable, readonly) NSDate* doneDate;
@@ -385,7 +387,10 @@ typedef NS_ENUM(NSInteger, TRCompleteness) { TRCompletenessLeech = 0, TRComplete
               oldPath:(NSString*)oldPath
               newName:(NSString*)newName
            completion:(void (^)(BOOL success, NSString* _Nullable errorMessage))completion;
-- (void)moveTorrent:(NSInteger)torrentId toDirectory:(NSString*)directory moveData:(BOOL)moveData;
+/// Replaces files that have the same name in the new folder, so check for them first.
+- (void)moveTorrent:(NSInteger)torrentId
+        toDirectory:(NSString*)directory
+         completion:(void (^)(BOOL success, NSString* _Nullable errorMessage))completion;
 - (void)setQueuePosition:(NSUInteger)position forTorrent:(NSInteger)torrentId;
 - (void)setPriority:(TRPriority)priority forTorrent:(NSInteger)torrentId;
 - (void)setSequentialDownload:(BOOL)enabled forTorrent:(NSInteger)torrentId;
