@@ -780,6 +780,12 @@ final class TransmissionBridgeTests: XCTestCase {
         XCTAssertEqual(add(2, usesExistingFiles: true), downloads.path)
         XCTAssertEqual(bridge.use(ofName: "A.bin", inFolder: downloads.path), .transfer)
         XCTAssertEqual(add(3, usesExistingFiles: true), downloads.appending(path: "a 4").path)
+
+        // The app can be ended at any moment, and a transfer that came back in the other's folder would write there.
+        let folders = bridge.allTorrents().map(\.downloadDir).sorted()
+        XCTAssertEqual(folders.count, 4)
+        try reopenFromWhatIsOnDisk()
+        XCTAssertEqual(bridge.allTorrents().map(\.downloadDir).sorted(), folders)
     }
 
     /// A magnet link can name another file than the one it brings, so only its details tell what would be overwritten.
@@ -802,9 +808,17 @@ final class TransmissionBridgeTests: XCTestCase {
         XCTAssertGreaterThan(id, 0)
         XCTAssertEqual(bridge.torrent(withId: id)?.downloadDir, downloads.path)
 
-        let peer = MetadataPeer(info: info, hash: hash, port: UInt16(bridge.sessionSettings().peerPort))
-        peer.start()
-        defer { peer.stop() }
+        let port = UInt16(bridge.sessionSettings().peerPort)
+        // The engine turns peers away until the transfer has started.
+        let peers = Task {
+            while !Task.isCancelled {
+                let peer = MetadataPeer(info: info, hash: hash, port: port)
+                peer.start()
+                try? await Task.sleep(for: .seconds(3))
+                peer.stop()
+            }
+        }
+        defer { peers.cancel() }
         await fulfillment(of: [kept], timeout: 60)
         XCTAssertEqual(bridge.torrent(withId: id)?.downloadDir, downloads.appending(path: "real 2").path)
         XCTAssertEqual(try Data(contentsOf: file), mine)

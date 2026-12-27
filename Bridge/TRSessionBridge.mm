@@ -675,6 +675,11 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
             if (type == TR_RPC_TORRENT_ADDED && tor_id)
             {
                 TRKeepApartIfTaken(weakSelf, session, *tor_id, true);
+                auto const engineLock = TRLockEngine(session);
+                if (auto* tor = tr_torrentFindFromId(session, *tor_id); tor != nullptr)
+                {
+                    TRSaveNewTransfer(tor);
+                }
             }
             else if (type == TR_RPC_TORRENT_STARTED && tor_id)
             {
@@ -994,6 +999,7 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
     {
         TRKeepApart(tor, true);
     }
+    TRSaveNewTransfer(tor);
 
     return static_cast<NSInteger>(tr_torrentId(tor));
 }
@@ -1065,6 +1071,7 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
     }
 
     tr_torrentSetPriority(tor, static_cast<tr_priority_t>(priority));
+    TRSaveNewTransfer(tor);
     return static_cast<NSInteger>(tr_torrentId(tor));
 }
 
@@ -1656,6 +1663,8 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
         if (!_held->contains(tr_torrentView(tor).hash_string))
         {
             tr_torrentStart(tor);
+            // The engine saves a pause at once, but not this.
+            TRSaveTransfersAfterQueuedWork(_session);
         }
     }
 }
@@ -1669,6 +1678,7 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
         if (!_held->contains(tr_torrentView(tor).hash_string))
         {
             tr_torrentStartNow(tor);
+            TRSaveTransfersAfterQueuedWork(_session);
         }
     }
 }

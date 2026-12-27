@@ -59,6 +59,10 @@ private:
 /// While the engine takes in the details of a magnet link, it checks the new place itself, so `checks` is false then.
 void TRKeepApart(tr_torrent* tor, bool checks);
 
+/// Writes where a new transfer keeps its files to disk at once. The engine waits up to six minutes, and a transfer
+/// without its resume file comes back in the default folder, where another file can have its name.
+void TRSaveNewTransfer(tr_torrent* tor);
+
 /// Pauses a transfer and compares it with the files in `folder`, or in its own folder when that is empty.
 /// Reports the share that matches from the session thread, from 0 to 100. 100 means every file that is there is
 /// complete and has the right size. Files keep their names whatever the result is.

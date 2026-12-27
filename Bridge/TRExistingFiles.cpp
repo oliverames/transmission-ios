@@ -17,7 +17,7 @@ namespace fs = std::filesystem;
 
 namespace
 {
-// The engine has no function for these two. Explicit instantiation may name private members.
+// The engine has no public function for these. Explicit instantiation may name private members.
 template<auto Member, typename Tag>
 struct Reach
 {
@@ -32,9 +32,14 @@ struct IncompleteDir
 struct VerifyDone
 {
 };
+struct IsDirty
+{
+};
 auto& reach(tr_torrent& tor, IncompleteDir tag);
+auto& reach(tr_torrent& tor, IsDirty tag);
 auto& reach(tr_torrent& tor, VerifyDone tag);
 template struct Reach<&tr_torrent::incomplete_dir_, IncompleteDir>;
+template struct Reach<&tr_torrent::is_dirty_, IsDirty>;
 template struct Reach<&tr_torrent::verify_done_callback_, VerifyDone>;
 
 constexpr auto PartSuffix = std::string_view{ ".part" };
@@ -88,6 +93,7 @@ void setOnlyFolder(tr_torrent* tor, std::string const& folder, bool checks)
         incomplete = std::string_view{ folder };
     }
     tor->set_download_dir(folder, checks);
+    TRSaveNewTransfer(tor);
 }
 
 /// Stops a check that is running and forgets what it found, because it looked at other files.
@@ -190,6 +196,13 @@ std::string TRNewFolder(tr_session* session, std::string_view name, bool is_file
             return candidate;
         }
     }
+}
+
+void TRSaveNewTransfer(tr_torrent* tor)
+{
+    // The engine doesn't count its folder as a change.
+    reach(*tor, IsDirty{}) = true;
+    tor->save_resume_file();
 }
 
 void TRKeepApart(tr_torrent* tor, bool checks)
