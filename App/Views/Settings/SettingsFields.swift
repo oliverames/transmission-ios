@@ -25,6 +25,13 @@ struct FieldDraft: Equatable {
         saved = shown
         value = store(shown)
     }
+
+    /// Saves typed text first, so a step starts from the number in the field.
+    mutating func step(by amount: Int, in range: ClosedRange<Int>, _ store: (String) -> String) {
+        save(store)
+        guard let current = Int(value) else { return }
+        show(store(String(min(max(current + amount, range.lowerBound), range.upperBound))))
+    }
 }
 
 /// Keeps edits local until typing pauses or the field loses focus, so a half-typed address or port
@@ -36,23 +43,28 @@ struct CommittedTextField: View {
     private let isSecure: Bool
     private let isNumber: Bool
 
-    @State private var draft = FieldDraft()
+    private let sharedDraft: Binding<FieldDraft>?
+
+    @State private var ownDraft = FieldDraft()
     @FocusState private var isFocused: Bool
 
-    init(_ title: String, text: Binding<String>, axis: Axis = .horizontal, isSecure: Bool = false, isNumber: Bool = false) {
+    init(_ title: String, text: Binding<String>, axis: Axis = .horizontal, isSecure: Bool = false, isNumber: Bool = false, draft: Binding<FieldDraft>? = nil) {
         self.title = title
         _text = text
         self.axis = axis
         self.isSecure = isSecure
         self.isNumber = isNumber
+        sharedDraft = draft
     }
+
+    private var draft: Binding<FieldDraft> { sharedDraft ?? $ownDraft }
 
     var body: some View {
         Group {
             if isSecure {
-                SecureField(title, text: $draft.shown)
+                SecureField(title, text: draft.shown)
             } else {
-                TextField(title, text: $draft.shown, axis: axis)
+                TextField(title, text: draft.shown, axis: axis)
             }
         }
         .focused($isFocused)
@@ -67,18 +79,18 @@ struct CommittedTextField: View {
             }
         }
         .onSubmit(commit)
-        .onAppear { draft.show(text) }
+        .onAppear { draft.wrappedValue.show(text) }
         .onDisappear(perform: commit)
         .onChange(of: text) { _, newValue in
-            if isFocused { draft.valueChanged(to: newValue) } else { draft.show(newValue) }
+            if isFocused { draft.wrappedValue.valueChanged(to: newValue) } else { draft.wrappedValue.show(newValue) }
         }
         .onChange(of: isFocused) { _, focused in
             if !focused {
                 commit()
-                draft.show(text)
+                draft.wrappedValue.show(text)
             }
         }
-        .task(id: draft.shown) {
+        .task(id: draft.wrappedValue.shown) {
             // A password is stored only when the field is left, not each time typing pauses.
             guard isFocused, !isSecure else { return }
             try? await Task.sleep(for: .seconds(1))
@@ -87,7 +99,7 @@ struct CommittedTextField: View {
     }
 
     private func commit() {
-        draft.save { typed in
+        draft.wrappedValue.save { typed in
             text = typed
             return text
         }
@@ -122,6 +134,7 @@ struct SpeedField: View {
     @Binding private var speed: Int
     private let range: ClosedRange<Int>
     private let step: Int
+    @State private var draft = FieldDraft()
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     init(_ title: String, speed: Binding<Int>, in range: ClosedRange<Int>, step: Int) {
@@ -141,8 +154,8 @@ struct SpeedField: View {
             HStack(spacing: 4) {
                 CommittedTextField("\(range.lowerBound)", text: Binding(
                     get: { String(speed) },
-                    set: { if let typed = Int($0) { speed = min(max(typed, range.lowerBound), range.upperBound) } }
-                ), isNumber: true)
+                    set: { _ = store($0) }
+                ), isNumber: true, draft: $draft)
                 .multilineTextAlignment(.trailing)
                 .monospacedDigit()
                 .frame(minWidth: 60)
@@ -152,9 +165,18 @@ struct SpeedField: View {
                     .foregroundStyle(.secondary)
                     .accessibilityHidden(true)
             }
-            Stepper(title, value: $speed, in: range, step: step)
-                .labelsHidden()
-                .accessibilityValue("\(speed) KB/s")
+            Stepper(
+                title,
+                onIncrement: speed < range.upperBound ? { draft.step(by: step, in: range, store) } : nil,
+                onDecrement: speed > range.lowerBound ? { draft.step(by: -step, in: range, store) } : nil
+            )
+            .labelsHidden()
+            .accessibilityValue("\(speed) KB/s")
         }
+    }
+
+    private func store(_ typed: String) -> String {
+        if let number = Int(typed) { speed = min(max(number, range.lowerBound), range.upperBound) }
+        return String(speed)
     }
 }
