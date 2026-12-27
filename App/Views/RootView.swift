@@ -483,12 +483,12 @@ private struct GlobalQuickOptionsSheet: View {
 
                     Toggle("Limit Download", isOn: $store.editableSettings.downloadSpeedLimited)
                     if store.settings.downloadSpeedLimited {
-                        Stepper("\(store.settings.downloadSpeedLimitKBps) KB/s", value: $store.editableSettings.downloadSpeedLimitKBps, in: 10...500_000, step: 100)
+                        SpeedField("Download", speed: $store.editableSettings.downloadSpeedLimitKBps, in: 10...500_000, step: 100)
                     }
 
                     Toggle("Limit Upload", isOn: $store.editableSettings.uploadSpeedLimited)
                     if store.settings.uploadSpeedLimited {
-                        Stepper("\(store.settings.uploadSpeedLimitKBps) KB/s", value: $store.editableSettings.uploadSpeedLimitKBps, in: 10...500_000, step: 50)
+                        SpeedField("Upload", speed: $store.editableSettings.uploadSpeedLimitKBps, in: 10...500_000, step: 50)
                     }
                 }
 

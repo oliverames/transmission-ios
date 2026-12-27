@@ -40,6 +40,8 @@ struct SettingsView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.scenePhase) private var scenePhase
     @State private var selection: SettingsCategory? = Self.initialSelection
+    /// Outlives the selection, so going back doesn't swap the page while it slides away.
+    @State private var page: SettingsCategory = Self.initialSelection ?? .general
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
 
     var body: some View {
@@ -51,9 +53,9 @@ struct SettingsView: View {
         } detail: {
             // A new identity per category, so a page opened from one never stays above another.
             NavigationStack {
-                SettingsPage(category: selection ?? .general)
+                SettingsPage(category: page)
             }
-            .id(selection ?? .general)
+            .id(page)
         }
         .navigationSplitViewStyle(.balanced)
         // iOS hides the list when it resizes the window, and there is no button here to bring it back.
@@ -68,8 +70,11 @@ struct SettingsView: View {
     /// Side by side, a page always shows, so its category is always highlighted.
     private var listSelection: Binding<SettingsCategory?> {
         Binding(
-            get: { selection ?? (horizontalSizeClass == .regular ? .general : nil) },
-            set: { selection = $0 }
+            get: { selection ?? (horizontalSizeClass == .regular ? page : nil) },
+            set: {
+                selection = $0
+                if let category = $0 { page = category }
+            }
         )
     }
 

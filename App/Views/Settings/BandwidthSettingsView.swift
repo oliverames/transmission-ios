@@ -10,18 +10,18 @@ struct BandwidthSettingsView: View {
             Section("Global Limits") {
                 Toggle("Limit Download Speed", isOn: $store.editableSettings.downloadSpeedLimited)
                 if store.settings.downloadSpeedLimited {
-                    Stepper("Download: \(store.settings.downloadSpeedLimitKBps) KB/s", value: $store.editableSettings.downloadSpeedLimitKBps, in: 10...500_000, step: 100)
+                    SpeedField("Download", speed: $store.editableSettings.downloadSpeedLimitKBps, in: 10...500_000, step: 100)
                 }
                 Toggle("Limit Upload Speed", isOn: $store.editableSettings.uploadSpeedLimited)
                 if store.settings.uploadSpeedLimited {
-                    Stepper("Upload: \(store.settings.uploadSpeedLimitKBps) KB/s", value: $store.editableSettings.uploadSpeedLimitKBps, in: 10...500_000, step: 50)
+                    SpeedField("Upload", speed: $store.editableSettings.uploadSpeedLimitKBps, in: 10...500_000, step: 50)
                 }
             }
 
             Section {
                 Toggle("Speed Limit Mode", isOn: $store.editableSettings.altSpeedEnabled)
-                Stepper("Download: \(store.settings.altSpeedDownKBps) KB/s", value: $store.editableSettings.altSpeedDownKBps, in: 5...100_000, step: 25)
-                Stepper("Upload: \(store.settings.altSpeedUpKBps) KB/s", value: $store.editableSettings.altSpeedUpKBps, in: 5...100_000, step: 25)
+                SpeedField("Download", speed: $store.editableSettings.altSpeedDownKBps, in: 5...100_000, step: 25)
+                SpeedField("Upload", speed: $store.editableSettings.altSpeedUpKBps, in: 5...100_000, step: 25)
             } header: {
                 Text("Speed Limit Mode")
             } footer: {

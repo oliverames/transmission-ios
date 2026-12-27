@@ -442,9 +442,9 @@ final class TransmissionBridgeTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: unreadable.path))
     }
 
-    private func downloading(_ id: Int, left: UInt64) -> TorrentItem {
+    private func downloading(_ id: Int, left: UInt64, peers: Int = 0) -> TorrentItem {
         TorrentItem(id: id, hashString: "\(id)", name: "File \(id)", status: .downloading, totalSize: 100, sizeWhenDone: 100, leftUntilDone: left,
-                    percentComplete: 0, percentDone: 0)
+                    percentComplete: 0, percentDone: 0, peersConnected: peers)
     }
 
     func testStalledDownloadsDoNotCountAsMoving() {
@@ -540,6 +540,53 @@ final class TransmissionBridgeTests: XCTestCase {
         XCTAssertEqual(limit.current(at: now.addingTimeInterval(601)), LiveActivityPlan.usualLimit)
     }
 
+    func testAFailedMoveDoesNotBlockTheNextTry() throws {
+        let manager = FileManager.default
+        let source = tempRoot.appending(path: "old", directoryHint: .isDirectory)
+        let target = tempRoot.appending(path: "Music/New", directoryHint: .isDirectory)
+        try manager.createDirectory(at: source.appending(path: "Album/Art"), withIntermediateDirectories: true)
+        try manager.createDirectory(at: tempRoot.appending(path: "Music"), withIntermediateDirectories: true)
+        try Data("1".utf8).write(to: source.appending(path: "Album/Art/1.jpg"))
+        let move = TransferMove(files: ["Album/Art/1.jpg", "Album/2.flac"], source: source, destination: target)
+        let missing = move.missingFolders()
+
+        // What the engine leaves when it fails after the first file.
+        try manager.createDirectory(at: target.appending(path: "Album/Art"), withIntermediateDirectories: true)
+        try manager.moveItem(at: source.appending(path: "Album/Art/1.jpg"), to: target.appending(path: "Album/Art/1.jpg"))
+        XCTAssertEqual(move.undo(madeFolders: missing), [])
+        XCTAssertTrue(manager.fileExists(atPath: source.appending(path: "Album/Art/1.jpg").path))
+        XCTAssertFalse(manager.fileExists(atPath: target.path))
+        XCTAssertTrue(manager.fileExists(atPath: tempRoot.appending(path: "Music").path), "It was there before the move")
+        XCTAssertNil(move.takenName())
+
+        // A folder that someone has put something in stays.
+        try manager.createDirectory(at: target.appending(path: "Album/Art"), withIntermediateDirectories: true)
+        try Data().write(to: target.appending(path: "note.txt"))
+        XCTAssertEqual(move.undo(madeFolders: missing), [])
+        XCTAssertEqual(try manager.contentsOfDirectory(atPath: target.path), ["note.txt"])
+    }
+
+    func testConnectedPeersThatSendNothingCountAsStalledAfterTwoMinutes() {
+        var watch = ArrivalWatch()
+        let start = Date.now
+        let item = downloading(1, left: 50, peers: 1)
+        var quiet: Set<Int> = []
+        for second in stride(from: 0.0, through: 119, by: 1) { quiet = watch.quiet(in: [item], at: start + second) }
+        XCTAssertEqual(quiet, [])
+        XCTAssertEqual(watch.quiet(in: [item], at: start + 120), [1])
+        XCTAssertEqual(watch.quiet(in: [downloading(1, left: 49, peers: 1)], at: start + 121), [], "Data arrived")
+        // iOS suspended the app for an hour.
+        XCTAssertEqual(watch.quiet(in: [downloading(1, left: 49, peers: 1)], at: start + 3_721), [])
+    }
+
+    func testSeedingShowsAgainOnlyWhenTheResultLeftByItself() {
+        let now = Date.now
+        let result = FinishedResult(activityID: "a", leavesAt: now + 1_800)
+        XCTAssertEqual(result.fate(isShowing: true, at: now + 60), .showing)
+        XCTAssertEqual(result.fate(isShowing: false, at: now + 60), .swipedAway)
+        XCTAssertEqual(result.fate(isShowing: false, at: now + 1_801), .expired)
+    }
+
     func testFoldersOutsideDownloadsAreRefused() throws {
         let folders = DownloadFolders(root: tempRoot.appending(path: "downloads", directoryHint: .isDirectory))
         for path in ["..", "../Other", "Movies/../..", "./x", ".hidden", "a//b"] {
@@ -581,14 +628,14 @@ final class TransmissionBridgeTests: XCTestCase {
 
         // The second, unfinished file moved before the move failed.
         try Data("2".utf8).write(to: target.appending(path: "Album/2.flac.part"))
-        XCTAssertEqual(move.undo(), [])
+        XCTAssertEqual(move.undo(madeFolders: []), [])
         XCTAssertEqual(try manager.contentsOfDirectory(atPath: source.appending(path: "Album").path).sorted(), ["1.flac", "2.flac.part"])
 
         // A file now has the name of the folder it came from, so the last one can't go back.
         try Data("2".utf8).write(to: target.appending(path: "Album/2.flac"))
         try manager.removeItem(at: source.appending(path: "Album"))
         try Data().write(to: source.appending(path: "Album"))
-        XCTAssertEqual(move.undo(), ["Album/2.flac"])
+        XCTAssertEqual(move.undo(madeFolders: []), ["Album/2.flac"])
         XCTAssertTrue(manager.fileExists(atPath: target.appending(path: "Album/2.flac").path))
         let message = try XCTUnwrap(MoveError.partlyMoved(files: ["Album/2.flac"], folder: "New").errorDescription)
         XCTAssertTrue(message.contains("Album/2.flac") && message.contains("Downloads › New"), message)

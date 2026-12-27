@@ -19,6 +19,25 @@ struct RemoteSettingsView: View {
             }
 
             if store.settings.rpcEnabled {
+                Section {
+                    Toggle("Require Authentication", isOn: $store.editableSettings.rpcAuthEnabled)
+                    if store.settings.rpcAuthEnabled {
+                        CommittedTextField("Username", text: $store.editableSettings.rpcUsername)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                        CommittedTextField("New Password (leave blank to keep)", text: $store.editableSettings.rpcPassword, isSecure: true)
+                    } else {
+                        Label(
+                            store.settings.rpcWhitelistEnabled
+                                ? "The addresses allowed below can control Transmission without a password."
+                                : "Anyone on your network can control Transmission, because it asks for no password.",
+                            systemImage: "exclamationmark.triangle.fill"
+                        )
+                        .font(.subheadline)
+                        .foregroundStyle(.orange)
+                    }
+                }
+
                 if let ip = store.localLANAddress() {
                     let address = "http://\(ip):\(store.settings.rpcPort)/transmission/web/"
                     Section("Web Interface") {
@@ -32,16 +51,6 @@ struct RemoteSettingsView: View {
                             }
                             .labelStyle(.iconOnly)
                         }
-                    }
-                }
-
-                Section {
-                    Toggle("Require Authentication", isOn: $store.editableSettings.rpcAuthEnabled)
-                    if store.settings.rpcAuthEnabled {
-                        CommittedTextField("Username", text: $store.editableSettings.rpcUsername)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                        CommittedTextField("New Password (leave blank to keep)", text: $store.editableSettings.rpcPassword, isSecure: true)
                     }
                 }
 

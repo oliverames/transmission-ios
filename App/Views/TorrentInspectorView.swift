@@ -1224,7 +1224,7 @@ private struct InspectorOptionsSection: View {
                         store.setDownloadLimit(kbps: downloadLimitKBps, enabled: val, for: item.id)
                     }
                 if usesDownloadLimit {
-                    Stepper("\(downloadLimitKBps) KB/s", value: $downloadLimitKBps, in: 10...500_000, step: 100)
+                    SpeedField("Download", speed: $downloadLimitKBps, in: 10...500_000, step: 100)
                         .onChange(of: downloadLimitKBps) { _, val in
                             store.setDownloadLimit(kbps: val, enabled: usesDownloadLimit, for: item.id)
                         }
@@ -1237,7 +1237,7 @@ private struct InspectorOptionsSection: View {
                         store.setUploadLimit(kbps: uploadLimitKBps, enabled: val, for: item.id)
                     }
                 if usesUploadLimit {
-                    Stepper("\(uploadLimitKBps) KB/s", value: $uploadLimitKBps, in: 10...500_000, step: 50)
+                    SpeedField("Upload", speed: $uploadLimitKBps, in: 10...500_000, step: 50)
                         .onChange(of: uploadLimitKBps) { _, val in
                             store.setUploadLimit(kbps: val, enabled: usesUploadLimit, for: item.id)
                         }

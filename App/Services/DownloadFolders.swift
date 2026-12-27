@@ -170,9 +170,23 @@ struct TransferMove {
         names.contains { FileManager.default.fileExists(atPath: source.appending(path: $0).path) }
     }
 
+    /// The folders the engine will have to make, innermost first. Ask before moving.
+    func missingFolders() -> [URL] {
+        var folders: Set<URL> = []
+        for name in names {
+            var folder = destination.appending(path: name).deletingLastPathComponent().standardizedFileURL
+            while folder.pathComponents.count > 1, !FileManager.default.fileExists(atPath: folder.path), folders.insert(folder).inserted {
+                folder.deleteLastPathComponent()
+            }
+        }
+        return folders.sorted { $0.pathComponents.count > $1.pathComponents.count }
+    }
+
     /// Brings back what had moved before a move failed, so the transfer still points at all of its files.
+    /// - Parameter madeFolders: What `missingFolders` returned before the move. The engine leaves them behind, and an
+    ///   empty one would block the next try. Folders with something in them stay.
     /// - Returns: The files that could not be brought back.
-    func undo() -> [String] {
+    func undo(madeFolders: [URL]) -> [String] {
         var left: [String] = []
         let manager = FileManager.default
         for name in names {
@@ -186,6 +200,7 @@ struct TransferMove {
                 left.append(name)
             }
         }
+        for folder in madeFolders { rmdir(folder.path) }
         return left
     }
 }

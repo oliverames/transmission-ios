@@ -40,15 +40,23 @@ struct GroupsSettingsView: View {
                 store.groups.move(fromOffsets: from, toOffset: to)
             }
         }
+        .overlay {
+            if store.groups.isEmpty {
+                ContentUnavailableView {
+                    Label("No Groups", systemImage: "pin")
+                } description: {
+                    Text("Groups sort transfers by color. A group can have its own download folder and pick its transfers by itself.")
+                } actions: {
+                    Button("Add Group", action: addGroup)
+                        .buttonStyle(.glass)
+                }
+            }
+        }
         .settingsPageTitle(.groups)
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
-                EditButton()
-                Button {
-                    editingGroup = TransferGroup(name: "New Group", colorPreset: .blue)
-                } label: {
-                    Label("Add Group", systemImage: "plus")
-                }
+                if !store.groups.isEmpty { EditButton() }
+                Button("Add Group", systemImage: "plus", action: addGroup)
             }
         }
         .sheet(item: $editingGroup) { group in
@@ -60,6 +68,10 @@ struct GroupsSettingsView: View {
                 }
             }
         }
+    }
+
+    private func addGroup() {
+        editingGroup = TransferGroup(name: "New Group", colorPreset: .blue)
     }
 
     private func groupSubtitle(_ group: TransferGroup) -> String {

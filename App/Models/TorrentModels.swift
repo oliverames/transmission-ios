@@ -315,7 +315,10 @@ struct TorrentItem: Identifiable, Hashable, Sendable {
     let isFolder: Bool
     let hasMetadata: Bool
     let isFinished: Bool
+    /// The engine's own judgment, which it only makes when the queue ignores stalled transfers.
     let isStalled: Bool
+    /// Connected to peers, but nothing has arrived for a while.
+    var isQuiet = false
     let isSequentialDownload: Bool
     let canManualAnnounce: Bool
 
@@ -404,7 +407,7 @@ struct TorrentItem: Identifiable, Hashable, Sendable {
             if downloadSpeed > 0 { return .downloading }
             if peersConnected == 0 && webSeedsSendingToUs == 0 { return searchResult?.phase ?? .findingPeers }
             if !hasMetadata { return .gettingDetails }
-            return isStalled ? .nothingArriving : .connecting
+            return isStalled || isQuiet ? .nothingArriving : .connecting
         }
     }
     var isComplete: Bool { leftUntilDone == 0 && hasMetadata && sizeWhenDone > 0 }
@@ -1366,5 +1369,31 @@ struct PendingTorrentAdd: Identifiable, Sendable {
         let id: Int
         let path: String
         let length: UInt64
+    }
+}
+
+/// Notices when connected peers send nothing.
+struct ArrivalWatch {
+    static let patience: TimeInterval = 120
+    private var last: [Int: (bytes: UInt64, at: Date)] = [:]
+    private var checkedAt: Date?
+
+    /// The IDs of the downloads that have peers but have received nothing for two minutes.
+    mutating func quiet(in items: [TorrentItem], at now: Date) -> Set<Int> {
+        // Nothing can arrive while iOS suspends the app, so that time doesn't count.
+        if let checkedAt, now.timeIntervalSince(checkedAt) > 15 { last = [:] }
+        checkedAt = now
+        var next: [Int: (bytes: UInt64, at: Date)] = [:]
+        for item in items
+        where item.status == .downloading && item.hasMetadata && (item.peersConnected > 0 || item.webSeedsSendingToUs > 0) {
+            let bytes = item.doneBytes
+            if let earlier = last[item.id], earlier.bytes == bytes, item.downloadSpeed <= 0 {
+                next[item.id] = earlier
+            } else {
+                next[item.id] = (bytes, now)
+            }
+        }
+        last = next
+        return Set(next.filter { now.timeIntervalSince($0.value.at) >= Self.patience }.keys)
     }
 }
