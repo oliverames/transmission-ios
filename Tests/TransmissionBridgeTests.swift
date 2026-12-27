@@ -348,6 +348,32 @@ final class TransmissionBridgeTests: XCTestCase {
         XCTAssertTrue(errors.contains { $0.contains("unreadable.torrent") }, "\(errors)")
     }
 
+    /// The engine doesn't save the list again when a magnet link gets its details, which replace its file.
+    func testATransferKeepsItsPlaceWhenItsMagnetLinkGotDetails() throws {
+        for name in ["first.txt", "second.txt"] {
+            var torrent = Data("d4:infod6:lengthi5e4:name\(name.utf8.count):\(name)12:piece lengthi16384e6:pieces20:".utf8)
+            torrent.append(contentsOf: Insecure.SHA1.hash(data: Data(name.utf8)))
+            torrent.append(Data("ee".utf8))
+            let id = bridge.addTorrentData(
+                torrent, downloadDir: tempRoot.appendingPathComponent("downloads").path, paused: true, priority: .normal,
+                unwantedFileIndexes: nil, duplicateName: nil, error: nil
+            )
+            XCTAssertGreaterThan(id, 0)
+        }
+        bridge.saveTransfers()
+        let configDir = URL(fileURLWithPath: bridge.configDir)
+        bridge.stop(withTimeout: 1.0)
+
+        var saved = try savedQueue()
+        XCTAssertEqual(saved.count, 2)
+        saved[0] = saved[0].replacingOccurrences(of: ".torrent", with: ".magnet")
+        try JSONEncoder().encode(saved).write(to: configDir.appendingPathComponent("queue.json"))
+
+        bridge = TRSessionBridge(configDir: configDir.path, downloadDir: tempRoot.appendingPathComponent("downloads").path)
+        XCTAssertTrue(bridge.start())
+        XCTAssertEqual(bridge.allTorrents().sorted { $0.queuePosition < $1.queuePosition }.map(\.name), ["first.txt", "second.txt"])
+    }
+
     private func savedQueue() throws -> [String] {
         let file = URL(fileURLWithPath: bridge.configDir).appendingPathComponent("queue.json")
         return try JSONDecoder().decode([String].self, from: Data(contentsOf: file))

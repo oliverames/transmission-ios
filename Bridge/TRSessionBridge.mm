@@ -385,7 +385,10 @@ NSError* TRError(NSInteger code, NSString* message)
 
 /// Takes transfers whose file no longer exists out of the saved list. The engine would report each one as an error at
 /// every launch and never drop it. Files that exist but can't be read stay, so the engine still reports those.
-static void TRForgetMissingTransfers(NSString* configDir, NSString* torrentFolder)
+///
+/// A magnet link gets another file when its details arrive, but the engine doesn't save the list again for that. The
+/// transfer would lose its place, so the list gets the name of the new file.
+static void TRRepairSavedOrder(NSString* configDir, NSString* torrentFolder)
 {
     NSString* path = [configDir stringByAppendingPathComponent:@"queue.json"];
     NSData* data = [NSData dataWithContentsOfFile:path];
@@ -395,18 +398,30 @@ static void TRForgetMissingTransfers(NSString* configDir, NSString* torrentFolde
         return;
     }
 
-    NSIndexSet* kept = [saved indexesOfObjectsPassingTest:^BOOL(id name, NSUInteger, BOOL*) {
-        if (![name isKindOfClass:NSString.class])
-        {
-            return YES;
-        }
+    auto const isMissing = [torrentFolder](NSString* name)
+    {
         struct stat info;
         char const* const file = [torrentFolder stringByAppendingPathComponent:name].fileSystemRepresentation;
-        return stat(file, &info) == 0 || errno != ENOENT;
-    }];
-    if (kept.count < saved.count)
+        return stat(file, &info) != 0 && errno == ENOENT;
+    };
+
+    NSMutableOrderedSet* repaired = [NSMutableOrderedSet orderedSetWithCapacity:saved.count];
+    for (id entry in saved)
     {
-        NSData* json = [NSJSONSerialization dataWithJSONObject:[saved objectsAtIndexes:kept] options:0 error:nil];
+        if (![entry isKindOfClass:NSString.class] || !isMissing(entry))
+        {
+            [repaired addObject:entry];
+            continue;
+        }
+        NSString* withDetails = [[entry stringByDeletingPathExtension] stringByAppendingPathExtension:@"torrent"];
+        if ([[entry pathExtension] isEqualToString:@"magnet"] && !isMissing(withDetails))
+        {
+            [repaired addObject:withDetails];
+        }
+    }
+    if (![repaired.array isEqualToArray:saved])
+    {
+        NSData* json = [NSJSONSerialization dataWithJSONObject:repaired.array options:0 error:nil];
         [json writeToFile:path options:NSDataWritingAtomic error:nil];
     }
 }
@@ -685,7 +700,7 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
 
     // Load previously saved torrents
     NSDictionary<NSString*, NSNumber*>* interruptedMagnets = TRPauseInterruptedMagnets(_configDir, TRNSStringFromStd(TRTorrentFolder(_session)));
-    TRForgetMissingTransfers(_configDir, TRNSStringFromStd(TRTorrentFolder(_session)));
+    TRRepairSavedOrder(_configDir, TRNSStringFromStd(TRTorrentFolder(_session)));
     tr_ctor* ctor = tr_ctorNew(_session);
     tr_sessionLoadTorrents(_session, ctor);
     tr_ctorFree(ctor);
