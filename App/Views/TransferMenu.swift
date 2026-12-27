@@ -122,12 +122,14 @@ struct RemovalRequest: Identifiable, Equatable {
         bytes = items.reduce(0) { $0 + $1.haveValid + $1.haveUnchecked }
         let places = Set(items.map { folders.path(of: $0.currentDir) ?? "" })
         folder = DownloadFolders.shown(places.count == 1 ? places.first ?? "" : "")
-        needsLinkToContinue = items.contains { !$0.isComplete || $0.status.isActive }
+        needsLinkToContinue = items.contains { !$0.isComplete }
     }
 
     var message: String {
-        let files = ids.count == 1 ? "The data file stays" : "The data files stay"
-        var text = bytes > 0 ? "\(files) in \(folder) unless you delete \(ids.count == 1 ? "it" : "them") too, which can't be undone." : ""
+        let isOne = ids.count == 1
+        var text = bytes > 0
+            ? "The \(isOne ? "file stays" : "files stay") in \(folder) unless you delete \(isOne ? "it" : "them") too. Deleting can't be undone."
+            : ""
         if needsLinkToContinue {
             text += (text.isEmpty ? "" : "\n\n") + "Once removed, continuing the transfer will require the torrent file or magnet link."
         }

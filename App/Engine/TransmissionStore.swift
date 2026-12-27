@@ -1246,23 +1246,9 @@ final class TransmissionStore {
 
     func renameTorrent(_ id: Int, oldPath: String, newName: String) async -> String? {
         guard let bridge else { return nil }
-        guard let item = torrents.first(where: { $0.id == id }) else { return "It is no longer in the list." }
-        // The engine doesn't report a file that is in the way. It would go on with that file as the transfer's own.
-        let isWholeTransfer = !oldPath.contains("/")
-        let isUsed = isWholeTransfer && torrents.contains {
-            $0.id != id && $0.name.lowercased() == newName.lowercased() && [$0.downloadDir, $0.currentDir].contains(item.downloadDir)
-        }
-        if isUsed || DownloadFolders.isTaken(newName, renaming: oldPath, in: [item.downloadDir, item.currentDir]) {
-            return "Its folder already has something named \"\(newName)\"."
-        }
-        return await withCheckedContinuation { continuation in
-            bridge.renameTorrent(id, oldPath: oldPath, newName: newName) { [weak self] success, message in
-                Task { @MainActor in
-                    self?.refreshSnapshot()
-                    continuation.resume(returning: success ? nil : (message ?? "The rename didn't finish."))
-                }
-            }
-        }
+        let problem = await bridge.rename(id, oldPath: oldPath, newName: newName)
+        refreshSnapshot()
+        return problem
     }
 
     var downloadFolders: DownloadFolders {

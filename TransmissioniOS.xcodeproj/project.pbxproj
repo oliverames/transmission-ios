@@ -61,6 +61,7 @@
 		C8F56E6E0E4A83008711CEA9 /* BackgroundDownload.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A8E7F81C2B45EB74220AB2F /* BackgroundDownload.swift */; };
 		C92B54652959A4C4D477176D /* SettingsFields.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6DBF9DB16858B0239D1BD488 /* SettingsFields.swift */; };
 		CAF13EE7F590E7D125C923F1 /* TransmissionWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = ABD59304BE536FFBDE378414 /* TransmissionWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		CD0A7CA1718554236B6A68C3 /* SafeRename.swift in Sources */ = {isa = PBXBuildFile; fileRef = D416861ADA4D83C133F9EF7C /* SafeRename.swift */; };
 		CE7FB8ED499487E30BEF3142 /* SegmentedChoice.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5964EEC5826865A8894A9668 /* SegmentedChoice.swift */; };
 		CFD3D41FB9E0BC0CAB880C49 /* ActivityKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = C0D2CC2F9D573FBA80CE53B1 /* ActivityKit.framework */; };
 		CFFBD205BF03EB41640F5255 /* BandwidthSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 93AF1DBEAEFC67FC92091318 /* BandwidthSettingsView.swift */; };
@@ -178,6 +179,7 @@
 		C712E59728D34B07E165A8D9 /* UIKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = UIKit.framework; path = System/Library/Frameworks/UIKit.framework; sourceTree = SDKROOT; };
 		C89488DB51C20B864CB810A3 /* TransmissionApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransmissionApp.swift; sourceTree = "<group>"; };
 		CBAD32340EEBD117EBA4AF1A /* SavedLog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SavedLog.swift; sourceTree = "<group>"; };
+		D416861ADA4D83C133F9EF7C /* SafeRename.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SafeRename.swift; sourceTree = "<group>"; };
 		D5AD12CB63593004425E604F /* TRSessionBridge.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = TRSessionBridge.mm; sourceTree = "<group>"; };
 		D9F13380F413F709F626A6BC /* Charts.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Charts.framework; path = System/Library/Frameworks/Charts.framework; sourceTree = SDKROOT; };
 		DD4752E6AFFFA69050F19A5D /* TransferRowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransferRowView.swift; sourceTree = "<group>"; };
@@ -395,6 +397,7 @@
 		D0E0670A5397EC22099B4926 /* Engine */ = {
 			isa = PBXGroup;
 			children = (
+				D416861ADA4D83C133F9EF7C /* SafeRename.swift */,
 				FE8ED1EF00D82FBACCC80212 /* TransmissionStore.swift */,
 			);
 			path = Engine;
@@ -605,6 +608,7 @@
 				9F139D1A4C235665F8F2900E /* PiecesMapView.swift in Sources */,
 				51BD2B36314B578CE56091C6 /* RemoteSettingsView.swift in Sources */,
 				8BC0568371D0F27E1CA1048A /* RootView.swift in Sources */,
+				CD0A7CA1718554236B6A68C3 /* SafeRename.swift in Sources */,
 				8E7B9EE753163B33239F9E14 /* SavedLog.swift in Sources */,
 				CE7FB8ED499487E30BEF3142 /* SegmentedChoice.swift in Sources */,
 				C92B54652959A4C4D477176D /* SettingsFields.swift in Sources */,

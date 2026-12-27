@@ -1,0 +1,27 @@
+import Foundation
+
+extension TRSessionBridge {
+    /// Renames a transfer or one of its files, and returns what went wrong, if anything.
+    /// The engine doesn't report a file that is in the way. It would go on with that file as the transfer's own.
+    @MainActor
+    func rename(_ id: Int, oldPath: String, newName: String) async -> String? {
+        let transfers = allTorrents()
+        guard let item = transfers.first(where: { $0.torrentId == id }) else { return "It is no longer in the list." }
+        let isWholeTransfer = !oldPath.contains("/")
+        let isUsed = isWholeTransfer && transfers.contains {
+            $0.torrentId != id && $0.name.lowercased() == newName.lowercased() && [$0.downloadDir, $0.currentDir].contains(item.downloadDir)
+        }
+        do {
+            if try isUsed || DownloadFolders.isTaken(newName, renaming: oldPath, in: [item.downloadDir, item.currentDir]) {
+                return "Its folder already has something named \"\(newName)\"."
+            }
+        } catch {
+            return "Its folder can't be read, so nothing was renamed."
+        }
+        return await withCheckedContinuation { continuation in
+            renameTorrent(id, oldPath: oldPath, newName: newName) { success, message in
+                continuation.resume(returning: success ? nil : (message ?? "The rename didn't finish."))
+            }
+        }
+    }
+}

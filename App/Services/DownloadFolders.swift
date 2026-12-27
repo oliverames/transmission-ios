@@ -18,11 +18,17 @@ struct DownloadFolders {
     }
 
     /// Whether another file or folder has the name that a transfer's file or folder is about to get.
-    static func isTaken(_ newName: String, renaming path: String, in directories: [String]) -> Bool {
-        directories.contains { directory in
+    /// Throws when a folder is there but can't be read, because nobody can tell then.
+    static func isTaken(_ newName: String, renaming path: String, in directories: [String]) throws -> Bool {
+        try directories.contains { directory in
             let old = URL(filePath: directory).appending(path: path)
             let folder = old.deletingLastPathComponent()
-            let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+            let names: [String]
+            do {
+                names = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+            } catch CocoaError.fileReadNoSuchFile {
+                return false
+            }
             // An unfinished file has ".part" at the end. Changing only capitals finds the file itself.
             let own = [old.lastPathComponent, old.lastPathComponent + ".part"]
             return names.contains { name in
