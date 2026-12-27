@@ -165,6 +165,8 @@ final class TransmissionStore {
     private let maxHistorySamples = 90
     private let maxLogEntries = 1000
     @ObservationIgnored private var savedLog: SavedLog?
+    /// What was logged before the saved log was ready.
+    @ObservationIgnored private var unsavedLog: [LogEntryItem] = []
     @ObservationIgnored private var portMessages: [String: Date] = [:]
     @ObservationIgnored private let connection = NWPathMonitor()
     @ObservationIgnored private var isOnline = true
@@ -488,7 +490,8 @@ final class TransmissionStore {
 
         sessionBridge.setLogLevel(TRLogLevel(rawValue: logLevel.rawValue) ?? .info)
         self.bridge = sessionBridge
-        loadSavedLog(in: sessionBridge.configDir)
+        let logFolder = URL(filePath: sessionBridge.configDir, directoryHint: .isDirectory)
+        Task { await loadSavedLog(in: logFolder) }
         self.settings = SessionSettingsModel(snapshot: sessionBridge.sessionSettings())
         refreshSnapshot()
         startPolling()
@@ -574,7 +577,11 @@ final class TransmissionStore {
         if logEntries.count > maxLogEntries {
             logEntries.removeFirst(logEntries.count - maxLogEntries)
         }
-        if let savedLog { Task { await savedLog.append(entries) } }
+        if let savedLog {
+            Task { await savedLog.append(entries) }
+        } else {
+            unsavedLog += entries
+        }
     }
 
     /// Adds what the app itself did to the engine's log, such as asking iOS for background time.
@@ -582,14 +589,15 @@ final class TransmissionStore {
         log([LogEntryItem(level: .info, name: part, message: message)])
     }
 
-    private func loadSavedLog(in folder: String) {
-        let saved = SavedLog(folder: URL(filePath: folder, directoryHint: .isDirectory))
-        Task {
-            let earlier = await saved.last(maxLogEntries)
-            logEntries.insert(contentsOf: earlier.suffix(max(0, maxLogEntries - logEntries.count)), at: 0)
-            await saved.append(Array(logEntries.dropFirst(earlier.count)))
-            savedLog = saved
-        }
+    func loadSavedLog(in folder: URL) async {
+        let saved = SavedLog(folder: folder)
+        let earlier = await saved.last(maxLogEntries)
+        logEntries.insert(contentsOf: earlier.suffix(max(0, maxLogEntries - logEntries.count)), at: 0)
+        // Nothing can be logged between these two, so no line is lost or saved twice.
+        savedLog = saved
+        let unsaved = unsavedLog
+        unsavedLog = []
+        await saved.append(unsaved)
     }
 
     private func watchConnection() {
@@ -1639,6 +1647,7 @@ final class TransmissionStore {
 
     func clearLogs() {
         logEntries.removeAll()
+        unsavedLog.removeAll()
         if let savedLog { Task { await savedLog.clear() } }
     }
 

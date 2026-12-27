@@ -52,6 +52,27 @@ final class TransmissionBridgeTests: XCTestCase {
         XCTAssertTrue(cleared.isEmpty)
     }
 
+    /// What happened before the saved log was read matters most after a crash.
+    @MainActor
+    func testAFullSavedLogKeepsTheMessagesOfThisLaunch() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        await SavedLog(folder: folder).append((0..<1000).map { LogEntryItem(level: .info, name: "test", message: "earlier \($0)") })
+
+        let store = TransmissionStore(demoMode: true)
+        store.note("before", about: "test")
+        let load = Task { await store.loadSavedLog(in: folder) }
+        await Task.yield()
+        store.note("during", about: "test")
+        await load.value
+
+        let saved = await SavedLog(folder: folder).last(3).map(\.message)
+        XCTAssertEqual(saved, ["earlier 999", "before", "during"])
+        XCTAssertEqual(store.logEntries.count, 1000)
+        XCTAssertEqual(store.logEntries.suffix(2).map(\.message), ["before", "during"])
+    }
+
     func testSessionStartsAndAppliesSettings() {
         XCTAssertTrue(bridge.isRunning)
         XCTAssertFalse(TRSessionBridge.shortVersionString.isEmpty)
