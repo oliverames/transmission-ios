@@ -130,7 +130,7 @@ struct TorrentInspectorView: View {
                             .padding(8)
                     }
                     .navigationTitle("Edit Trackers")
-                    .navigationBarTitleDisplayMode(.inline)
+                    .sheetTitleBar()
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) {
                             Button("Cancel") { isShowingEditTrackers = false }

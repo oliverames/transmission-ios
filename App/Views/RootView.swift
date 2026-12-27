@@ -529,7 +529,7 @@ private struct GlobalQuickOptionsSheet: View {
                 }
             }
             .navigationTitle("Speed Limits")
-            .navigationBarTitleDisplayMode(.inline)
+            .sheetTitleBar()
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }

@@ -173,7 +173,7 @@ private struct GroupEditorSheet: View {
                 }
             }
             .navigationTitle(isNew ? "New Group" : "Edit Group")
-            .navigationBarTitleDisplayMode(.inline)
+            .sheetTitleBar()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
