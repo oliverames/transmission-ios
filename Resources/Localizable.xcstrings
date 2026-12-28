@@ -47,6 +47,9 @@
         }
       }
     },
+    "“%@” is removed with its matches and the rules that are only for it. Transfers stay." : {
+
+    },
     "\"%@\" needs %@, but only %@ is free. Free some space, or choose fewer files. The transfer stops when the space runs out." : {
       "comment" : "The name of a download, the space it still needs, then the free space.",
       "localizations" : {
@@ -269,6 +272,9 @@
         }
       }
     },
+    "%lld New Matches in Feeds" : {
+
+    },
     "%lld of %lld" : {
       "comment" : "Peers exchanging data, out of all connected ones.",
       "localizations" : {
@@ -350,6 +356,9 @@
 
     },
     "%lld selected" : {
+
+    },
+    "%lld titles match now" : {
 
     },
     "%lld transfers" : {
@@ -459,6 +468,9 @@
     "A new folder goes inside \"%@\"." : {
 
     },
+    "A title matches when it has every word of the first field and none of the second. Leave the first empty to match everything." : {
+
+    },
     "A transfer uses them now, or iOS did not allow deleting them: %@" : {
 
     },
@@ -481,6 +493,12 @@
 
     },
     "Add a magnet link or open a .torrent file to start." : {
+
+    },
+    "Add a rule to say what you are looking for." : {
+
+    },
+    "Add Feed" : {
 
     },
     "Add Group" : {
@@ -516,10 +534,16 @@
     "Adding" : {
 
     },
+    "Adds the transfer" : {
+
+    },
     "All" : {
 
     },
     "All Captured" : {
+
+    },
+    "All Feeds" : {
 
     },
     "All Files" : {
@@ -573,6 +597,9 @@
     "App" : {
 
     },
+    "App Icon" : {
+
+    },
     "Append .part to Incomplete Files" : {
 
     },
@@ -589,7 +616,7 @@
 
     },
     "Automatic" : {
-
+      "comment" : "The group is chosen by the rules of the groups."
     },
     "Automatic Port Mapping" : {
 
@@ -616,6 +643,9 @@
 
     },
     "Bandwidth" : {
+
+    },
+    "Black" : {
 
     },
     "Blocklist" : {
@@ -649,6 +679,12 @@
 
     },
     "Check the spelling or try a new search." : {
+
+    },
+    "Checked %@" : {
+      "comment" : "The variable is such as 5 minutes ago."
+    },
+    "Checking" : {
 
     },
     "Checking existing data" : {
@@ -865,6 +901,12 @@
     "Disabled" : {
 
     },
+    "Dismiss" : {
+
+    },
+    "Dismiss All" : {
+
+    },
     "Distributed Hash Table (DHT)" : {
 
     },
@@ -1018,6 +1060,9 @@
     "Edit Group" : {
 
     },
+    "Edit Rule" : {
+
+    },
     "Edit Trackers" : {
 
     },
@@ -1057,6 +1102,9 @@
     "Every section is available" : {
 
     },
+    "Everything" : {
+      "comment" : "A rule that matches each item of a feed."
+    },
     "Existing Files" : {
 
     },
@@ -1070,6 +1118,15 @@
 
     },
     "Failed: %@" : {
+
+    },
+    "Feed" : {
+
+    },
+    "Feed Address" : {
+
+    },
+    "Feeds" : {
 
     },
     "Field" : {
@@ -1168,6 +1225,9 @@
     "Getting details (%@)" : {
 
     },
+    "Glass" : {
+
+    },
     "Global Limits" : {
 
     },
@@ -1217,6 +1277,9 @@
 
     },
     "HTTP error %@" : {
+
+    },
+    "https://example.com/feed.xml" : {
 
     },
     "https://example.com/file.torrent" : {
@@ -1366,6 +1429,12 @@
     "Limit Download Speed" : {
 
     },
+    "Limit Off" : {
+
+    },
+    "Limit On" : {
+
+    },
     "Limit Upload Speed" : {
 
     },
@@ -1388,6 +1457,9 @@
 
     },
     "Log Level and Filter" : {
+
+    },
+    "Looking For" : {
 
     },
     "Low" : {
@@ -1424,6 +1496,9 @@
 
     },
     "Match text (e.g. ubuntu or .iso)" : {
+
+    },
+    "Matches" : {
 
     },
     "Max Active Downloads: %lld" : {
@@ -1501,7 +1576,13 @@
     "New Group" : {
 
     },
+    "New Match in a Feed" : {
+
+    },
     "New Password (leave blank to keep)" : {
+
+    },
+    "New Rule" : {
 
     },
     "Next announce %@" : {
@@ -1520,6 +1601,9 @@
 
     },
     "No Errors" : {
+
+    },
+    "No Feeds" : {
 
     },
     "No Files" : {
@@ -1588,6 +1672,9 @@
     "Nothing was arriving. This happens when no peer has the missing pieces or the connection is lost. Transmission keeps trying while it is open." : {
 
     },
+    "Nothing yet." : {
+
+    },
     "Notifications" : {
 
     },
@@ -1649,6 +1736,9 @@
 
     },
     "Open and Seed Right Away" : {
+
+    },
+    "Open in Safari" : {
 
     },
     "Open Magnet Link" : {
@@ -1720,6 +1810,9 @@
 
     },
     "Orange" : {
+
+    },
+    "Original" : {
 
     },
     "other folders" : {
@@ -1887,6 +1980,9 @@
     "Pink" : {
 
     },
+    "Please enter a valid http or https address." : {
+
+    },
     "Please enter a valid http, https, or magnet URL." : {
 
     },
@@ -1989,6 +2085,9 @@
     "Ratio: %@" : {
 
     },
+    "Reading the feed…" : {
+
+    },
     "Ready" : {
 
     },
@@ -2057,6 +2156,9 @@
 
     },
     "Remove Selected" : {
+
+    },
+    "Remove This Feed?" : {
 
     },
     "Remove Transfer When Finished Seeding" : {
@@ -2472,6 +2574,9 @@
     "Storage" : {
 
     },
+    "Tap a match to add it." : {
+
+    },
     "TCP" : {
 
     },
@@ -2488,6 +2593,9 @@
 
     },
     "That transfer is no longer in Transmission." : {
+
+    },
+    "The address of an RSS or Atom feed. It is kept on this device." : {
 
     },
     "The addresses allowed below can control Transmission without a password." : {
@@ -2521,6 +2629,9 @@
 
     },
     "The graph starts when data moves." : {
+
+    },
+    "The Icon Was Not Changed" : {
 
     },
     "The last pieces often take longest, because each one is asked of one person at a time." : {
@@ -2597,6 +2708,9 @@
     "They were copied to %@, and those copies stay." : {
 
     },
+    "This address has no RSS or Atom feed." : {
+
+    },
     "This also renames it in the Files app." : {
 
     },
@@ -2610,6 +2724,9 @@
 
     },
     "This code has no magnet link or torrent address." : {
+
+    },
+    "This feed is already in the list." : {
 
     },
     "This file can be opened when it has finished downloading." : {
@@ -2652,6 +2769,9 @@
 
     },
     "Timed out" : {
+
+    },
+    "Title" : {
 
     },
     "To" : {
@@ -2755,6 +2875,12 @@
 
     },
     "Transmission checks \"%@\" first. If it doesn't match this download, the transfer pauses and asks before overwriting anything." : {
+
+    },
+    "Transmission checks RSS feeds for titles you are looking for and tells you when one appears. You choose what to add." : {
+
+    },
+    "Transmission checks when you open it, and now and then in the background when iOS allows it. Pull down to check now." : {
 
     },
     "Transmission compared \"%@\" with the files that were already there. %lld%% of the download matches. Nothing was changed, and the transfer is paused." : {
@@ -3035,7 +3161,16 @@
     "While it's on, these limits replace the global ones. The turtle in the bar below your transfers turns it on and off too." : {
 
     },
+    "Without %@" : {
+      "comment" : "The variable is words that may not be in a title."
+    },
     "Without a VPN" : {
+
+    },
+    "Without These Words" : {
+
+    },
+    "Words in the Title" : {
 
     },
     "Working • %lld peers" : {

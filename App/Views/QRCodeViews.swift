@@ -32,8 +32,14 @@ struct QRCodeSheet: View {
                         .multilineTextAlignment(.center)
                     ShareLink(item: code.link) {
                         Label("Share Magnet Link", systemImage: "square.and.arrow.up")
+                            .labelIconToTitleSpacing(8)
+                            .fontWeight(.medium)
+                            .frame(maxWidth: .infinity)
                     }
+                    .controlSize(.large)
                     .glassButton()
+                    // As wide as the code.
+                    .frame(maxWidth: 360)
                 }
                 .frame(maxWidth: .infinity)
                 .padding()

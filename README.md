@@ -184,7 +184,7 @@ transmission-ios/
 ├── Widgets/                                    # Live Activity, Home & Lock Screen widgets, Control Center controls
 ├── Share/                                      # Share extension for links & .torrent files
 ├── Safari/                                     # Safari web extension for torrent links
-├── Resources/                                  # AppIcon.icon (Icon Composer) & PrivacyInfo.xcprivacy
+├── Resources/                                  # App icons (Icon Composer) & PrivacyInfo.xcprivacy
 ├── Tests/ & UITests/                           # Unit tests (session persistence, creator, magnet) & UI tests
 ├── shims/include/net/route.h                   # Minimal BSD routing header for libnatpmp on iOS
 ├── patches/libtransmission-ios.patch           # Every change against upstream Transmission

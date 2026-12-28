@@ -43,6 +43,12 @@ struct GeneralSettingsView: View {
                 Text("Opens links to torrent files in Transmission and lists the torrents on a page. It works on the websites you allow, and what it reads stays on this device.")
             }
 
+            if UIApplication.shared.supportsAlternateIcons {
+                Section {
+                    NavigationLink("App Icon") { AppIconSettingsView() }
+                }
+            }
+
             Section("Transfer List") {
                 Picker("Row Style", selection: $store.rowStyle) {
                     ForEach(TransferRowStyle.allCases) { style in

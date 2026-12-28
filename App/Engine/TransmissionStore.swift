@@ -257,6 +257,9 @@ final class TransmissionStore {
     @ObservationIgnored private var wasInBackground = false
     @ObservationIgnored private var hasBeenActive = false
     var filesToExport: FilesToExport?
+    let feeds: Feeds
+    /// A settings page to open, such as from a notification.
+    var requestedSettings: SettingsCategory?
     /// The magnet link that is shown as a QR code.
     var shownCode: QRCode?
 
@@ -548,6 +551,7 @@ final class TransmissionStore {
         self.testFolder = testFolder
         self.defaults = defaults
         finishedCopies = FinishedCopies(defaults: defaults)
+        feeds = Feeds(defaults: demoMode ? nil : defaults)
         loadPreferences()
         hasLoadedPreferences = true
         backgroundCoordinator.attach(store: self)
@@ -1412,6 +1416,23 @@ final class TransmissionStore {
         if UIApplication.shared.isIdleTimerDisabled != staysAwake { UIApplication.shared.isIdleTimerDisabled = staysAwake }
     }
 
+    /// With the VPN rule on, feeds are not checked outside a VPN either, unless someone asks for it.
+    func checkFeedsIfDue() async {
+        if await mayReadFeeds() { await feeds.checkIfDue() }
+    }
+
+    private func mayReadFeeds() async -> Bool {
+        guard !isDemoMode else { return false }
+        // At launch, and after time in the background, the connection is known a moment later.
+        if usageRules.requiresVPN { try? await Task.sleep(for: .seconds(2)) }
+        return !waitsForVPN
+    }
+
+    /// A rule can show what it matches once the feeds were read.
+    func readFeedsForSettings() async {
+        if feeds.contents.isEmpty, await mayReadFeeds() { await feeds.check() }
+    }
+
     func handleScenePhase(_ phase: ScenePhase) {
         switch phase {
         case .background:
@@ -1420,7 +1441,8 @@ final class TransmissionStore {
             publishSnapshot(force: true)
             backgroundCoordinator.handleSceneDidEnterBackground(
                 enabled: backgroundDownloadsEnabled,
-                hasActiveTransfers: activeTorrentCount > 0
+                hasActiveTransfers: activeTorrentCount > 0,
+                checksFeeds: feeds.isInUse
             )
         case .active:
             backgroundCoordinator.handleSceneDidBecomeActive()
@@ -1435,6 +1457,7 @@ final class TransmissionStore {
             }
             addSharedLinks()
             refreshSnapshot()
+            Task { await checkFeedsIfDue() }
             if mayHaveNewFiles { Task { await pauseTransfersWithMissingFiles() } }
         case .inactive:
             saveSessionState()
@@ -1548,7 +1571,7 @@ final class TransmissionStore {
     /// - Parameter asks: Whether someone is there to answer. A shortcut can run without anyone looking.
     func offer(_ pending: PendingTorrentAdd, asks: Bool = true) {
         let isMagnet = pending.magnetLink != nil
-        let autoGroup = autoAssignedGroup(name: pending.name, trackers: pending.trackers)
+        let autoGroup = suggestedGroup(for: pending)
         let showsOptions = isMagnet
             ? showAddOptionsForMagnets
             : showAddOptionsSheet && (!showAddOptionsOnlyForSeveralFiles || pending.files.count > 1)
@@ -1624,6 +1647,22 @@ final class TransmissionStore {
         }
     }
 
+    func suggestedGroup(for pending: PendingTorrentAdd) -> TransferGroup? {
+        groups.first { $0.id == pending.suggestedGroupID } ?? autoAssignedGroup(name: pending.name, trackers: pending.trackers)
+    }
+
+    /// Adds what a feed had, as if its link was opened. The match goes away once the transfer is in the list.
+    func add(_ match: FeedList.Match) async {
+        do {
+            var pending = try await PendingTorrentAdd(address: match.address)
+            pending.feedMatchID = match.id
+            pending.suggestedGroupID = match.groupID
+            offer(pending)
+        } catch {
+            activeAlertMessage = error.localizedDescription
+        }
+    }
+
     func autoAssignedGroup(name: String, trackers: [String]) -> TransferGroup? {
         groups.first { $0.matchesAutoAssign(name: name, trackers: trackers) }
     }
@@ -1686,6 +1725,7 @@ final class TransmissionStore {
                 torrentGroupAssignments[item.hashString] = groupID
             }
             finishPending(pending)
+            if let match = pending.feedMatchID { feeds.finish([match]) }
             return true
         }
 
@@ -1724,6 +1764,8 @@ final class TransmissionStore {
         }
 
         finishPending(pending)
+        // One that is in the list already is no news either.
+        if let match = pending.feedMatchID, addedID >= 0 || duplicateName != nil { feeds.finish([match]) }
 
         if addedID < 0 {
             unmeasuredDownloads.remove(pending.hashString)

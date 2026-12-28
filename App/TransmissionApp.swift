@@ -47,6 +47,10 @@ extension TransmissionAppDelegate: UNUserNotificationCenterDelegate {
             Task { @MainActor in
                 TransmissionStore.shared.openTransfer(hash: hash)
             }
+        } else if response.notification.request.content.userInfo["feeds"] != nil {
+            Task { @MainActor in
+                TransmissionStore.shared.requestedSettings = .feeds
+            }
         }
         completionHandler()
     }

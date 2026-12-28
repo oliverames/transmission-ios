@@ -232,7 +232,7 @@ struct AddTorrentOptionsSheet: View {
                 trashSource = store.trashSourceTorrentAfterAdd
                 copyFolder = store.defaultCopyFolder
                 stopsSeedingAfterCopy = store.stopsSeedingAfterCopy
-                selectedGroupID = store.autoAssignedGroup(name: pending.name, trackers: pending.trackers)?.id
+                selectedGroupID = store.suggestedGroup(for: pending)?.id
                 checkName()
             }
             .onChange(of: selectedGroupID) { checkName() }

@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// The categories of the Mac app's settings window, in its order, with Storage and About added.
+/// The categories of the Mac app's settings window, in its order, with Feeds, Storage and About added.
 enum SettingsCategory: String, CaseIterable, Identifiable {
-    case general, transfers, groups, bandwidth, storage, peers, network, remote, about
+    case general, transfers, groups, feeds, bandwidth, storage, peers, network, remote, about
 
     var id: Self { self }
 
@@ -11,6 +11,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         case .general: String(localized: "General")
         case .transfers: String(localized: "Transfers")
         case .groups: String(localized: "Groups")
+        case .feeds: String(localized: "Feeds")
         case .bandwidth: String(localized: "Bandwidth")
         case .storage: String(localized: "Storage")
         case .peers: String(localized: "Peers")
@@ -26,6 +27,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         case .general: "gearshape.fill"
         case .transfers: "arrow.up.arrow.down"
         case .groups: "pin.fill"
+        case .feeds: "dot.radiowaves.up.forward"
         case .bandwidth: "speedometer"
         case .storage: "internaldrive.fill"
         case .peers: "person.2.fill"
@@ -40,6 +42,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         case .general, .about: .gray
         case .transfers: .blue
         case .groups: .orange
+        case .feeds: .pink
         case .bandwidth: .teal
         case .storage: .brown
         case .peers: .green
@@ -53,6 +56,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
 struct SettingsView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(TransmissionStore.self) private var store
     @State private var selection: SettingsCategory? = Self.initialSelection
     /// Outlives the selection, so going back doesn't swap the page while it slides away.
     @State private var page: SettingsCategory = Self.initialSelection ?? .general
@@ -72,6 +76,11 @@ struct SettingsView: View {
             .id(page)
         }
         .navigationSplitViewStyle(.balanced)
+        .onChange(of: store.requestedSettings, initial: true) { _, category in
+            guard let category else { return }
+            store.requestedSettings = nil
+            listSelection.wrappedValue = category
+        }
         // iOS hides the list when it resizes the window, and there is no button here to bring it back.
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { columnVisibility = .all }
@@ -123,6 +132,7 @@ private struct SettingsCategoryList: View {
             Section("Downloads") {
                 row(.transfers)
                 row(.groups, value: store.groups.isEmpty ? nil : store.groups.count.formatted())
+                row(.feeds, value: store.feeds.list.matches.isEmpty ? nil : store.feeds.list.matches.count.formatted())
                 row(.bandwidth, value: store.settings.altSpeedEnabled ? String(localized: "Limited") : nil)
                 row(.storage)
             }
@@ -191,6 +201,7 @@ private struct SettingsPage: View {
         case .general: GeneralSettingsView()
         case .transfers: TransfersSettingsView()
         case .groups: GroupsSettingsView()
+        case .feeds: FeedsSettingsView()
         case .bandwidth: BandwidthSettingsView()
         case .storage: StorageSettingsView()
         case .peers: PeersSettingsView()
