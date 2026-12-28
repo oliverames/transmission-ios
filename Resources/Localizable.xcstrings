@@ -110,6 +110,9 @@
     "%@ B/s" : {
 
     },
+    "%@ could not open this file." : {
+
+    },
     "%@ GB/s" : {
 
     },
@@ -580,6 +583,9 @@
 
     },
     "Announcing…" : {
+
+    },
+    "Another app can play it from Transmission, even while it downloads. If iOS ends Transmission's time in the background, open Transmission again." : {
 
     },
     "Another transfer has the name \"%@\", so this one goes to a new folder." : {
@@ -1333,6 +1339,9 @@
     "Invalid port" : {
 
     },
+    "iOS Can't Play This File" : {
+
+    },
     "iOS Can't Show This File" : {
 
     },
@@ -1980,6 +1989,15 @@
     "Pink" : {
 
     },
+    "Play" : {
+
+    },
+    "Play in %@" : {
+
+    },
+    "Playing in %@" : {
+
+    },
     "Please enter a valid http or https address." : {
 
     },
@@ -2613,6 +2631,9 @@
     "The dropped text has no magnet link or torrent address." : {
 
     },
+    "The file is no longer there." : {
+
+    },
     "The file stays in %@ unless you delete it too. Deleting can't be undone." : {
 
     },
@@ -3081,6 +3102,9 @@
     "Version" : {
 
     },
+    "VLC and Infuse, both in the App Store, can play it, even while it downloads." : {
+
+    },
     "VPN" : {
 
     },
@@ -3124,6 +3148,9 @@
           }
         }
       }
+    },
+    "Waiting for this part to download…" : {
+
     },
     "Waiting to announce" : {
 

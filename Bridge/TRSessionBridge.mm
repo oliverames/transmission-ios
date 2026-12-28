@@ -1737,6 +1737,36 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
     return path.empty() ? nil : TRNSStringFromStd(path);
 }
 
+- (void)readyBytesForTorrentId:(NSInteger)torrentId
+                     fileIndex:(NSUInteger)fileIndex
+                        offset:(uint64_t)offset
+                         limit:(uint64_t)limit
+                     asksFirst:(BOOL)asksFirst
+                    completion:(void (^)(int64_t ready))completion
+{
+    auto const lock = std::lock_guard{ _sessionMutex };
+    if (_session == nullptr)
+    {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            completion(-1);
+        });
+        return;
+    }
+    TRReadyBytes(
+        _session,
+        static_cast<int>(torrentId),
+        fileIndex,
+        offset,
+        limit,
+        asksFirst == YES,
+        [completion](int64_t const ready)
+        {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                completion(ready);
+            });
+        });
+}
+
 - (nullable NSString*)torrentFilePathForTorrentId:(NSInteger)torrentId
 {
     auto const lock = std::lock_guard{ _sessionMutex };
@@ -1981,7 +2011,7 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
 
     auto const tid = static_cast<tr_torrent_id_t>(torrentId);
     std::string const rpc = std::string{ R"({"jsonrpc":"2.0","method":"torrent_set","params":{"ids":[)" } +
-        std::to_string(tid) + R"(],"sequential_download":)" + (enabled ? "true" : "false") + "}}";
+        std::to_string(tid) + R"(],"sequential_download_from_piece":0,"sequential_download":)" + (enabled ? "true" : "false") + "}}";
     tr_rpc_request_exec(_session, rpc);
 }
 

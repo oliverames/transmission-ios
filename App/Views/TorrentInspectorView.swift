@@ -50,6 +50,7 @@ struct TorrentInspectorView: View {
     @State private var collapsedFolders: Set<String> = []
     @State private var previewedFile: PreviewedFile?
     @State private var unshownFile: PreviewedFile?
+    @State private var fileForOtherApp: TorrentFileItem?
     @State private var sharedFile: PreviewedFile?
     @State private var details = TransferDetails()
     @Environment(\.scenePhase) private var scenePhase
@@ -196,6 +197,19 @@ struct TorrentInspectorView: View {
                 Button("Cancel", role: .cancel) {}
             } message: { _ in
                 Text("Share it to open it in another app.")
+            }
+            .alert("iOS Can't Play This File", item: $fileForOtherApp) { file in
+                ForEach(OtherPlayer.installed) { player in
+                    Button("Play in \(player.rawValue)") { play(file, of: item, in: player) }
+                }
+                if file.isFinished {
+                    Button("Share…") { sharedFile = url(of: file, in: item).map(PreviewedFile.init) }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: { _ in
+                Text(OtherPlayer.installed.isEmpty
+                    ? "VLC and Infuse, both in the App Store, can play it, even while it downloads."
+                    : "Another app can play it from Transmission, even while it downloads. If iOS ends Transmission's time in the background, open Transmission again.")
             }
             .sheet(item: $sharedFile) { ShareFileView(url: $0.url).ignoresSafeArea() }
         } else {
@@ -751,8 +765,26 @@ struct TorrentInspectorView: View {
         return nil
     }
 
+    private func play(_ file: TorrentFileItem, of item: TorrentItem, in player: OtherPlayer) {
+        guard let arriving = store.fileToPlay(file, of: item) else { return }
+        Task {
+            if await !FileServer.shared.open(arriving, in: player) {
+                store.activeAlertMessage = String(localized: "\(player.rawValue) could not open this file.")
+            }
+        }
+    }
+
     private func preview(_ index: Int, of item: TorrentItem, files: [TorrentFileItem]) async {
-        guard let file = files.first(where: { $0.id == index }), let url = url(of: file, in: item) else { return }
+        guard let file = files.first(where: { $0.id == index }) else { return }
+        switch ArrivingFile.playback(ofFileNamed: file.name) {
+        case .here where !file.isFinished:
+            if let arriving = store.fileToPlay(file, of: item) { return FilePlayer.shared.play(arriving) }
+        case .elsewhere:
+            fileForOtherApp = file
+            return
+        default: break
+        }
+        guard let url = url(of: file, in: item) else { return }
         if QLPreviewController.canPreview(url as NSURL) {
             previewedFile = PreviewedFile(url: url)
         } else if file.progress < 1 {
@@ -1196,7 +1228,11 @@ private struct FileCommands: View, Equatable {
 
     var body: some View {
         if let preview {
-            Button("Quick Look", systemImage: "eye", action: preview)
+            if !isFinished && ArrivingFile.playback(ofFileNamed: name) != nil {
+                Button("Play", systemImage: "play.fill", action: preview)
+            } else {
+                Button("Quick Look", systemImage: "eye", action: preview)
+            }
             if !isFinished {
                 Button("Prioritize Preview", systemImage: "play.rectangle", action: prioritizePreview)
             }

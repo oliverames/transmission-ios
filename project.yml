@@ -124,12 +124,17 @@ targets:
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
         UIBackgroundModes:
+          - audio
           - fetch
           - processing
         BGTaskSchedulerPermittedIdentifiers:
           - "$(PRODUCT_BUNDLE_IDENTIFIER).refresh"
           - "$(PRODUCT_BUNDLE_IDENTIFIER).processing"
           - "$(PRODUCT_BUNDLE_IDENTIFIER).transfer.*"
+        # These play what iOS can't.
+        LSApplicationQueriesSchemes:
+          - vlc-x-callback
+          - infuse
         NSCameraUsageDescription: "Transmission uses the camera to scan QR codes of magnet links and torrent addresses."
         NSLocalNetworkUsageDescription: "Transmission uses your local network to set up port forwarding on your router, and to offer its web interface if you turn on Remote Access."
         NSBonjourServices:

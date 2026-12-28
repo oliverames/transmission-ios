@@ -2491,6 +2491,25 @@ final class TransmissionStore {
         return FileManager.default.fileExists(atPath: path) ? url : nil
     }
 
+    /// A film or song to play while it downloads. What it needs is downloaded first, and a paused transfer starts.
+    func fileToPlay(_ file: TorrentFileItem, of item: TorrentItem) -> ArrivingFile? {
+        guard bridge != nil else { return nil }
+        if !file.isFinished {
+            prioritizePreview(ofFile: file.id, for: item.id)
+            if !item.status.isActive { startTorrent(item.id) }
+        }
+        return ArrivingFile(name: file.displayName, size: file.length) { [weak self] in
+            self?.fileURL(for: item.id, fileIndex: file.id)
+        } ready: { [weak self] offset, limit, asksFirst in
+            guard let bridge = self?.bridge else { return -1 }
+            return await withCheckedContinuation { continuation in
+                bridge.readyBytes(forTorrentId: item.id, fileIndex: UInt(file.id), offset: offset, limit: limit, asksFirst: asksFirst) {
+                    continuation.resume(returning: $0)
+                }
+            }
+        }
+    }
+
     func torrentFileURL(for torrentID: Int) -> URL? {
         guard let path = bridge?.torrentFilePath(forTorrentId: torrentID) else { return nil }
         let url = URL(fileURLWithPath: path)
