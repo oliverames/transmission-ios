@@ -102,7 +102,8 @@ final class ServerTests: XCTestCase {
         let item = try XCTUnwrap(store.torrents.first { $0.hashString == hash })
         XCTAssertEqual(item.priority, .high)
         XCTAssertEqual(item.status, .stopped)
-        XCTAssertEqual(item.sizeWhenDone, 20_000)
+        // The two whole pieces that the wanted file is in.
+        XCTAssertEqual(item.sizeWhenDone, 32_768)
         XCTAssertEqual(item.name, "first")
 
         // What the server's own app shows is what was meant, for the right transfer.
