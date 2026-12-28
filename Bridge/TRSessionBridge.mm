@@ -2108,6 +2108,11 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
 
     s.blocklistEnabled = tr_blocklistIsEnabled(_session) ? YES : NO;
     s.blocklistURL = TRNSStringFromStd(tr_blocklistGetURL(_session));
+    // The engine starts with an example address that has no list.
+    if ([s.blocklistURL isEqualToString:@"http://www.example.com/blocklist"])
+    {
+        s.blocklistURL = @"";
+    }
     s.blocklistRuleCount = tr_blocklistGetRuleCount(_session);
 
     s.rpcEnabled = tr_sessionIsRPCEnabled(_session) ? YES : NO;
