@@ -1082,7 +1082,7 @@ final class TransmissionStore {
         for item in items {
             if item.status.isTransferring {
                 startsWhenChecked.insert(item.hashString)
-            } else if item.status == .stopped, before[item.hashString]?.isTransferring == true {
+            } else if item.status == .stopped, before[item.hashString]?.isActive == true {
                 startsWhenChecked.remove(item.hashString)
             }
         }
@@ -1934,8 +1934,7 @@ final class TransmissionStore {
     /// Checks the existing files instead of using the new folder.
     func useExistingFiles(_ question: ExistingFilesQuestion) {
         guard let item = torrents.first(where: { $0.hashString == question.hash }) else { return }
-        let waits = usageHold.paused.contains(item.hashString) || spaceHold.paused.contains(item.hashString)
-        check(item.id, item.hashString, in: question.place, starts: item.status.isActive || waits)
+        check(item.id, item.hashString, in: question.place, starts: item.status.isActive || startsAfterComparison(item.hashString))
     }
 
     /// Downloads over files that don't match, which the person chose after being told.
@@ -1959,6 +1958,12 @@ final class TransmissionStore {
         guard let hash = torrents.first(where: { $0.id == id })?.hashString, let place = existingFiles.place(of: hash) else { return false }
         check(id, hash, in: place, starts: starts)
         return true
+    }
+
+    /// Whether a transfer that is compared with existing files, or waits for an answer about them, is meant to start.
+    private func startsAfterComparison(_ hash: String) -> Bool {
+        if case .checking(let starts, _) = existingFiles.steps[hash] { return starts }
+        return usageHold.paused.contains(hash) || spaceHold.paused.contains(hash)
     }
 
     // MARK: - Torrent Controls
@@ -2072,7 +2077,7 @@ final class TransmissionStore {
             mutateDemoTorrent(id) { $0.withStatus(.checking) }
             return
         }
-        if checkAgain(id, starts: false) { return }
+        if let hash = torrents.first(where: { $0.id == id })?.hashString, checkAgain(id, starts: startsAfterComparison(hash)) { return }
         bridge?.verifyTorrent(id)
         refreshSnapshot()
     }

@@ -93,12 +93,13 @@ struct StorageScan: Sendable {
 
     private func makeReport() -> StorageReport {
         var report = StorageReport()
-        if !untouched.contains("") { visit("", into: &report) }
+        visit("", lists: !untouched.contains(""), into: &report)
         report.leftovers.sort { ($1.size, $0.path) < ($0.size, $1.path) }
         return report
     }
 
-    private func visit(_ folder: String, into report: inout StorageReport) {
+    /// - Parameter lists: Whether what nothing uses is a leftover here. Transfers count everywhere.
+    private func visit(_ folder: String, lists: Bool, into report: inout StorageReport) {
         let url = folder.isEmpty ? root : root.appending(path: folder, directoryHint: .isDirectory)
         let names = (try? FileManager.default.contentsOfDirectory(atPath: url.path)) ?? []
         for name in names where !name.hasPrefix(".") || (folder.isEmpty && name == Self.incompleteFolder) {
@@ -108,11 +109,9 @@ struct StorageScan: Sendable {
             if let isComplete = contents[Self.key(path)] {
                 let size = Self.size(of: item)
                 if isComplete { report.finished += size } else { report.unfinished += size }
-            } else if untouched.contains(Self.key(path)) {
-                continue
             } else if isFolder, name == Self.incompleteFolder || folders.contains(Self.key(path)) {
-                visit(path, into: &report)
-            } else {
+                visit(path, lists: lists && !untouched.contains(Self.key(path)), into: &report)
+            } else if lists, !untouched.contains(Self.key(path)) {
                 let size = Self.size(of: item)
                 if size > 0 { report.leftovers.append(.init(path: path, size: size, isFolder: isFolder)) }
             }

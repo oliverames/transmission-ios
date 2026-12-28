@@ -611,7 +611,8 @@ final class TransmissionBridgeTests: XCTestCase {
         let root = tempRoot.appending(path: "storage", directoryHint: .isDirectory)
         let paths = [
             "done.iso", "Album/01.flac", "Album/notes.txt", "Film.mkv.part", "Group/Sub/used.bin", "Group/Sub/old.bin",
-            "Left/a.bin", "Left/deep/b.bin", ".hidden/c.bin", ".incomplete/old.part", "Kept/Folder/x.bin", "Copies/Done/copy.bin",
+            "Left/a.bin", "Left/deep/b.bin", ".hidden/c.bin", ".incomplete/old.part", "Kept/Folder/x.bin",
+            "Copies/Done/copy.bin", "Copies/Done/Folder/copy.bin",
         ]
         for path in paths {
             let file = root.appending(path: path)
@@ -634,6 +635,13 @@ final class TransmissionBridgeTests: XCTestCase {
         XCTAssertEqual(Set(report.leftovers.map(\.path)), ["Group/Sub/old.bin", "Left", ".incomplete/old.part", "Kept/Folder/x.bin"])
         XCTAssertGreaterThan(report.finished, report.unfinished)
         XCTAssertGreaterThan(report.unfinished, 0)
+
+        var ofCopies = StorageScan(root: root)
+        ofCopies.leaveAlone("")
+        ofCopies.add(names: ["used.bin"], in: [root.path + "/Group/Sub"], isComplete: true)
+        let countsOnly = await ofCopies.report()
+        XCTAssertEqual(countsOnly.leftovers, [])
+        XCTAssertGreaterThan(countsOnly.finished, 0)
 
         // One that came into use since, and one that never was a leftover, both stay.
         scan.add(names: ["old.bin"], in: [root.path + "/Group/Sub"], isComplete: false)
