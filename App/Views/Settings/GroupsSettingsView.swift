@@ -50,7 +50,7 @@ struct GroupsSettingsView: View {
                     Text("Groups sort transfers by color. A group can have its own download folder and pick its transfers by itself.")
                 } actions: {
                     Button("Add Group", action: addGroup)
-                        .buttonStyle(.glass)
+                        .glassButton()
                 }
             }
         }
@@ -63,8 +63,9 @@ struct GroupsSettingsView: View {
         }
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
-                if !store.groups.isEmpty { EditButton() }
+                if !store.groups.isEmpty { EditButton().tint(TransmissionTheme.glassTint) }
                 Button("Add Group", systemImage: "plus", action: addGroup)
+                    .tint(TransmissionTheme.glassTint)
             }
         }
         .sheet(item: $editingGroup) { group in
@@ -187,17 +188,18 @@ private struct GroupEditorSheet: View {
             .sheetTitleBar()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    Button("Cancel", systemImage: "xmark", role: .cancel) { dismiss() }
+                        .tint(TransmissionTheme.glassTint)
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") {
+                    Button("Save", systemImage: "checkmark", role: .confirm) {
                         // A rule without text matches nothing, so with "All Rules" it would block the others.
                         group.rules.removeAll { $0.value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
                         if group.rules.isEmpty { group.usesAutoAssignRules = false }
                         onSave(group)
                         dismiss()
                     }
-                    .fontWeight(.semibold)
+                    .tint(TransmissionTheme.glassTint)
                     .disabled(group.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }

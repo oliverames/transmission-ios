@@ -185,7 +185,7 @@ struct TransferRowView: View {
         } label: {
             Image(systemName: item.status.isActive ? "pause.fill" : "play.fill")
                 .font(.caption.weight(.bold))
-                .foregroundStyle(item.status.isActive ? .primary : item.barColor)
+                .foregroundStyle(TransmissionTheme.glassTint)
                 .dynamicTypeSize(...DynamicTypeSize.xxLarge)
                 .frame(width: 32, height: 32)
                 .glassEffect(.regular.interactive(), in: .circle)

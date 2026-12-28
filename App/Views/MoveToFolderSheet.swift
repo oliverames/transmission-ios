@@ -165,7 +165,8 @@ struct MoveToFolderSheet: View {
             .toolbar {
                 if movedTo == nil {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button("Cancel") { dismiss() }
+                        Button("Cancel", systemImage: "xmark", role: .cancel) { dismiss() }
+                            .tint(TransmissionTheme.glassTint)
                             .disabled(isMoving)
                     }
                     ToolbarItem(placement: .confirmationAction) {
@@ -173,15 +174,15 @@ struct MoveToFolderSheet: View {
                             ProgressView()
                                 .accessibilityLabel("Moving")
                         } else {
-                            Button("Move", action: move)
-                                .fontWeight(.semibold)
+                            Button("Move", systemImage: "checkmark", role: .confirm, action: move)
+                                .tint(TransmissionTheme.glassTint)
                                 .disabled(items.isEmpty || selection == nil || selection == current)
                         }
                     }
                 } else {
                     ToolbarItem(placement: .confirmationAction) {
-                        Button("Done") { dismiss() }
-                            .fontWeight(.semibold)
+                        Button("Done", systemImage: "checkmark", role: .confirm) { dismiss() }
+                            .tint(TransmissionTheme.glassTint)
                     }
                 }
             }

@@ -406,17 +406,6 @@
         }
       }
     },
-    "%lld↓ / %lld↑ KB/s" : {
-      "comment" : "The download limit, then the upload limit.",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$lld↓ / %2$lld↑ KB/s"
-          }
-        }
-      }
-    },
     "%lldh %lldm" : {
       "comment" : "Hours and minutes, as short as possible.",
       "localizations" : {
@@ -441,6 +430,16 @@
     },
     "%llds" : {
       "comment" : "Seconds, as short as possible."
+    },
+    "↓ %lld / ↑ %lld KB/s" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "↓ %1$lld / ↑ %2$lld KB/s"
+          }
+        }
+      }
     },
     "0 B/s" : {
 
@@ -529,6 +528,12 @@
     "All Rules" : {
 
     },
+    "All Sessions" : {
+
+    },
+    "All Transfers" : {
+
+    },
     "Allow Unencrypted" : {
 
     },
@@ -542,9 +547,6 @@
 
     },
     "Announcing…" : {
-
-    },
-    "Anonymize (omit creator & date)" : {
 
     },
     "Another transfer has the name \"%@\", so this one goes to a new folder." : {
@@ -607,9 +609,6 @@
     "Bandwidth" : {
 
     },
-    "Bandwidth Limits" : {
-
-    },
     "Blocklist" : {
 
     },
@@ -653,6 +652,9 @@
 
     },
     "Checking…" : {
+
+    },
+    "Choose a transfer to see its files, peers, and trackers here." : {
 
     },
     "Choose File or Folder…" : {
@@ -776,9 +778,6 @@
 
     },
     "Creator" : {
-
-    },
-    "Cumulative (All Sessions)" : {
 
     },
     "Current Session" : {
@@ -1228,9 +1227,6 @@
     "Invalid port" : {
 
     },
-    "iOS Background & Live Activity" : {
-
-    },
     "iOS Can't Show This File" : {
 
     },
@@ -1270,9 +1266,6 @@
     "Its folder can't be read, so nothing was renamed." : {
 
     },
-    "Its progress, files, peers, and trackers show here." : {
-
-    },
     "Just Finished" : {
 
     },
@@ -1303,6 +1296,9 @@
     "Last Updated" : {
 
     },
+    "Leave Out Creator and Date" : {
+
+    },
     "Leechers: %lld" : {
 
     },
@@ -1312,13 +1308,7 @@
     "License" : {
 
     },
-    "Limit Download" : {
-
-    },
     "Limit Download Speed" : {
-
-    },
-    "Limit Upload" : {
 
     },
     "Limit Upload Speed" : {
@@ -1600,7 +1590,7 @@
     "Open" : {
 
     },
-    "Open & seed immediately" : {
+    "Open and Seed Right Away" : {
 
     },
     "Open Magnet Link" : {
@@ -1851,6 +1841,9 @@
     "Prefer Encrypted" : {
 
     },
+    "Prioritize Preview" : {
+
+    },
     "Priority" : {
 
     },
@@ -1929,9 +1922,6 @@
     "Ready (Standard)" : {
 
     },
-    "Real-Time Throughput" : {
-
-    },
     "Red" : {
 
     },
@@ -1999,7 +1989,7 @@
     "Remove Transfer?" : {
 
     },
-    "Remove when finished seeding" : {
+    "Remove When Finished Seeding" : {
 
     },
     "Remove…" : {
@@ -2145,9 +2135,6 @@
         }
       }
     },
-    "Select a Transfer" : {
-
-    },
     "Select Transfers" : {
 
     },
@@ -2265,7 +2252,10 @@
     "Source File or Folder" : {
 
     },
-    "Source tag (optional)" : {
+    "Source Tag (optional)" : {
+
+    },
+    "Speed" : {
 
     },
     "Speed graph" : {
@@ -2283,12 +2273,12 @@
     "Speed Limit On" : {
 
     },
-    "Speed Limit On (%lld↓ / %lld↑ KB/s)" : {
+    "Speed Limit On (↓ %lld / ↑ %lld KB/s)" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Speed Limit On (%1$lld↓ / %2$lld↑ KB/s)"
+            "value" : "Speed Limit On (↓ %1$lld / ↑ %2$lld KB/s)"
           }
         }
       }
@@ -2352,7 +2342,7 @@
     "Start Added Transfers Automatically" : {
 
     },
-    "Start when added" : {
+    "Start When Added" : {
 
     },
     "Starts With" : {
@@ -2364,7 +2354,7 @@
     "Status" : {
 
     },
-    "Stay within global bandwidth limits" : {
+    "Stay Within Global Limits" : {
 
     },
     "Stop at Ratio" : {
@@ -2772,6 +2762,9 @@
 
     },
     "Update Blocklist" : {
+
+    },
+    "Update Popular Trackers Weekly" : {
 
     },
     "Update Tracker" : {

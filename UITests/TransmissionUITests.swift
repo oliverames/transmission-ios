@@ -32,7 +32,7 @@ final class TransmissionUITests: XCTestCase {
             ("Files", app.buttons["Check All"]),
             ("Peers", app.staticTexts["Peer Discovery Sources"]),
             ("Trackers", app.staticTexts["Tier 1"]),
-            ("Options", app.switches["Stay within global bandwidth limits"])
+            ("Options", app.switches["Stay Within Global Limits"])
         ] {
             app.buttons[page].firstMatch.tap()
             XCTAssertTrue(content.waitForExistence(timeout: 3), page)

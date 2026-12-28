@@ -2,28 +2,24 @@ import SwiftUI
 
 struct ActivityView: View {
     @Environment(TransmissionStore.self) private var store
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var isConfirmingResetStats = false
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 16) {
-                liveBandwidthCard
-                speedChartCard
-                systemIntegrationsCard
-                statsSection(title: "Current Session", stats: store.sessionStats)
-                statsSection(title: "Cumulative (All Sessions)", stats: store.cumulativeStats)
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
+        FoldColumns {
+            LiveBandwidthCard()
+            SpeedChartCard()
+        } trailing: {
+            StatusCard()
+            StatsCard(title: "Current Session", stats: store.sessionStats)
+            StatsCard(title: "All Sessions", stats: store.cumulativeStats)
         }
-        .background(Color(.systemGroupedBackground))
         .navigationTitle("Activity")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button("Reset Statistics", role: .destructive) {
+                Button("Reset Statistics", systemImage: "arrow.counterclockwise", role: .destructive) {
                     isConfirmingResetStats = true
                 }
+                .tint(TransmissionTheme.glassTint)
                 .confirmationDialog("Reset Statistics?", isPresented: $isConfirmingResetStats, titleVisibility: .visible) {
                     Button("Reset", role: .destructive) { store.resetStats() }
                     Button("Cancel", role: .cancel) {}
@@ -33,8 +29,79 @@ struct ActivityView: View {
             }
         }
     }
+}
 
-    private var liveBandwidthCard: some View {
+/// Fills the space beside the list while no transfer is open.
+struct AllTransfersView: View {
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("All Transfers")
+                        .font(.title3.weight(.bold))
+                        .accessibilityAddTraits(.isHeader)
+                    Text("Choose a transfer to see its files, peers, and trackers here.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                LiveBandwidthCard()
+                SpeedChartCard()
+                StatusCard()
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+        }
+        .background(Color(.systemGroupedBackground))
+    }
+}
+
+/// Cards that scroll in one column, or in two where there is room. On an iPhone Duo the space between the columns is
+/// at the fold, also while it lies flat, so folding it moves nothing across.
+private struct FoldColumns<Leading: View, Trailing: View>: View {
+    @ViewBuilder let leading: Leading
+    @ViewBuilder let trailing: Trailing
+
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    private static var spacing: CGFloat { 16 }
+
+    var body: some View {
+        GeometryReader { proxy in
+            let columns = columns(in: proxy)
+            let layout = columns.map { AnyLayout(HStackLayout(alignment: .top, spacing: $0.gap)) }
+                ?? AnyLayout(VStackLayout(spacing: Self.spacing))
+            ScrollView {
+                layout {
+                    VStack(spacing: Self.spacing) { leading }
+                        .frame(width: columns?.leadingWidth)
+                    VStack(spacing: Self.spacing) { trailing }
+                }
+                .padding(.horizontal, Self.spacing)
+                .padding(.vertical, 12)
+            }
+        }
+        .background(Color(.systemGroupedBackground))
+    }
+
+    private func columns(in proxy: GeometryProxy) -> (leadingWidth: CGFloat, gap: CGFloat)? {
+        let width = proxy.size.width
+        guard width >= 700, !dynamicTypeSize.isAccessibilitySize else { return nil }
+        var fold: CGRect?
+        if #available(iOS 27.1, *) {
+            fold = proxy.reservedRegions(kind: .division, options: .includeInactive).map(\.frame)
+                .first { $0.height > $0.width && $0.minX > width / 4 && $0.maxX < width * 3 / 4 }
+        }
+        let middle = fold?.midX ?? width / 2
+        let gap = max(Self.spacing, fold?.width ?? 0)
+        return (middle - gap / 2 - Self.spacing, gap)
+    }
+}
+
+private struct LiveBandwidthCard: View {
+    @Environment(TransmissionStore.self) private var store
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
         VStack(spacing: 14) {
             let tileLayout = dynamicTypeSize.isAccessibilitySize
                 ? AnyLayout(VStackLayout(spacing: 12))
@@ -62,7 +129,7 @@ struct ActivityView: View {
                 } label: {
                     Label(
                         store.settings.altSpeedEnabled
-                            ? "Speed Limit On (\(store.settings.altSpeedDownKBps)↓ / \(store.settings.altSpeedUpKBps)↑ KB/s)"
+                            ? "Speed Limit On (↓ \(store.settings.altSpeedDownKBps) / ↑ \(store.settings.altSpeedUpKBps) KB/s)"
                             : "Turn On Speed Limit",
                         systemImage: store.settings.altSpeedEnabled ? "tortoise.fill" : "tortoise"
                     )
@@ -70,11 +137,10 @@ struct ActivityView: View {
                     .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.glass)
-                .tint(store.settings.altSpeedEnabled ? TransmissionTheme.turtleText : .primary)
+                .tint(store.settings.altSpeedEnabled ? TransmissionTheme.turtleText : TransmissionTheme.glassTint)
             }
         }
-        .padding(16)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .activityCard()
     }
 
     private func speedTile(label: LocalizedStringKey, value: String, symbol: String, color: Color) -> some View {
@@ -91,10 +157,14 @@ struct ActivityView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color(.tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
+}
 
-    private var speedChartCard: some View {
+private struct SpeedChartCard: View {
+    @Environment(TransmissionStore.self) private var store
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            SpeedChartHeader(title: "Real-Time Throughput")
+            SpeedChartHeader(title: "Speed")
 
             if store.globalSpeedHistory.count >= 2 {
                 SpeedChart(samples: store.globalSpeedHistory)
@@ -106,15 +176,18 @@ struct ActivityView: View {
                     .frame(maxWidth: .infinity, minHeight: 110)
             }
         }
-        .padding(16)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .activityCard()
     }
+}
 
+private struct StatusCard: View {
+    @Environment(TransmissionStore.self) private var store
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .subheadline) private var iconWidth = 20.0
 
-    private var systemIntegrationsCard: some View {
+    var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("iOS Background & Live Activity")
+            Text("Status")
                 .font(.subheadline.weight(.semibold))
 
             integration("Background Transfers", icon: "arrow.down.circle.dotted") {
@@ -140,8 +213,7 @@ struct ActivityView: View {
             }
         }
         .labelReservedIconWidth(iconWidth)
-        .padding(16)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .activityCard()
     }
 
     private func integration(_ name: LocalizedStringKey, icon: String, @ViewBuilder status: () -> some View) -> some View {
@@ -169,8 +241,13 @@ struct ActivityView: View {
         default: String(localized: "Unmapped")
         }
     }
+}
 
-    private func statsSection(title: LocalizedStringKey, stats: SessionStatsModel) -> some View {
+private struct StatsCard: View {
+    let title: LocalizedStringKey
+    let stats: SessionStatsModel
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(title)
                 .font(.subheadline.weight(.semibold))
@@ -188,7 +265,13 @@ struct ActivityView: View {
                 InfoRow("Sessions Started", stats.sessionCount.formatted())
             }
         }
-        .padding(16)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .activityCard()
+    }
+}
+
+private extension View {
+    func activityCard() -> some View {
+        padding(16)
+            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
     }
 }
