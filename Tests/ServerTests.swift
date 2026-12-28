@@ -164,7 +164,12 @@ final class ServerTests: XCTestCase {
         let end = Date.now.addingTimeInterval(20)
         while !isDone() {
             guard Date.now < end else { return XCTFail("Not in time: \(what)") }
-            try await Task.sleep(for: .milliseconds(100))
+            do {
+                try await Task.sleep(for: .milliseconds(100))
+            } catch {
+                XCTFail("Cancelled while waiting: \(what)")
+                throw error
+            }
         }
     }
 }
