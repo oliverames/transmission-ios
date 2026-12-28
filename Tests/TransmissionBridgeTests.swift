@@ -1791,7 +1791,12 @@ final class TransmissionBridgeTests: XCTestCase {
     /// The engine starts a transfer by itself after its check.
     @MainActor
     func testACheckThatEndsWithoutTheVPNStartsNothing() async throws {
-        let store = try realStore()
+        // The engine pauses a check whenever a new second begins, so one that runs then lasts long enough to be seen.
+        let suite = "store-\(UUID().uuidString)"
+        let configuration = tempRoot.appending(path: "\(suite)/Transmission", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: configuration, withIntermediateDirectories: true)
+        try Data(#"{"sleep_per_seconds_during_verify": 1500}"#.utf8).write(to: configuration.appending(path: "settings.json"))
+        let store = try realStore(suite)
         store.usageRules.requiresVPN = true
         store.connectionChanged(isOnline: true, conditions: [])
         let contents = Data(repeating: 7, count: 200_000_000)
@@ -1806,10 +1811,14 @@ final class TransmissionBridgeTests: XCTestCase {
             return store.torrents.first { $0.hashString == pending.hashString }
         }
         try await waitUntil { item()?.status == .seeding }
-        // The check takes only a moment, so this looks often.
-        store.verifyTorrent(try XCTUnwrap(item()?.id))
-        for _ in 0..<2_000 where item()?.status != .checking { try await Task.sleep(for: .milliseconds(1)) }
-        XCTAssertEqual(item()?.status, .checking, "The check was over before it was seen")
+        for attempt in 0..<10 where item()?.status != .checking {
+            try await waitUntil { item()?.status == .seeding }
+            let now = Double(clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW)) / 1_000_000_000
+            try await Task.sleep(for: .seconds(now.rounded(.up) - now + 0.98 - 0.03 * Double(attempt)))
+            store.verifyTorrent(try XCTUnwrap(item()?.id))
+            for _ in 0..<50 where item()?.status != .checking { try await Task.sleep(for: .milliseconds(10)) }
+        }
+        XCTAssertEqual(item()?.status, .checking)
         store.connectionChanged(isOnline: true, conditions: [.noVPN])
         for _ in 0..<300 where item()?.status != .stopped {
             XCTAssertEqual(item()?.status.isTransferring, false)
