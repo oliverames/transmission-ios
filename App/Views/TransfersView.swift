@@ -33,7 +33,7 @@ struct TransfersView: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
-        .navigationTitle(title)
+        .navigationTitle("Transfers")
         // Beside the open transfer there is no room for it, and the speed bar has the count.
         .navigationSubtitle(highlightsSelection ? "" : subtitleText)
         .searchable(text: $store.searchText, prompt: "Search transfers, hashes, trackers")
@@ -47,7 +47,7 @@ struct TransfersView: View {
             } else if highlightsSelection {
                 // As large as the name of the transfer beside it. The system's title is smaller here.
                 ToolbarItem(placement: .title) {
-                    Text(title)
+                    Text(store.server?.name ?? String(localized: "Transfers"))
                         .font(.title3.weight(.bold))
                         .lineLimit(1)
                         .accessibilityAddTraits(.isHeader)
@@ -195,9 +195,11 @@ struct TransfersView: View {
         }
     }
 
-    private var title: String { store.server?.name ?? String(localized: "Transfers") }
-
     private var subtitleText: String {
+        [store.server?.name, statusText].compactMap(\.self).joined(separator: " • ")
+    }
+
+    private var statusText: String {
         if store.serverProblem != nil { return String(localized: "Not Connected") }
         if store.isServer && !store.hasReachedServer { return String(localized: "Connecting…") }
         if store.counts[.all] == 0 {
