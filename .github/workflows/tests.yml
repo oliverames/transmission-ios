@@ -70,5 +70,6 @@ jobs:
       - name: Show why tests failed
         if: failure() && steps.test.outcome == 'failure'
         run: |
-          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/tests.xcresult" |
-            jq -r '.testFailures[] | "\(.testIdentifierString)\n    \(.failureText)\n"'
+          xcrun xcresulttool get test-results tests --path "$RUNNER_TEMP/tests.xcresult" |
+            jq -r '.. | objects | select(.nodeType? == "Test Case" and .result? == "Failed")
+              | "\(.nodeIdentifier) \(.duration)", ([.. | objects | select(.nodeType? == "Failure Message") | "    \(.name)"] | unique[])'
