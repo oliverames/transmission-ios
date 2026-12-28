@@ -2,6 +2,9 @@ import SwiftUI
 
 struct TransfersSettingsView: View {
     @Environment(TransmissionStore.self) private var store
+    @State private var isAddingTrackers = false
+
+    private static let gigabyte: UInt64 = 1_000_000_000
 
     var body: some View {
         @Bindable var store = store
@@ -38,6 +41,17 @@ struct TransfersSettingsView: View {
                         You can change this for each download when you add it.
                         """, comment: "The variable is iPhone or iPad.")
                 }
+            }
+
+            Section {
+                Picker("Keep Free", selection: $store.minimumFreeSpace) {
+                    Text("Off").tag(UInt64(0))
+                    ForEach([1, 2, 5, 10, 20, 50] as [UInt64], id: \.self) { size in
+                        Text(TRFormat.bytes(size * Self.gigabyte)).tag(size * Self.gigabyte)
+                    }
+                }
+            } footer: {
+                Text("Pauses downloads before this device has less free space than this, and continues them when there is room again. Seeding goes on.")
             }
 
             Section {
@@ -85,10 +99,18 @@ struct TransfersSettingsView: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .font(.system(.callout, design: .monospaced))
+                Button("Add Popular Trackers") {
+                    isAddingTrackers = true
+                    Task {
+                        do { try await store.addKnownTrackers() } catch { store.activeAlertMessage = error.localizedDescription }
+                        isAddingTrackers = false
+                    }
+                }
+                .disabled(isAddingTrackers)
             } header: {
                 Text("Default Public Trackers")
             } footer: {
-                Text("Added to every new public transfer.")
+                Text("Added to every public transfer. Popular trackers come from the ngosang/trackerslist project on GitHub.")
             }
         }
         .settingsPageTitle(.transfers)

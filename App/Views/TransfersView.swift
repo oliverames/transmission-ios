@@ -269,10 +269,10 @@ struct TransfersView: View {
                         .padding(.horizontal, 16)
                     }
 
-                    if let condition = store.pausingCondition, store.counts.hasHeld {
+                    if let condition = store.holdReason, store.counts.hasHeld {
                         PauseNote(
                             condition.pausedTitle,
-                            message: String(localized: "Transfers continue by themselves afterwards. You can resume one now, or change this in Settings under Network.")
+                            message: condition.pausedAdvice
                         )
                         .padding(.horizontal, 16)
                     }

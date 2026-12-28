@@ -35,6 +35,13 @@ struct PeersSettingsView: View {
                     .keyboardType(.URL)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
+                if store.settings.blocklistURL.isEmpty {
+                    Button("Use a Free Public List") {
+                        store.editableSettings.blocklistURL = TransmissionStore.knownBlocklist
+                        store.editableSettings.blocklistEnabled = true
+                        Task { await store.updateBlocklist() }
+                    }
+                }
                 LabeledContent("Rules", value: store.settings.blocklistRuleCount.formatted())
                 Toggle("Update Weekly", isOn: $store.updatesBlocklistWeekly)
                     .disabled(!store.settings.blocklistEnabled)

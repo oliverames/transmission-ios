@@ -544,6 +544,36 @@ final class TransmissionBridgeTests: XCTestCase {
         XCTAssertNil(rules.current(in: [.lowDataMode]))
     }
 
+    func testAHotspotFollowsTheCellularRuleUntilItHasItsOwn() {
+        XCTAssertEqual(UsageRules.conditions(expensive: true, constrained: false, cellular: false, vpn: true), [.hotspot])
+        XCTAssertEqual(UsageRules.conditions(expensive: true, constrained: false, cellular: true, vpn: false), [.cellular, .noVPN])
+        var rules = UsageRules()
+        rules[.cellular] = .pause
+        XCTAssertEqual(rules[.hotspot], .pause)
+        rules[.hotspot] = .proceed
+        XCTAssertNil(rules.current(in: [.hotspot]))
+    }
+
+    func testDownloadsWaitForSomeRoomBeyondTheLimit() {
+        var floor = SpaceFloor()
+        floor.update(free: 900, keeping: 1_000)
+        XCTAssertTrue(floor.isLow)
+        floor.update(free: nil, keeping: 1_000)
+        floor.update(free: 1_100, keeping: 1_000)
+        XCTAssertTrue(floor.isLow)
+        floor.update(free: 1_000 + SpaceFloor.margin, keeping: 1_000)
+        XCTAssertFalse(floor.isLow)
+    }
+
+    func testKnownTrackersAreAddedOnceAndEachInItsOwnTier() {
+        let list = "udp://a.example:1/announce\n\nudp://b.example:2/announce\n\n<html>\n"
+        XCTAssertEqual(
+            TransmissionStore.trackers("udp://a.example:1/announce\n", adding: list),
+            "udp://a.example:1/announce\n\nudp://b.example:2/announce"
+        )
+        XCTAssertEqual(TransmissionStore.trackers("", adding: "https://c.example/announce"), "https://c.example/announce")
+    }
+
     func testSharedLinksAreHandedOutOnceAndInOrder() throws {
         let folder = tempRoot.appending(path: "Shared", directoryHint: .isDirectory)
         let magnet = SharedLinks.Item.link(try XCTUnwrap(URL(string: "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567")))
@@ -1548,6 +1578,68 @@ final class TransmissionBridgeTests: XCTestCase {
             return store.torrents.first { $0.hashString == hash }?.status
         }
         try await waitUntil { status(automatic) == .stopped && status(chosen)?.isActive == true }
+    }
+
+    /// A tap on Resume must not get around this rule, unlike the others.
+    @MainActor
+    func testNothingRunsWithoutTheVPN() async throws {
+        let store = try realStore()
+        store.usageRules.requiresVPN = true
+        let hash = try add("a.bin", sample(seed: 1), to: store, starts: true, byHand: true)
+        let paused = try add("b.bin", sample(seed: 2), to: store, starts: false)
+        func item(_ hash: String) -> TorrentItem? { store.torrents.first { $0.hashString == hash } }
+        XCTAssertEqual(item(hash)?.status, .stopped, "Nobody knows yet whether there is a VPN")
+
+        store.connectionChanged(isOnline: true, conditions: [])
+        try await waitUntil { store.refreshSnapshot(); return item(hash)?.status.isActive == true }
+        store.connectionChanged(isOnline: true, conditions: [.noVPN])
+        try await waitUntil { store.refreshSnapshot(); return item(hash)?.status == .stopped }
+        store.startTorrent(try XCTUnwrap(item(hash)?.id))
+        store.startTorrentNow(try XCTUnwrap(item(hash)?.id))
+        XCTAssertEqual(item(hash)?.status, .stopped)
+        XCTAssertEqual(item(hash)?.heldBy, .noVPN)
+
+        store.connectionChanged(isOnline: true, conditions: [])
+        try await waitUntil { store.refreshSnapshot(); return item(hash)?.status.isActive == true }
+        XCTAssertEqual(item(paused)?.status, .stopped)
+    }
+
+    @MainActor
+    func testDownloadsPauseBeforeTheDeviceIsFull() async throws {
+        let store = try realStore()
+        store.connectionChanged(isOnline: true, conditions: [])
+        store.minimumFreeSpace = 1_000_000_000
+        store.testFreeSpace = 5_000_000_000
+        let hash = try add("a.bin", sample(seed: 1), to: store, starts: true)
+        func item() -> TorrentItem? {
+            store.refreshSnapshot()
+            return store.torrents.first { $0.hashString == hash }
+        }
+        try await waitUntil { item()?.status == .downloading }
+        store.testFreeSpace = 500_000_000
+        try await waitUntil { item()?.status == .stopped }
+        XCTAssertEqual(item()?.heldBy, .lowSpace)
+        store.testFreeSpace = 5_000_000_000
+        try await waitUntil { item()?.status == .downloading }
+    }
+
+    @MainActor
+    func testAFocusPausesAllButHighPriority() async throws {
+        let store = try realStore()
+        store.connectionChanged(isOnline: true, conditions: [])
+        let normal = try add("a.bin", sample(seed: 1), to: store, starts: true)
+        let high = try add("b.bin", sample(seed: 2), to: store, starts: true)
+        func status(_ hash: String) -> TorrentStatusKind? {
+            store.refreshSnapshot()
+            return store.torrents.first { $0.hashString == hash }?.status
+        }
+        try await waitUntil { status(normal)?.isActive == true && status(high)?.isActive == true }
+        store.setPriority(.high, for: try XCTUnwrap(store.torrents.first { $0.hashString == high }?.id))
+        store.focusRule = FocusRule(action: .pause, keepsHighPriority: true)
+        try await waitUntil { status(normal) == .stopped }
+        XCTAssertEqual(status(high)?.isActive, true)
+        store.focusRule = nil
+        try await waitUntil { status(normal)?.isActive == true }
     }
 
     /// Settings reach the engine a moment later, and the last value has to win.

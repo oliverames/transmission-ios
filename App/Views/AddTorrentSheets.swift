@@ -117,7 +117,11 @@ struct AddTorrentOptionsSheet: View {
                     Text("Options")
                 } footer: {
                     if let condition = store.pausingCondition, startImmediately {
-                        Text("Other transfers are paused now (\(condition.title)). This one starts anyway.", comment: "The variable is such as On Cellular or a Hotspot.")
+                        if condition.allowsExceptions {
+                            Text("Other transfers are paused now (\(condition.title)). This one starts anyway.", comment: "The variable is such as On Cellular Data.")
+                        } else {
+                            Text(condition.pausedAdvice)
+                        }
                     }
                 }
 

@@ -35,7 +35,7 @@ struct NetworkSettingsView: View {
             }
 
             Section {
-                ForEach(UsageRules.Condition.allCases) { condition in
+                ForEach(UsageRules.Condition.adjustable) { condition in
                     Picker(condition.title, selection: $store.usageRules[condition]) {
                         ForEach(UsageRules.Action.allCases) { Text($0.title).tag($0) }
                     }
@@ -44,6 +44,14 @@ struct NetworkSettingsView: View {
                 Text("Saving Data and Battery")
             } footer: {
                 Text("Slow Down uses the speeds of Speed Limit Mode. Transfers go back to normal by themselves, and you can always resume one by hand.")
+            }
+
+            Section {
+                Toggle("Only Transfer With a VPN", isOn: $store.usageRules.requiresVPN)
+            } header: {
+                Text("VPN")
+            } footer: {
+                Text("Pauses every transfer while no VPN is connected. This is a safeguard and not a guarantee, because a little data can still be sent in the moment a VPN stops. iCloud Private Relay is not a VPN.")
             }
 
             Section {
