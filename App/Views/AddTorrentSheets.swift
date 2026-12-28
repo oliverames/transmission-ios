@@ -93,7 +93,7 @@ struct AddTorrentOptionsSheet: View {
                 }
 
                 Section {
-                    Toggle("Start when added", isOn: $startImmediately)
+                    Toggle("Start When Added", isOn: $startImmediately)
 
                     Picker("Priority", selection: $priority) {
                         ForEach(TorrentPriorityLevel.allCases) { p in
@@ -117,7 +117,11 @@ struct AddTorrentOptionsSheet: View {
                     Text("Options")
                 } footer: {
                     if let condition = store.pausingCondition, startImmediately {
-                        Text("Other transfers are paused now (\(condition.title)). This one starts anyway.", comment: "The variable is such as On Cellular or a Hotspot.")
+                        if condition.allowsExceptions {
+                            Text("Other transfers are paused now (\(condition.title)). This one starts anyway.", comment: "The variable is such as On Cellular Data.")
+                        } else {
+                            Text(condition.pausedAdvice)
+                        }
                     }
                 }
 
@@ -203,16 +207,17 @@ struct AddTorrentOptionsSheet: View {
             .sheetTitleBar()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") {
+                    Button("Cancel", systemImage: "xmark", role: .cancel) {
                         store.pendingAdd = nil
                         dismiss()
                     }
+                    .tint(TransmissionTheme.glassTint)
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Add") {
+                    Button("Add", systemImage: "checkmark", role: .confirm) {
                         if lacksSpace { isShortOfSpace = true } else { add() }
                     }
-                    .fontWeight(.semibold)
+                    .tint(TransmissionTheme.glassTint)
                     .alert("Not enough remaining disk space to download \"\(pending.name)\" completely.", isPresented: $isShortOfSpace) {
                         Button("Download Anyway") { add() }
                         Button("Cancel", role: .cancel) {}
@@ -315,11 +320,12 @@ struct AddLinkSheet: View {
             .sheetTitleBar()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    Button("Cancel", systemImage: "xmark", role: .cancel) { dismiss() }
+                        .tint(TransmissionTheme.glassTint)
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Open", action: open)
-                        .fontWeight(.semibold)
+                    Button("Open", systemImage: "checkmark", role: .confirm, action: open)
+                        .tint(TransmissionTheme.glassTint)
                         .disabled(trimmed.isEmpty || loading != nil)
                 }
             }
@@ -468,7 +474,7 @@ struct CreateTorrentSheet: View {
 
                     Section("Metadata & Options") {
                         TextField("Comment (optional)", text: $comment)
-                        TextField("Source tag (optional)", text: $sourceTag)
+                        TextField("Source Tag (optional)", text: $sourceTag)
 
                         Picker("Piece Size", selection: $pieceSizeBytes) {
                             ForEach(pieceSizes, id: \.self) { size in
@@ -477,8 +483,8 @@ struct CreateTorrentSheet: View {
                         }
 
                         Toggle("Private Torrent", isOn: $isPrivate)
-                        Toggle("Anonymize (omit creator & date)", isOn: $anonymize)
-                        Toggle("Open & seed immediately", isOn: $addAfterCreating)
+                        Toggle("Leave Out Creator and Date", isOn: $anonymize)
+                        Toggle("Open and Seed Right Away", isOn: $addAfterCreating)
                     }
                 }
                 .onChange(of: isCreating) {
@@ -489,16 +495,17 @@ struct CreateTorrentSheet: View {
             .sheetTitleBar()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(createdTorrentURL == nil ? "Close" : "Done") {
+                    Button(createdTorrentURL == nil ? "Close" : "Done", systemImage: "xmark", role: .cancel) {
                         cancelCreation()
                         dismiss()
                     }
+                    .tint(TransmissionTheme.glassTint)
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Create") {
+                    Button("Create", systemImage: "checkmark", role: .confirm) {
                         startCreation()
                     }
-                    .fontWeight(.semibold)
+                    .tint(TransmissionTheme.glassTint)
                     .disabled(sourceURL == nil || isCreating || createdTorrentURL != nil)
                 }
             }

@@ -5,7 +5,9 @@ enum TransmissionTheme {
     /// Signature Transmission gearshift crimson accent.
     static let accentRed = Color(red: 0.78, green: 0.16, blue: 0.17)
     static let accentRedBright = Color(red: 0.90, green: 0.24, blue: 0.25)
-    /// For links, switches and other actions. Red is kept for the brand and for adding a transfer.
+    /// For every button on Liquid Glass: toolbars, the selected tab and the buttons on cards.
+    static let glassTint = text(Color(red: 1.0, green: 0.33, blue: 0.32), onLight: accentRed)
+    /// For links, switches and other actions in the content itself.
     static let actionTint = Color(uiColor: UIColor { traits in
         traits.userInterfaceStyle == .dark
             ? UIColor(red: 0.38, green: 0.67, blue: 1.0, alpha: 1)
@@ -37,6 +39,13 @@ enum TransmissionTheme {
 
 extension UTType {
     static let torrent = UTType(importedAs: "org.bittorrent.torrent")
+}
+
+extension View {
+    /// A Liquid Glass button in the color that all of them share.
+    func glassButton() -> some View {
+        buttonStyle(.glass).tint(TransmissionTheme.glassTint)
+    }
 }
 
 enum TRFormat {

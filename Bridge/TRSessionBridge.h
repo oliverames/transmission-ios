@@ -338,6 +338,9 @@ NS_SWIFT_SENDABLE
 
 - (instancetype)initWithConfigDir:(NSString*)configDir downloadDir:(NSString*)downloadDir;
 - (BOOL)start;
+/// Starts the engine with every saved transfer paused, so nothing is sent before the app allows it.
+/// Returns the hashes of those that would have run, or nil if the engine did not start.
+- (nullable NSArray<NSString*>*)startWithTransfersPaused;
 - (void)stopWithTimeout:(double)timeoutSeconds;
 - (void)saveSettings;
 /// Saves the progress of every transfer, so it survives iOS ending the app.

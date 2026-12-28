@@ -40,7 +40,8 @@ struct TransfersView: View {
         .toolbar {
             if isSelecting {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("Done") { setSelecting(false) }
+                    Button("Done", systemImage: "checkmark", role: .confirm) { setSelecting(false) }
+                        .tint(TransmissionTheme.glassTint)
                 }
             } else if highlightsSelection {
                 // As large as the name of the transfer beside it. The system's title is smaller here.
@@ -58,7 +59,7 @@ struct TransfersView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     SortAndFilterMenu(counts: filterCounts)
                         .equatable()
-                    .tint(.primary)
+                        .tint(TransmissionTheme.glassTint)
                 }
                 .visibilityPriority(.high)
             }
@@ -101,69 +102,76 @@ struct TransfersView: View {
                         .fontWeight(.semibold)
                 }
                 .buttonStyle(.glassProminent)
-                .tint(TransmissionTheme.accentRed)
+                .tint(TransmissionTheme.glassTint)
             }
 
-            ToolbarOverflowMenu {
-                if store.counts[.all] > 0 {
-                    if highlightsSelection {
-                        SortAndFilterMenu(counts: filterCounts)
-                            .equatable()
+            // A menu of its own, because the color of the system's overflow button can't be set.
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    if store.counts[.all] > 0 {
+                        if highlightsSelection {
+                            SortAndFilterMenu(counts: filterCounts)
+                                .equatable()
+                        }
+                        Button {
+                            setSelecting(true)
+                        } label: {
+                            Label("Select Transfers", systemImage: "checkmark.circle")
+                        }
+
+                        Divider()
                     }
+
                     Button {
-                        setSelecting(true)
+                        store.startAll()
                     } label: {
-                        Label("Select Transfers", systemImage: "checkmark.circle")
+                        Label("Resume All", systemImage: "play.fill")
                     }
+
+                    Button {
+                        store.pauseAll()
+                    } label: {
+                        Label("Pause All", systemImage: "pause.fill")
+                    }
+
+                    Button {
+                        store.resumeWaiting()
+                    } label: {
+                        Label("Resume All Waiting", systemImage: "forward.end.fill")
+                    }
+
+                    Button {
+                        isConfirmingCleanup = true
+                    } label: {
+                        Label("Remove All Completed From List…", systemImage: "checkmark.circle.badge.xmark")
+                    }
+                    .disabled(store.completedTransfers.isEmpty)
 
                     Divider()
-                }
 
-                Button {
-                    store.startAll()
+                    Button {
+                        store.rowStyle = store.rowStyle == .detailed ? .compact : .detailed
+                    } label: {
+                        Label(
+                            store.rowStyle == .detailed ? "Use Compact View" : "Use Detailed View",
+                            systemImage: store.rowStyle == .detailed ? "rectangle.compress.vertical" : "rectangle.expand.vertical"
+                        )
+                    }
+
+                    Button {
+                        store.showPiecesBarInList.toggle()
+                    } label: {
+                        Label(
+                            store.showPiecesBarInList ? "Show Standard Progress Bar" : "Show Pieces Bar",
+                            systemImage: "square.grid.3x1.below.line.grid.1x2"
+                        )
+                    }
                 } label: {
-                    Label("Resume All", systemImage: "play.fill")
+                    Label("More", systemImage: "ellipsis")
                 }
-
-                Button {
-                    store.pauseAll()
-                } label: {
-                    Label("Pause All", systemImage: "pause.fill")
-                }
-
-                Button {
-                    store.resumeWaiting()
-                } label: {
-                    Label("Resume All Waiting", systemImage: "forward.end.fill")
-                }
-
-                Button {
-                    isConfirmingCleanup = true
-                } label: {
-                    Label("Remove All Completed From List…", systemImage: "checkmark.circle.badge.xmark")
-                }
-                .disabled(store.completedTransfers.isEmpty)
-
-                Divider()
-
-                Button {
-                    store.rowStyle = store.rowStyle == .detailed ? .compact : .detailed
-                } label: {
-                    Label(
-                        store.rowStyle == .detailed ? "Use Compact View" : "Use Detailed View",
-                        systemImage: store.rowStyle == .detailed ? "rectangle.compress.vertical" : "rectangle.expand.vertical"
-                    )
-                }
-
-                Button {
-                    store.showPiecesBarInList.toggle()
-                } label: {
-                    Label(
-                        store.showPiecesBarInList ? "Show Standard Progress Bar" : "Show Pieces Bar",
-                        systemImage: "square.grid.3x1.below.line.grid.1x2"
-                    )
-                }
+                .tint(TransmissionTheme.glassTint)
             }
+            .visibilityPriority(.high)
         }
         .modifier(RenameAlert(request: $pendingRename))
         .focusedSceneValue(\.selectedTransferIDs, isSelecting ? selectedIDs : nil)
@@ -233,7 +241,7 @@ struct TransfersView: View {
             } label: {
                 Label(store.selectedFilter.title, systemImage: store.selectedFilter.symbolName)
             }
-            .buttonStyle(.glass)
+            .glassButton()
 
             Spacer()
 
@@ -269,10 +277,10 @@ struct TransfersView: View {
                         .padding(.horizontal, 16)
                     }
 
-                    if let condition = store.pausingCondition, store.counts.hasHeld {
+                    if let condition = store.holdReason, store.counts.hasHeld {
                         PauseNote(
                             condition.pausedTitle,
-                            message: String(localized: "Transfers continue by themselves afterwards. You can resume one now, or change this in Settings under Network.")
+                            message: condition.pausedAdvice
                         )
                         .padding(.horizontal, 16)
                     }
@@ -318,7 +326,7 @@ struct TransfersView: View {
                                                 store.selectedGroupFilter = nil
                                             }
                                         }
-                                        .buttonStyle(.glass)
+                                        .glassButton()
                                     }
                                 }
                             }
@@ -395,9 +403,15 @@ struct TransfersView: View {
                     .frame(height: 48)
                     .glassEffect(.regular, in: .capsule)
                     .padding(.horizontal, 16)
-                    .padding(.vertical, 8)
-                    // Cards end above the bar, so their text never mixes with the speeds.
-                    .background(Color(.systemGroupedBackground))
+                    .padding(.top, 20)
+                    .padding(.bottom, 8)
+                    // Cards fade out above the bar, so their text never mixes with the speeds.
+                    .background {
+                        let color = Color(.systemGroupedBackground)
+                        LinearGradient(stops: [.init(color: color.opacity(0), location: 0), .init(color: color, location: 0.3)], startPoint: .top, endPoint: .bottom)
+                            .ignoresSafeArea(edges: .bottom)
+                            .allowsHitTesting(false)
+                    }
             }
         }
         .background(Color(.systemGroupedBackground))
@@ -522,6 +536,7 @@ struct TransfersView: View {
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 4)
+            .tint(TransmissionTheme.glassTint)
             .glassEffect(.regular.interactive(), in: .capsule)
         }
     }
@@ -572,8 +587,7 @@ struct TransfersView: View {
                 Button { store.requestedAdd = .file } label: { emptyStateLabel("Open Torrent File", icon: "doc.badge.plus") }
                 Button { store.requestedAdd = .create } label: { emptyStateLabel("Create Torrent File", icon: "plus.square.on.square") }
             }
-            .buttonStyle(.glass)
-            .tint(.primary)
+            .glassButton()
         }
     }
 

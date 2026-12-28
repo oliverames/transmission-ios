@@ -73,8 +73,7 @@ struct RootView: View {
         .tabViewBottomAccessory(isEnabled: showsSpeedAccessory) {
             GlobalSpeedAccessoryBar()
         }
-        // The selected tab is neutral.
-        .tint(.primary)
+        .tint(TransmissionTheme.glassTint)
         .sheet(item: $store.pendingAdd, onDismiss: store.presentNextQueuedAdd) { pending in
             AddTorrentOptionsSheet(pending: pending)
         }
@@ -323,13 +322,7 @@ private struct TransfersContainerView: View {
                 TorrentInspectorView(torrentID: item.id)
                     .id([item.id, foldCount])
             } else {
-                ContentUnavailableView {
-                    Label("Select a Transfer", systemImage: "arrow.up.arrow.down.circle")
-                } description: {
-                    Text("Its progress, files, peers, and trackers show here.")
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color(.systemGroupedBackground))
+                AllTransfersView()
             }
         }
         .navigationSplitViewStyle(.balanced)
@@ -454,7 +447,7 @@ struct GlobalSpeedAccessoryBar: View {
                         .fixedSize()
                 }
             }
-            .foregroundStyle(isOn ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary))
+            .foregroundStyle(isOn ? .white : TransmissionTheme.glassTint)
             .padding(.horizontal, 10)
             .frame(minWidth: 40, minHeight: 32)
             .background(isOn ? AnyShapeStyle(TransmissionTheme.turtleTeal) : AnyShapeStyle(.clear), in: .capsule)
@@ -491,7 +484,7 @@ private struct GlobalQuickOptionsSheet: View {
 
         NavigationStack {
             Form {
-                Section("Bandwidth Limits") {
+                Section("Global Limits") {
                     Toggle(isOn: $store.editableSettings.altSpeedEnabled) {
                         HStack(spacing: 10) {
                             Image(systemName: "tortoise.fill")
@@ -500,19 +493,19 @@ private struct GlobalQuickOptionsSheet: View {
                                 .frame(minWidth: 24)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("Speed Limit Mode")
-                                Text("\(store.settings.altSpeedDownKBps)↓ / \(store.settings.altSpeedUpKBps)↑ KB/s")
+                                Text("↓ \(store.settings.altSpeedDownKBps) / ↑ \(store.settings.altSpeedUpKBps) KB/s")
                                     .font(.caption.monospacedDigit())
                                     .foregroundStyle(.secondary)
                             }
                         }
                     }
 
-                    Toggle("Limit Download", isOn: $store.editableSettings.downloadSpeedLimited)
+                    Toggle("Limit Download Speed", isOn: $store.editableSettings.downloadSpeedLimited)
                     if store.settings.downloadSpeedLimited {
                         SpeedField("Download", speed: $store.editableSettings.downloadSpeedLimitKBps, in: 10...500_000, step: 100)
                     }
 
-                    Toggle("Limit Upload", isOn: $store.editableSettings.uploadSpeedLimited)
+                    Toggle("Limit Upload Speed", isOn: $store.editableSettings.uploadSpeedLimited)
                     if store.settings.uploadSpeedLimited {
                         SpeedField("Upload", speed: $store.editableSettings.uploadSpeedLimitKBps, in: 10...500_000, step: 50)
                     }
@@ -534,8 +527,8 @@ private struct GlobalQuickOptionsSheet: View {
             .sheetTitleBar()
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
-                        .fontWeight(.semibold)
+                    Button("Done", systemImage: "checkmark", role: .confirm) { dismiss() }
+                        .tint(TransmissionTheme.glassTint)
                 }
             }
         }

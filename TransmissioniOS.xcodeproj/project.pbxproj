@@ -39,6 +39,7 @@
 		5F48CF2CA24ABC50AD2C3FFE /* LogText.swift in Sources */ = {isa = PBXBuildFile; fileRef = 37E49BE148BF39FC339123A2 /* LogText.swift */; };
 		6A50DB30E50EFFDB0159C15D /* TransmissionTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04A9E63071A51F10C1031F59 /* TransmissionTheme.swift */; };
 		6B509C848A6AF55E9735A32D /* SpeedChart.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5603C517502489BA863E45FA /* SpeedChart.swift */; };
+		708F0578B7AE8A46FCC03522 /* TransferFocusFilter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 25545EE858450B88B03F0292 /* TransferFocusFilter.swift */; };
 		738751F17F371AAF49701CF6 /* Charts.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = D9F13380F413F709F626A6BC /* Charts.framework */; };
 		73EDA490F3C518ABF7AE77FE /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 2AE71E25229C62F72CAD29B0 /* Localizable.xcstrings */; };
 		7419F04B12F6766EC5EBE6F0 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = F08C0053C01AD35BD0F8D92D /* PrivacyInfo.xcprivacy */; };
@@ -157,6 +158,7 @@
 		1015AFEE1673C34BDD349DCD /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
 		19D09AC737AE255E9604625E /* TREngineLock.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = TREngineLock.h; sourceTree = "<group>"; };
 		21A4F1D982171F8B13F905FD /* TorrentSource.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TorrentSource.swift; sourceTree = "<group>"; };
+		25545EE858450B88B03F0292 /* TransferFocusFilter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransferFocusFilter.swift; sourceTree = "<group>"; };
 		2988A14B9E98DC8FE6D34540 /* Images.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Images.xcassets; sourceTree = "<group>"; };
 		29DB0B53DE26C6EF8DAF63CB /* BackgroundTasks.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = BackgroundTasks.framework; path = System/Library/Frameworks/BackgroundTasks.framework; sourceTree = SDKROOT; };
 		2A4100084B42E4ACD860E989 /* QuickLook.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = QuickLook.framework; path = System/Library/Frameworks/QuickLook.framework; sourceTree = SDKROOT; };
@@ -366,6 +368,7 @@
 			isa = PBXGroup;
 			children = (
 				826DA1F2481424B880EED331 /* TransferEntity.swift */,
+				25545EE858450B88B03F0292 /* TransferFocusFilter.swift */,
 				08B5CCEE05EC471981D5DA5B /* TransferIntents.swift */,
 			);
 			path = Intents;
@@ -750,6 +753,7 @@
 				BF49CCA571F67A596310EBE1 /* TransferDetails.swift in Sources */,
 				D87914A8A606775F149E9EBB /* TransferDrop.swift in Sources */,
 				19C1BA8FD389666A9E842BAE /* TransferEntity.swift in Sources */,
+				708F0578B7AE8A46FCC03522 /* TransferFocusFilter.swift in Sources */,
 				A3BD712E4D7CEB96FD83D710 /* TransferIntents.swift in Sources */,
 				1382F441935DE9F01EBD8834 /* TransferMenu.swift in Sources */,
 				3D01EDDEED9D74A2EAE1DE15 /* TransferRowView.swift in Sources */,

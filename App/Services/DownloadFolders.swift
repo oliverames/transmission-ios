@@ -14,8 +14,10 @@ struct DownloadFolders {
 
     /// What iOS can still make room for, including space it frees when an app needs it.
     var freeSpace: UInt64? {
-        let values = try? root.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
-        return values?.volumeAvailableCapacityForImportantUsage.map { UInt64(max(0, $0)) }
+        let values = try? root.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey])
+        // iOS sometimes answers 0 to the first question although there is room.
+        if let important = values?.volumeAvailableCapacityForImportantUsage, important > 0 { return UInt64(important) }
+        return values?.volumeAvailableCapacity.map { UInt64(max(0, $0)) }
     }
 
     /// Whether another file or folder has the name that a transfer's file or folder is about to get.

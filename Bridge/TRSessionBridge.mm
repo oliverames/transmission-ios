@@ -496,6 +496,28 @@ static NSDictionary<NSString*, NSNumber*>* TRPauseInterruptedMagnets(NSString* c
     return interrupted;
 }
 
+/// The transfers that ran when they were last saved.
+static NSArray<NSString*>* TRSavedAsRunning(NSString* configDir)
+{
+    NSString* folder = [configDir stringByAppendingPathComponent:@"Resume"];
+    NSMutableArray<NSString*>* hashes = [NSMutableArray array];
+    for (NSString* name in [NSFileManager.defaultManager contentsOfDirectoryAtPath:folder error:nil])
+    {
+        if (![name.pathExtension isEqualToString:@"resume"])
+        {
+            continue;
+        }
+        auto serde = tr_variant_serde::benc();
+        auto const saved = serde.parse_file(std::string{ [folder stringByAppendingPathComponent:name].UTF8String });
+        auto const* const map = saved ? saved->get_if<tr_variant::Map>() : nullptr;
+        if (map != nullptr && !map->value_if<bool>(TR_KEY_paused).value_or(false))
+        {
+            [hashes addObject:name.stringByDeletingPathExtension];
+        }
+    }
+    return hashes;
+}
+
 static tr_torrent* TRFindTransfer(tr_session* session, NSString* hash)
 {
     auto transfers = std::vector<tr_torrent*>(tr_sessionGetAllTorrents(session, nullptr, 0));
@@ -608,6 +630,17 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
 
 - (BOOL)start
 {
+    return [self startPaused:NO running:nil];
+}
+
+- (NSArray<NSString*>*)startWithTransfersPaused
+{
+    NSMutableArray<NSString*>* running = [NSMutableArray array];
+    return [self startPaused:YES running:running] ? running : nil;
+}
+
+- (BOOL)startPaused:(BOOL)paused running:(NSMutableArray<NSString*>*)running
+{
     auto const lock = std::lock_guard{ _sessionMutex };
     if (_session != nullptr)
     {
@@ -704,6 +737,11 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
     NSDictionary<NSString*, NSNumber*>* interruptedMagnets = TRPauseInterruptedMagnets(_configDir, TRNSStringFromStd(TRTorrentFolder(_session)));
     TRRepairSavedOrder(_configDir, TRNSStringFromStd(TRTorrentFolder(_session)));
     tr_ctor* ctor = tr_ctorNew(_session);
+    if (paused)
+    {
+        [running addObjectsFromArray:TRSavedAsRunning(_configDir)];
+        tr_ctorSetPaused(ctor, TR_FORCE, true);
+    }
     tr_sessionLoadTorrents(_session, ctor);
     tr_ctorFree(ctor);
 
@@ -822,7 +860,11 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
         if (auto* tor = TRFindTransfer(_session, hash); tor != nullptr)
         {
             TRKeepApartIfTaken(weakSelf, _session, tr_torrentId(tor), true);
-            if (interruptedMagnets[hash].boolValue)
+            if (interruptedMagnets[hash].boolValue && paused)
+            {
+                [running addObject:hash];
+            }
+            else if (interruptedMagnets[hash].boolValue)
             {
                 tr_torrentStart(tor);
             }
@@ -2108,6 +2150,11 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
 
     s.blocklistEnabled = tr_blocklistIsEnabled(_session) ? YES : NO;
     s.blocklistURL = TRNSStringFromStd(tr_blocklistGetURL(_session));
+    // The engine starts with an example address that has no list.
+    if ([s.blocklistURL isEqualToString:@"http://www.example.com/blocklist"])
+    {
+        s.blocklistURL = @"";
+    }
     s.blocklistRuleCount = tr_blocklistGetRuleCount(_session);
 
     s.rpcEnabled = tr_sessionIsRPCEnabled(_session) ? YES : NO;

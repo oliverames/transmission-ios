@@ -117,7 +117,7 @@ struct TorrentInspectorView: View {
                     // Beside the list, the transfer's card has this button too, so it moves into the menu.
                     if horizontalSizeClass != .regular {
                         playPauseButton(item)
-                            .tint(.primary)
+                            .tint(TransmissionTheme.glassTint)
                     }
 
                     Menu {
@@ -130,7 +130,7 @@ struct TorrentInspectorView: View {
                     } label: {
                         Label("More Actions", systemImage: "ellipsis")
                     }
-                    .tint(.primary)
+                    .tint(TransmissionTheme.glassTint)
                     .removalQuestion($pendingRemoval)
                 }
             }
@@ -173,14 +173,15 @@ struct TorrentInspectorView: View {
                     .sheetTitleBar()
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) {
-                            Button("Cancel") { isShowingEditTrackers = false }
+                            Button("Cancel", systemImage: "xmark", role: .cancel) { isShowingEditTrackers = false }
+                                .tint(TransmissionTheme.glassTint)
                         }
                         ToolbarItem(placement: .confirmationAction) {
-                            Button("Save") {
+                            Button("Save", systemImage: "checkmark", role: .confirm) {
                                 trackerListWasRefused = !store.setTrackerList(editableTrackerText, for: item.id)
                                 if !trackerListWasRefused { isShowingEditTrackers = false }
                             }
-                            .fontWeight(.semibold)
+                            .tint(TransmissionTheme.glassTint)
                         }
                     }
                 }
@@ -365,7 +366,7 @@ struct TorrentInspectorView: View {
 
             if item.isComplete {
                 Button("Copy to Another Folder…", systemImage: "folder.badge.plus") { store.saveToFiles(item) }
-                    .buttonStyle(.glass)
+                    .glassButton()
             }
         }
     }
@@ -392,7 +393,7 @@ struct TorrentInspectorView: View {
         // The control gives way to a menu when its words would be cut off.
         if dynamicTypeSize.isAccessibilitySize {
             tabPicker.pickerStyle(.menu)
-                .buttonStyle(.glass)
+                .glassButton()
                 .frame(maxWidth: .infinity, alignment: .leading)
         } else {
             ViewThatFits(in: .horizontal) {
@@ -403,7 +404,7 @@ struct TorrentInspectorView: View {
                     selection: $store.inspectorTab
                 )
                 tabPicker.pickerStyle(.menu)
-                    .buttonStyle(.glass)
+                    .glassButton()
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
@@ -608,7 +609,7 @@ struct TorrentInspectorView: View {
                         Image(systemName: copiedHash ? "checkmark" : "doc.on.doc")
                             .font(.caption.weight(.semibold))
                     }
-                    .buttonStyle(.glass)
+                    .glassButton()
                     .accessibilityLabel("Copy Info Hash")
                 }
             }
@@ -627,7 +628,7 @@ struct TorrentInspectorView: View {
                     HStack(spacing: 10) { dataButtons(item).lineLimit(1) }
                     VStack(spacing: 10) { dataButtons(item) }
                 }
-                .buttonStyle(.glass)
+                .glassButton()
             }
         }
     }
@@ -834,7 +835,7 @@ struct TorrentInspectorView: View {
                                 if !peer.flagString.isEmpty {
                                     Text(peer.flagString)
                                         .font(.system(.caption2, design: .monospaced))
-                                        .foregroundStyle(.tertiary)
+                                        .foregroundStyle(.secondary)
                                 }
                                 Spacer()
                                 if peer.rateToClient > 0 {
@@ -898,7 +899,7 @@ struct TorrentInspectorView: View {
                             .lineLimit(1)
                             .frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.glass)
+                    .glassButton()
 
                     Button {
                         editableTrackerText = store.trackerListString(for: item.id)
@@ -910,7 +911,7 @@ struct TorrentInspectorView: View {
                             .lineLimit(1)
                             .frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.glass)
+                    .glassButton()
 
                     Button {
                         store.reannounceTorrent(item.id)
@@ -920,7 +921,7 @@ struct TorrentInspectorView: View {
                             .lineLimit(1)
                             .frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.glass)
+                    .glassButton()
                     .disabled(!item.canManualAnnounce)
                 }
             }
@@ -1127,6 +1128,7 @@ private struct FileNodeRow: View {
             priority: node.priority,
             isFinished: node.progress >= 1,
             preview: node.fileIndex.map { index in { onPreview(index) } },
+            prioritizePreview: { if let index = node.fileIndex { store.prioritizePreview(ofFile: index, for: torrentID) } },
             share: { if let index = node.fileIndex { onShare(index) } },
             showInFiles: {
                 if let url = store.filesAppURL(forFile: node.fileIndexes.first, inTorrent: torrentID) { openURL(url) }
@@ -1181,6 +1183,7 @@ private struct FileCommands: View, Equatable {
     let isFinished: Bool
     /// `nil` for a folder.
     let preview: (() -> Void)?
+    let prioritizePreview: () -> Void
     let share: () -> Void
     let showInFiles: () -> Void
     let checkOnly: () -> Void
@@ -1194,6 +1197,9 @@ private struct FileCommands: View, Equatable {
     var body: some View {
         if let preview {
             Button("Quick Look", systemImage: "eye", action: preview)
+            if !isFinished {
+                Button("Prioritize Preview", systemImage: "play.rectangle", action: prioritizePreview)
+            }
             Button("Share…", systemImage: "square.and.arrow.up", action: share)
                 .disabled(!isFinished)
         }
@@ -1281,18 +1287,18 @@ private struct InspectorOptionsSection: View {
     var body: some View {
         VStack(spacing: 14) {
             optionCard("Transfer Bandwidth") {
-                Toggle("Stay within global bandwidth limits", isOn: $options.usesSessionLimits)
+                Toggle("Stay Within Global Limits", isOn: $options.usesSessionLimits)
 
                 Divider()
 
-                Toggle("Limit Download", isOn: $options.usesDownloadLimit)
+                Toggle("Limit Download Speed", isOn: $options.usesDownloadLimit)
                 if options.usesDownloadLimit {
                     SpeedField("Download", speed: $options.downloadLimitKBps, in: 10...500_000, step: 100)
                 }
 
                 Divider()
 
-                Toggle("Limit Upload", isOn: $options.usesUploadLimit)
+                Toggle("Limit Upload Speed", isOn: $options.usesUploadLimit)
                 if options.usesUploadLimit {
                     SpeedField("Upload", speed: $options.uploadLimitKBps, in: 10...500_000, step: 50)
                 }
@@ -1305,7 +1311,7 @@ private struct InspectorOptionsSection: View {
                         Text("Stop at Ratio").tag(1)
                         Text("Unlimited").tag(2)
                     }
-                    .labelsHidden()
+                    .cardMenu()
                 } label: {
                     // VoiceOver reads the picker's own title.
                     Text("Seed Ratio Limit").accessibilityHidden(true)
@@ -1323,7 +1329,7 @@ private struct InspectorOptionsSection: View {
                         Text("Stop if Idle").tag(1)
                         Text("Unlimited").tag(2)
                     }
-                    .labelsHidden()
+                    .cardMenu()
                 } label: {
                     // VoiceOver reads the picker's own title.
                     Text("Inactivity Limit").accessibilityHidden(true)
@@ -1335,7 +1341,7 @@ private struct InspectorOptionsSection: View {
 
                 Divider()
 
-                Toggle("Remove when finished seeding", isOn: Binding(
+                Toggle("Remove When Finished Seeding", isOn: Binding(
                     get: { store.shouldRemoveWhenFinishedSeeding(for: item) },
                     set: { store.setRemoveWhenFinishedSeeding($0, for: item) }
                 ))
@@ -1395,7 +1401,7 @@ private struct InspectorOptionsSection: View {
                                 Text(group.name).tag(Optional(group.id))
                             }
                         }
-                        .labelsHidden()
+                        .cardMenu()
                     } label: {
                         // VoiceOver reads the picker's own title.
                         Text("Transfer Group").accessibilityHidden(true)
@@ -1422,5 +1428,14 @@ private struct InspectorOptionsSection: View {
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+}
+
+private extension View {
+    /// A menu in a card. The system pads it like a button of its own, which would end it short of the switches.
+    func cardMenu() -> some View {
+        labelsHidden()
+            .padding(.trailing, -12)
+            .padding(.vertical, -6)
     }
 }

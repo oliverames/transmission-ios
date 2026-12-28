@@ -104,61 +104,64 @@ struct MessageLogView: View {
         .searchToolbarBehavior(.minimize)
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
-                Menu {
-                    Button {
-                        copy(LogText.plain(store.logEntries))
+                Group {
+                    Menu {
+                        Button {
+                            copy(LogText.plain(store.logEntries))
+                        } label: {
+                            Text("Copy Log")
+                        }
+                        Button {
+                            copy(LogText.redacted(store.logEntries, transferNames: store.torrents.map(\.name)))
+                        } label: {
+                            Text("Copy Without Names and Addresses")
+                            Text("Safer to post or send to someone")
+                        }
                     } label: {
-                        Text("Copy Log")
+                        Label("Copy Log", systemImage: "doc.on.doc")
                     }
-                    Button {
-                        copy(LogText.redacted(store.logEntries, transferNames: store.torrents.map(\.name)))
-                    } label: {
-                        Text("Copy Without Names and Addresses")
-                        Text("Safer to post or send to someone")
-                    }
-                } label: {
-                    Label("Copy Log", systemImage: "doc.on.doc")
-                }
-                .disabled(store.logEntries.isEmpty)
+                    .disabled(store.logEntries.isEmpty)
 
-                Menu {
-                    Section("Engine Log Level") {
-                        ForEach(LogSeverity.allCases) { level in
-                            MenuChoice(level.label, isSelected: store.logLevel == level) {
-                                store.logLevel = level
+                    Menu {
+                        Section("Engine Log Level") {
+                            ForEach(LogSeverity.allCases) { level in
+                                MenuChoice(level.label, isSelected: store.logLevel == level) {
+                                    store.logLevel = level
+                                }
                             }
                         }
-                    }
 
-                    Section("Filter Display") {
-                        MenuChoice(String(localized: "All Captured"), isSelected: filterSeverity == nil) {
-                            filterSeverity = nil
-                        }
-                        ForEach(LogSeverity.allCases) { level in
-                            MenuChoice(String(localized: "\(level.label) & Above", comment: "Shows messages of this severity and worse ones."), isSelected: filterSeverity == level) {
-                                filterSeverity = level
+                        Section("Filter Display") {
+                            MenuChoice(String(localized: "All Captured"), isSelected: filterSeverity == nil) {
+                                filterSeverity = nil
+                            }
+                            ForEach(LogSeverity.allCases) { level in
+                                MenuChoice(String(localized: "\(level.label) & Above", comment: "Shows messages of this severity and worse ones."), isSelected: filterSeverity == level) {
+                                    filterSeverity = level
+                                }
                             }
                         }
+                    } label: {
+                        Label("Log Level and Filter", systemImage: "line.3.horizontal.decrease")
                     }
-                } label: {
-                    Label("Log Level and Filter", systemImage: "line.3.horizontal.decrease")
-                }
 
-                ShareLink(item: LogFile(entries: store.logEntries), preview: SharePreview("Transmission Log")) {
-                    Label("Share Log", systemImage: "square.and.arrow.up")
-                }
-                .disabled(store.logEntries.isEmpty)
+                    ShareLink(item: LogFile(entries: store.logEntries), preview: SharePreview("Transmission Log")) {
+                        Label("Share Log", systemImage: "square.and.arrow.up")
+                    }
+                    .disabled(store.logEntries.isEmpty)
 
-                Button(role: .destructive) {
-                    isConfirmingClear = true
-                } label: {
-                    Label("Clear Log", systemImage: "trash")
+                    Button(role: .destructive) {
+                        isConfirmingClear = true
+                    } label: {
+                        Label("Clear Log", systemImage: "trash")
+                    }
+                    .disabled(store.logEntries.isEmpty)
+                    .confirmationDialog("Clear the message log?", isPresented: $isConfirmingClear, titleVisibility: .visible) {
+                        Button("Clear Log", role: .destructive) { store.clearLogs() }
+                        Button("Cancel", role: .cancel) {}
+                    }
                 }
-                .disabled(store.logEntries.isEmpty)
-                .confirmationDialog("Clear the message log?", isPresented: $isConfirmingClear, titleVisibility: .visible) {
-                    Button("Clear Log", role: .destructive) { store.clearLogs() }
-                    Button("Cancel", role: .cancel) {}
-                }
+                .tint(TransmissionTheme.glassTint)
             }
         }
     }
