@@ -40,7 +40,7 @@ enum LogText {
 
     /// The engine's source files, and the names this app gives its own notes.
     private static func isOwnSource(_ name: String) -> Bool {
-        name == "Background" || name.wholeMatch(of: /[\w-]+\.(cc|h|mm|cpp):\d+/) != nil
+        ["Background", "Remote Access", "usage", "controls", "files"].contains(name) || name.wholeMatch(of: /[\w-]+\.(cc|h|mm|cpp):\d+/) != nil
     }
 
     /// Times such as 22:15:03 look alike, so each candidate is checked as a real address.

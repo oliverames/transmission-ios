@@ -22,11 +22,10 @@ final class ShareViewController: UIViewController {
 
     private func save(_ providers: [NSItemProvider]) async -> ShareResult.State {
         var count = 0
+        defer { if count > 0 { SharedLinks.announce() } }
         for provider in providers {
-            guard let item = await item(from: provider) else { continue }
             do {
-                try SharedLinks.save(item)
-                count += 1
+                if try await save(provider) { count += 1 }
             } catch {
                 return .failed(error.localizedDescription)
             }
@@ -36,20 +35,37 @@ final class ShareViewController: UIViewController {
             : .failed(String(localized: "Transmission can add torrent files, magnet links and web addresses of torrent files."))
     }
 
-    private func item(from provider: NSItemProvider) async -> SharedLinks.Item? {
+    /// - Returns: Whether it was something Transmission can add.
+    private func save(_ provider: NSItemProvider) async throws -> Bool {
         if provider.hasItemConformingToTypeIdentifier(UTType.torrent.identifier) {
-            return await withCheckedContinuation { continuation in
-                _ = provider.loadDataRepresentation(for: .torrent) { data, _ in
-                    continuation.resume(returning: data.map { .torrent($0) })
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
+                _ = provider.loadFileRepresentation(for: .torrent) { file, _, error in
+                    // iOS deletes the file when this returns.
+                    continuation.resume(with: Result {
+                        guard let file else { throw error ?? CocoaError(.fileReadUnknown) }
+                        try SharedLinks.save(torrentFile: file)
+                    })
                 }
             }
+            return true
         }
-        guard provider.canLoadObject(ofClass: URL.self) else { return nil }
-        let url: URL? = await withCheckedContinuation { continuation in
-            _ = provider.loadObject(ofClass: URL.self) { url, _ in continuation.resume(returning: url) }
+        guard let link = await link(from: provider) else { return false }
+        try SharedLinks.save(.link(link))
+        return true
+    }
+
+    private func link(from provider: NSItemProvider) async -> URL? {
+        if provider.canLoadObject(ofClass: URL.self) {
+            let url: URL? = await withCheckedContinuation { continuation in
+                _ = provider.loadObject(ofClass: URL.self) { url, _ in continuation.resume(returning: url) }
+            }
+            if let url, let scheme = url.scheme?.lowercased(), ["magnet", "http", "https"].contains(scheme) { return url }
         }
-        guard let url, let scheme = url.scheme?.lowercased(), ["magnet", "http", "https"].contains(scheme) else { return nil }
-        return .link(url)
+        guard provider.canLoadObject(ofClass: String.self) else { return nil }
+        let text: String? = await withCheckedContinuation { continuation in
+            _ = provider.loadObject(ofClass: String.self) { text, _ in continuation.resume(returning: text) }
+        }
+        return text.flatMap(SharedLinks.link)
     }
 }
 

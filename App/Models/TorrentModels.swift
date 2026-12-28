@@ -76,6 +76,18 @@ enum TransferFilter: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
+    func includes(_ item: TorrentItem) -> Bool {
+        switch self {
+        case .all: true
+        case .active: item.isTransmitting || item.status == .checking
+        case .downloading: item.status == .downloading || item.status == .downloadWait
+        case .seeding: item.status == .seeding || item.status == .seedWait
+        case .paused: item.status == .stopped
+        case .completed: item.isComplete
+        case .errors: item.hasError
+        }
+    }
+
     /// Shown when nothing matches.
     var emptyTitle: String {
         switch self {
@@ -369,6 +381,27 @@ enum SearchResult: Hashable, Sendable {
     }
 }
 
+/// What the list as a whole is doing, counted once per change. It stays equal while only speeds and progress change,
+/// so a view that shows a count isn't drawn again every second.
+struct TransferCounts: Equatable, Sendable {
+    private(set) var matching: [TransferFilter: Int] = [:]
+    /// Everything that isn't paused, also what waits or is being checked.
+    private(set) var running = 0
+    private(set) var phases: Set<TransferPhase> = []
+    private(set) var hasHeld = false
+
+    init(_ items: [TorrentItem] = []) {
+        for item in items {
+            for filter in TransferFilter.allCases where filter.includes(item) { matching[filter, default: 0] += 1 }
+            if item.status.isActive { running += 1 }
+            if item.heldBy != nil { hasHeld = true }
+            phases.insert(item.phase)
+        }
+    }
+
+    subscript(filter: TransferFilter) -> Int { matching[filter] ?? 0 }
+}
+
 // MARK: - Core Torrent Value Model
 
 struct TorrentItem: Identifiable, Hashable, Sendable {
@@ -438,7 +471,6 @@ struct TorrentItem: Identifiable, Hashable, Sendable {
     let webSeedsSendingToUs: Int
 
     let peersFromIncoming: Int
-    let peersFromLPD: Int
     let peersFromTracker: Int
     let peersFromDHT: Int
     let peersFromPEX: Int
@@ -671,7 +703,6 @@ struct TorrentItem: Identifiable, Hashable, Sendable {
         peersGettingFromUs = s.peersGettingFromUs
         webSeedsSendingToUs = s.webSeedsSendingToUs
         peersFromIncoming = s.peersFromIncoming
-        peersFromLPD = s.peersFromLPD
         peersFromTracker = s.peersFromTracker
         peersFromDHT = s.peersFromDHT
         peersFromPEX = s.peersFromPEX
@@ -746,7 +777,6 @@ struct TorrentItem: Identifiable, Hashable, Sendable {
         peersGettingFromUs: Int = 0,
         webSeedsSendingToUs: Int = 0,
         peersFromIncoming: Int = 0,
-        peersFromLPD: Int = 0,
         peersFromTracker: Int = 0,
         peersFromDHT: Int = 0,
         peersFromPEX: Int = 0,
@@ -819,7 +849,6 @@ struct TorrentItem: Identifiable, Hashable, Sendable {
         self.peersGettingFromUs = peersGettingFromUs
         self.webSeedsSendingToUs = webSeedsSendingToUs
         self.peersFromIncoming = peersFromIncoming
-        self.peersFromLPD = peersFromLPD
         self.peersFromTracker = peersFromTracker
         self.peersFromDHT = peersFromDHT
         self.peersFromPEX = peersFromPEX
@@ -1203,13 +1232,12 @@ struct TorrentWebSeedItem: Identifiable, Hashable, Sendable {
 // MARK: - Telemetry, Stats & Logs
 
 struct SpeedSample: Identifiable, Hashable, Sendable {
-    let id: UUID
+    var id: Date { timestamp }
     let timestamp: Date
     let downloadBytesPerSec: UInt64
     let uploadBytesPerSec: UInt64
 
     init(timestamp: Date = .now, downloadBytesPerSec: UInt64, uploadBytesPerSec: UInt64) {
-        self.id = UUID()
         self.timestamp = timestamp
         self.downloadBytesPerSec = downloadBytesPerSec
         self.uploadBytesPerSec = uploadBytesPerSec
@@ -1354,7 +1382,6 @@ struct SessionSettingsModel: Equatable, Sendable {
     var peerLimitPerTorrent: Int = 50
     var dhtEnabled: Bool = true
     var pexEnabled: Bool = true
-    var lpdEnabled: Bool = true
     var utpEnabled: Bool = true
 
     var blocklistEnabled: Bool = false
@@ -1408,7 +1435,6 @@ struct SessionSettingsModel: Equatable, Sendable {
         peerLimitPerTorrent = Int(s.peerLimitPerTorrent)
         dhtEnabled = s.dhtEnabled
         pexEnabled = s.pexEnabled
-        lpdEnabled = s.lpdEnabled
         utpEnabled = s.utpEnabled
         blocklistEnabled = s.blocklistEnabled
         blocklistURL = s.blocklistURL
@@ -1460,7 +1486,6 @@ struct SessionSettingsModel: Equatable, Sendable {
         s.peerLimitPerTorrent = UInt(max(1, peerLimitPerTorrent))
         s.dhtEnabled = dhtEnabled
         s.pexEnabled = pexEnabled
-        s.lpdEnabled = lpdEnabled
         s.utpEnabled = utpEnabled
         s.blocklistEnabled = blocklistEnabled
         s.blocklistURL = blocklistURL

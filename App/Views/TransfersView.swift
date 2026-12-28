@@ -18,7 +18,7 @@ struct TransfersView: View {
 
         ZStack(alignment: .bottom) {
             Group {
-                if store.torrents.isEmpty {
+                if store.counts[.all] == 0 {
                     emptyStateView
                 } else {
                     transfersScrollView
@@ -54,7 +54,7 @@ struct TransfersView: View {
 
             // With nothing to sort, the room goes to the title. Beside a transfer there is just too little room, and the
             // button would come and go.
-            if !store.torrents.isEmpty && !highlightsSelection {
+            if store.counts[.all] > 0 && !highlightsSelection {
                 ToolbarItem(placement: .topBarTrailing) {
                     SortAndFilterMenu(counts: filterCounts)
                         .equatable()
@@ -105,7 +105,7 @@ struct TransfersView: View {
             }
 
             ToolbarOverflowMenu {
-                if !store.torrents.isEmpty {
+                if store.counts[.all] > 0 {
                     if highlightsSelection {
                         SortAndFilterMenu(counts: filterCounts)
                             .equatable()
@@ -181,14 +181,14 @@ struct TransfersView: View {
     }
 
     private var subtitleText: String {
-        if store.torrents.isEmpty {
+        if store.counts[.all] == 0 {
             return String(localized: "Ready")
         }
         var parts: [String] = []
         if store.downloadingTorrentCount > 0 { parts.append(String(localized: "\(store.downloadingTorrentCount) downloading")) }
         if store.seedingTorrentCount > 0 { parts.append(String(localized: "\(store.seedingTorrentCount) seeding")) }
         if parts.isEmpty {
-            return String(localized: "\(store.torrents.count) transfers")
+            return String(localized: "\(store.counts[.all]) transfers")
         }
         return parts.joined(separator: " • ")
     }
@@ -247,19 +247,7 @@ struct TransfersView: View {
 
     private var filterChoices: some View { FilterChoices(counts: filterCounts) }
 
-    private var filterCounts: [Int] { TransferFilter.allCases.map(filterCount) }
-
-    private func filterCount(for filter: TransferFilter) -> Int {
-        switch filter {
-        case .all: store.torrents.count
-        case .active: store.torrents.filter { $0.isTransmitting || $0.status == .checking }.count
-        case .downloading: store.downloadingTorrentCount
-        case .seeding: store.seedingTorrentCount
-        case .paused: store.pausedTorrentCount
-        case .completed: store.completedTorrentCount
-        case .errors: store.errorTorrentCount
-        }
-    }
+    private var filterCounts: [Int] { TransferFilter.allCases.map { store.counts[$0] } }
 
     private var transfersScrollView: some View {
         let items = store.filteredTorrents
@@ -281,7 +269,7 @@ struct TransfersView: View {
                         .padding(.horizontal, 16)
                     }
 
-                    if let condition = store.pausingCondition, store.torrents.contains(where: { $0.heldBy != nil }) {
+                    if let condition = store.pausingCondition, store.counts.hasHeld {
                         PauseNote(
                             condition.pausedTitle,
                             message: String(localized: "Transfers continue by themselves afterwards. You can resume one now, or change this in Settings under Network.")
@@ -479,7 +467,7 @@ struct TransfersView: View {
         GlassEffectContainer(spacing: 10) {
             HStack(spacing: 4) {
                 Button {
-                    store.together { for id in selectedIDs { store.startTorrent(id) } }
+                    store.startTorrents(Array(selectedIDs))
                 } label: {
                     Image(systemName: "play.fill")
                         .frame(width: 44, height: 44)
@@ -552,12 +540,8 @@ struct TransfersView: View {
 
     private var emptyStateContent: some View {
         VStack(spacing: 14) {
-            Image(systemName: "arrow.up.arrow.down")
-                .font(.system(size: 32, weight: .bold))
-                .foregroundStyle(.white)
-                .frame(width: 76, height: 76)
-                .background(TransmissionTheme.accentRed.gradient, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-                .accessibilityHidden(true)
+            // Exported from AppIcon.icon, because iOS gives an app no large enough image of its own icon.
+            Image(decorative: "TransmissionIcon")
 
             Text("No Transfers")
                 .font(.title2.bold())

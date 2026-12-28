@@ -9,8 +9,23 @@ struct AddProblem: LocalizedError {
 }
 
 extension PendingTorrentAdd {
-    /// Far more than any torrent file needs. An address or a file can turn out to be the download itself.
-    static let largestTorrentFile = 50_000_000
+    static let largestTorrentFile = SharedLinks.largestTorrentFile
+
+    /// Reads a torrent file, first downloading it if it is only in iCloud.
+    @concurrent
+    static func read(_ url: URL) async throws -> Data {
+        var coordinationError: NSError?
+        var result: Result<Data, any Error> = .failure(CocoaError(.fileReadUnknown))
+        NSFileCoordinator().coordinate(readingItemAt: url, options: .withoutChanges, error: &coordinationError) { url in
+            result = Result {
+                let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+                guard size <= largestTorrentFile else { throw AddProblem.notATorrent }
+                return try Data(contentsOf: url)
+            }
+        }
+        if let coordinationError { throw coordinationError }
+        return try result.get()
+    }
 
     init(torrent data: Data, sourceFileURL: URL? = nil) throws {
         let preview = try TRSessionBridge.inspectTorrentData(data)

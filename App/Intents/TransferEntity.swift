@@ -67,12 +67,15 @@ struct TransferEntityQuery: EntityStringQuery, IndexedEntityQuery {
 final class TransferSpotlightIndex {
     private var indexed: [String: String]?
     private var isUpdating = false
+    /// Whether the last list it was given isn't in the index yet.
+    private(set) var isBehind = false
     private var nextAttempt = Date.distantPast
 
-    /// Called every second, so a change that arrives during an update, or a failed update, is picked up later.
+    /// Called again while it is behind, so a change that arrives during an update, or a failed update, is picked up later.
     func sync(_ torrents: [TorrentItem]) {
         let current = Dictionary(torrents.map { ($0.hashString, $0.name) }, uniquingKeysWith: { first, _ in first })
-        guard current != indexed, !isUpdating, Date() >= nextAttempt else { return }
+        isBehind = current != indexed
+        guard isBehind, !isUpdating, Date() >= nextAttempt else { return }
         isUpdating = true
         let removed = indexed.map { Set($0.keys).subtracting(current.keys) }
         let entities = torrents.map(TransferEntity.init)

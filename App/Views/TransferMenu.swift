@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// The commands for one transfer, in the order of the Mac app's menu. An open menu starts over whenever its content
 /// is built again, so it depends only on what rarely changes, and a command that can't be used now is disabled
@@ -76,9 +77,10 @@ struct TransferMenu: View, Equatable {
                 if let item { store.saveToFiles(item) }
             }
             .disabled(!state.isComplete)
-            if let url = store.torrentFileURL(for: state.id) {
-                ShareLink(item: url) { Label("Share Torrent File", systemImage: "square.and.arrow.up") }
+            ShareLink(item: SharedTorrentFile(id: state.id), preview: SharePreview("Torrent File")) {
+                Label("Share Torrent File", systemImage: "square.and.arrow.up")
             }
+            .disabled(!state.hasMetadata)
             Button("Copy Magnet Link", systemImage: "link") {
                 UIPasteboard.general.string = store.magnetLink(for: state.id)
             }
@@ -91,6 +93,18 @@ struct TransferMenu: View, Equatable {
 
     private func setGroup(_ id: UUID?) {
         if let item { store.setGroup(id, for: item) }
+    }
+}
+
+/// Looked up when it is shared, because a menu is built far more often than it is used.
+private struct SharedTorrentFile: Transferable {
+    let id: Int
+
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(exportedContentType: .torrent) { torrent in
+            guard let url = await TransmissionStore.shared.torrentFileURL(for: torrent.id) else { throw CocoaError(.fileNoSuchFile) }
+            return SentTransferredFile(url)
+        }
     }
 }
 

@@ -87,6 +87,16 @@ final class FinishedCopies {
         save()
     }
 
+    /// Sets another folder and keeps whether seeding ends after copying.
+    func changeFolder(_ folder: CopyFolder?, stopsByDefault: Bool, for hash: String) {
+        setFolder(folder, stopsSeeding: folders[hash] == nil ? stopsByDefault : stopsSeeding(hash), for: hash)
+    }
+
+    func setStopsSeeding(_ stops: Bool, for hash: String) {
+        if stops && folders[hash] != nil { stopping.insert(hash) } else { stopping.remove(hash) }
+        save()
+    }
+
     func folder(for hash: String) -> CopyFolder? { folders[hash] }
 
     func stopsSeeding(_ hash: String) -> Bool { stopping.contains(hash) }
@@ -173,13 +183,39 @@ final class FinishedCopies {
 /// Work that is not done by then pauses with the app.
 @MainActor
 final class BackgroundTime {
-    private var id = UIBackgroundTaskIdentifier.invalid
+    /// iOS warns only about three seconds before the time runs out and ends the app if the answer is late,
+    /// which happens on a busy device. Giving the time back first leaves the app suspended instead.
+    private static let margin = 8.0
 
-    init(name: String) {
-        id = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in self?.end() }
+    private var id = UIBackgroundTaskIdentifier.invalid
+    private var watch: Task<Void, Never>?
+    private let whenOver: () -> Void
+
+    /// - Parameter whenOver: Called right before unfinished work loses its time.
+    init(name: String, whenOver: @escaping () -> Void = {}) {
+        self.whenOver = whenOver
+        id = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in self?.runOut() }
+        watch = Task { [weak self] in
+            while !Task.isCancelled {
+                if UIApplication.shared.backgroundTimeRemaining < Self.margin {
+                    self?.runOut()
+                    return
+                }
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
+    }
+
+    private func runOut() {
+        // Ending it already cancelled the watch.
+        guard watch != nil else { return }
+        whenOver()
+        end()
     }
 
     func end() {
+        watch?.cancel()
+        watch = nil
         guard id != .invalid else { return }
         UIApplication.shared.endBackgroundTask(id)
         id = .invalid

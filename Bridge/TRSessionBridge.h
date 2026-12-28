@@ -119,7 +119,6 @@ typedef NS_ENUM(NSInteger, TRCompleteness) { TRCompletenessLeech = 0, TRComplete
 @property(nonatomic, readonly) NSInteger webSeedsSendingToUs;
 
 @property(nonatomic, readonly) NSInteger peersFromIncoming;
-@property(nonatomic, readonly) NSInteger peersFromLPD;
 @property(nonatomic, readonly) NSInteger peersFromTracker;
 @property(nonatomic, readonly) NSInteger peersFromDHT;
 @property(nonatomic, readonly) NSInteger peersFromPEX;
@@ -285,7 +284,6 @@ typedef NS_ENUM(NSInteger, TRCompleteness) { TRCompletenessLeech = 0, TRComplete
 @property(nonatomic) NSUInteger peerLimitPerTorrent;
 @property(nonatomic) BOOL dhtEnabled;
 @property(nonatomic) BOOL pexEnabled;
-@property(nonatomic) BOOL lpdEnabled;
 @property(nonatomic) BOOL utpEnabled;
 
 @property(nonatomic) BOOL blocklistEnabled;
@@ -312,6 +310,8 @@ typedef NS_ENUM(NSInteger, TRNameUse) {
 - (void)cancel;
 @end
 
+/// Its methods can be called on any thread. Set the callbacks before `start`.
+NS_SWIFT_SENDABLE
 @interface TRSessionBridge : NSObject
 
 @property(nonatomic, copy, readonly) NSString* configDir;
@@ -327,6 +327,8 @@ typedef NS_ENUM(NSInteger, TRNameUse) {
 @property(nonatomic, copy, nullable) void (^onIdleLimitHit)(NSInteger torrentId);
 @property(nonatomic, copy, nullable) void (^onAltSpeedChanged)(BOOL active, BOOL userDriven);
 @property(nonatomic, copy, nullable) void (^onRPCChanged)(void);
+/// Someone added a transfer through Remote Access. Called after `onRPCChanged`.
+@property(nonatomic, copy, nullable) void (^onAddedRemotely)(NSInteger torrentId);
 /// The name of a magnet link's files, or of a transfer added through Remote Access, was taken.
 /// The transfer went to a new folder inside the one it was meant for, before it wrote anything.
 @property(nonatomic, copy, nullable) void (^onKeptApart)(NSInteger torrentId, TRNameUse use);
@@ -394,7 +396,7 @@ typedef NS_ENUM(NSInteger, TRNameUse) {
 // Snapshots
 - (NSArray<TRTorrentSnapshot*>*)allTorrents;
 - (nullable TRTorrentSnapshot*)torrentWithId:(NSInteger)torrentId;
-- (NSArray<TRFileSnapshot*>*)filesForTorrentId:(NSInteger)torrentId;
+- (NSArray<TRFileSnapshot*>*)filesForTorrentId:(NSInteger)torrentId limit:(NSUInteger)limit;
 - (NSArray<TRTrackerSnapshot*>*)trackersForTorrentId:(NSInteger)torrentId;
 - (NSArray<TRPeerSnapshot*>*)peersForTorrentId:(NSInteger)torrentId;
 - (NSArray<TRWebSeedSnapshot*>*)webSeedsForTorrentId:(NSInteger)torrentId;
@@ -407,6 +409,8 @@ typedef NS_ENUM(NSInteger, TRNameUse) {
 
 // Torrent controls
 - (void)startTorrent:(NSInteger)torrentId;
+/// Starts them all and saves the result once.
+- (void)startTorrents:(NSArray<NSNumber*>*)torrentIds;
 - (void)startTorrentNow:(NSInteger)torrentId;
 - (void)stopTorrent:(NSInteger)torrentId;
 - (void)verifyTorrent:(NSInteger)torrentId;
@@ -441,8 +445,6 @@ typedef NS_ENUM(NSInteger, TRNameUse) {
 - (void)setAltSpeedEnabled:(BOOL)enabled;
 - (uint16_t)randomizePeerPort;
 - (TRPortForwardingState)portForwardingState;
-- (double)rawDownloadSpeedKBps;
-- (double)rawUploadSpeedKBps;
 
 // Blocklist
 - (NSInteger)importBlocklistFromFile:(NSString*)filePath;
@@ -451,6 +453,7 @@ typedef NS_ENUM(NSInteger, TRNameUse) {
 - (TRSessionStatsSnapshot*)sessionStats;
 - (TRSessionStatsSnapshot*)cumulativeStats;
 - (void)resetStats;
+/// Set before `start`, it also applies to what the engine logs while starting.
 - (void)setLogLevel:(TRLogLevel)level;
 - (NSArray<TRLogEntrySnapshot*>*)drainLogMessages;
 

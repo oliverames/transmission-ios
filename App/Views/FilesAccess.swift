@@ -52,6 +52,24 @@ struct StopAfterCopyToggle: View {
     }
 }
 
+/// Where one transfer is copied when it finishes, and whether it then stops seeding.
+struct TransferCopyOptions: View {
+    let hash: String
+    @Environment(TransmissionStore.self) private var store
+
+    var body: some View {
+        let copies = store.finishedCopies
+        CopyFolderMenu(folder: Binding(
+            get: { copies.folder(for: hash) },
+            set: { copies.changeFolder($0, stopsByDefault: store.stopsSeedingAfterCopy, for: hash) }
+        ))
+        StopAfterCopyToggle(folder: copies.folder(for: hash), stops: Binding(
+            get: { copies.stopsSeeding(hash) },
+            set: { copies.setStopsSeeding($0, for: hash) }
+        ))
+    }
+}
+
 struct FileFilterField: View {
     /// Lists this short need no filter.
     static let fewFiles = 3
@@ -107,13 +125,21 @@ struct FilePreview: UIViewControllerRepresentable {
 
     /// Subtitles, .nfo files and checksums are plain text that Quick Look doesn't recognize by name,
     /// so it gets a copy it does recognize.
-    static func textCopy(of url: URL) -> URL? {
+    @concurrent
+    static func textCopy(of url: URL) async -> URL? {
         guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size <= 2_000_000,
               let data = try? Data(contentsOf: url), !data.contains(0),
               let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .windowsCP1252)
         else { return nil }
-        let copy = FileManager.default.temporaryDirectory.appending(path: "\(url.lastPathComponent).txt")
+        try? FileManager.default.createDirectory(at: textCopies, withIntermediateDirectories: true)
+        let copy = textCopies.appending(path: "\(url.lastPathComponent).txt")
         return (try? Data(text.utf8).write(to: copy)).map { copy }
+    }
+
+    private nonisolated static let textCopies = FileManager.default.temporaryDirectory.appending(path: "Previews", directoryHint: .isDirectory)
+
+    static func removeTextCopies() {
+        try? FileManager.default.removeItem(at: textCopies)
     }
 
     func makeCoordinator() -> Coordinator { Coordinator(url: url) }

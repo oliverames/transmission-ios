@@ -144,7 +144,7 @@ struct MessageLogView: View {
                     Label("Log Level and Filter", systemImage: "line.3.horizontal.decrease")
                 }
 
-                ShareLink(item: LogFile(text: LogText.plain(store.logEntries)), preview: SharePreview("Transmission Log")) {
+                ShareLink(item: LogFile(entries: store.logEntries), preview: SharePreview("Transmission Log")) {
                     Label("Share Log", systemImage: "square.and.arrow.up")
                 }
                 .disabled(store.logEntries.isEmpty)
@@ -171,10 +171,11 @@ struct MessageLogView: View {
 
 /// Shares the log as a named text file, so Save to Files keeps a readable name.
 private struct LogFile: Transferable {
-    let text: String
+    /// Written as text only when it is shared.
+    let entries: [LogEntryItem]
 
     static var transferRepresentation: some TransferRepresentation {
-        DataRepresentation(exportedContentType: .plainText) { Data($0.text.utf8) }
+        DataRepresentation(exportedContentType: .plainText) { Data(LogText.plain($0.entries).utf8) }
             .suggestedFileName("\(String(localized: "Transmission Log")).txt")
     }
 }

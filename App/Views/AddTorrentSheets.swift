@@ -92,7 +92,7 @@ struct AddTorrentOptionsSheet: View {
                     }
                 }
 
-                Section("Options") {
+                Section {
                     Toggle("Start when added", isOn: $startImmediately)
 
                     Picker("Priority", selection: $priority) {
@@ -112,6 +112,12 @@ struct AddTorrentOptionsSheet: View {
 
                     if pending.sourceFileURL != nil {
                         Toggle("Delete .torrent File After Adding", isOn: $trashSource)
+                    }
+                } header: {
+                    Text("Options")
+                } footer: {
+                    if let condition = store.pausingCondition, startImmediately {
+                        Text("Other transfers are paused now (\(condition.title)). This one starts anyway.", comment: "The variable is such as On Cellular or a Hotspot.")
                     }
                 }
 
@@ -242,7 +248,8 @@ struct AddTorrentOptionsSheet: View {
             copyFolder: copyFolder,
             stopsSeedingAfterCopy: stopsSeedingAfterCopy,
             trashSourceFile: trashSource,
-            usesExistingFiles: nameUse == .files && usesExistingFiles
+            usesExistingFiles: nameUse == .files && usesExistingFiles,
+            byHand: true
         )
         dismiss()
     }

@@ -170,7 +170,7 @@ struct RootView: View {
     private var showsSpeedAccessory: Bool {
         horizontalSizeClass != .regular
             && !dynamicTypeSize.isAccessibilitySize
-            && !store.torrents.isEmpty
+            && store.counts[.all] > 0
             && !(selectedTab == .transfers && store.selectedTorrentID != nil)
     }
 
@@ -302,7 +302,7 @@ private struct TransfersContainerView: View {
     @ViewBuilder
     private var content: some View {
         // With nothing to list, one screen explains how to start instead of two empty columns.
-        if store.torrents.isEmpty {
+        if store.counts[.all] == 0 {
             NavigationStack {
                 TransfersView(highlightsSelection: false)
             }

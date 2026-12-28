@@ -35,7 +35,7 @@ struct TransferRowView: View {
 
             if store.showPiecesBarInList && item.hasMetadata {
                 MiniPiecesBarView(
-                    completeness: store.pieceCompleteness(for: item.id, cellCount: 72),
+                    completeness: store.listPieces[item.id]?.cells ?? [],
                     tintColor: item.barColor
                 )
                 .frame(height: isCompact ? 6 : 9)

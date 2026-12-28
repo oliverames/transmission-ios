@@ -192,7 +192,6 @@ NSError* TRError(NSInteger code, NSString* message)
 @property(nonatomic, readwrite) NSInteger webSeedsSendingToUs;
 
 @property(nonatomic, readwrite) NSInteger peersFromIncoming;
-@property(nonatomic, readwrite) NSInteger peersFromLPD;
 @property(nonatomic, readwrite) NSInteger peersFromTracker;
 @property(nonatomic, readwrite) NSInteger peersFromDHT;
 @property(nonatomic, readwrite) NSInteger peersFromPEX;
@@ -571,6 +570,7 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
     NSString* _configDir;
     NSString* _defaultDownloadDir;
     std::shared_ptr<TRFileChecker> _checker;
+    TRLogLevel _logLevel;
 }
 
 + (NSString*)shortVersionString
@@ -590,6 +590,7 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
         _configDir = [configDir copy];
         _defaultDownloadDir = [downloadDir copy];
         _session = nullptr;
+        _logLevel = TRLogLevelInfo;
     }
     return self;
 }
@@ -618,6 +619,8 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
     NSFileManager* fm = [NSFileManager defaultManager];
     [fm createDirectoryAtPath:_configDir withIntermediateDirectories:YES attributes:nil error:nil];
     [fm createDirectoryAtPath:_defaultDownloadDir withIntermediateDirectories:YES attributes:nil error:nil];
+    // Downloads can fill an iCloud backup and can be downloaded again.
+    [[NSURL fileURLWithPath:_defaultDownloadDir isDirectory:YES] setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:nil];
 
     // Point libtransmission's built-in HTTP server at the bundled upstream web client
     NSString* bundledWebDir = [[NSBundle mainBundle].resourcePath stringByAppendingPathComponent:@"public_html"];
@@ -640,9 +643,10 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
         map->insert_or_assign(TR_KEY_port_forwarding_enabled, true);
         map->insert_or_assign(TR_KEY_dht_enabled, true);
         map->insert_or_assign(TR_KEY_pex_enabled, true);
-        map->insert_or_assign(TR_KEY_lpd_enabled, true);
         map->insert_or_assign(TR_KEY_utp_enabled, true);
         map->insert_or_assign(TR_KEY_torrent_complete_verify_enabled, true);
+        // The engine's own default allows only this device, and a phone has nothing on it to connect from.
+        map->insert_or_assign(TR_KEY_rpc_whitelist, std::string_view{ "127.0.0.1,::1,192.168.*.*,10.*.*.*" });
     }
 
     auto settings = tr_sessionLoadSettings(config_dir_std, &app_defaults);
@@ -655,6 +659,8 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
         map->insert_or_assign(TR_KEY_torrent_added_verify_mode, std::string_view{ "full" });
         // Bonjour gives this device a name such as "iPhone.local". Names on the internet never end that way.
         map->insert_or_assign(TR_KEY_rpc_host_whitelist, std::string_view{ "*.local" });
+        // Finding peers on the local network needs multicast, which iOS allows only with an entitlement from Apple.
+        map->insert_or_assign(TR_KEY_lpd_enabled, false);
     }
 
     // Ensure download_dir points inside this sandbox (iOS container UUID can change across launches)
@@ -683,7 +689,7 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
         }
     }
 
-    tr_logSetLevel(TR_LOG_INFO);
+    tr_logSetLevel(static_cast<tr_log_level>(_logLevel));
     tr_logSetQueueEnabled(true);
 
     _session = tr_sessionInit(config_dir_std, true, settings);
@@ -795,11 +801,16 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
                     TRForgetMagnetMark(configDir, tor);
                 }
             }
+            auto const added = type == TR_RPC_TORRENT_ADDED && tor_id ? static_cast<NSInteger>(*tor_id) : NSInteger{ -1 };
             dispatch_async(dispatch_get_main_queue(), ^{
                 TRSessionBridge* strongSelf = weakSelf;
                 if (strongSelf != nil && strongSelf.onRPCChanged != nil)
                 {
                     strongSelf.onRPCChanged();
+                }
+                if (strongSelf != nil && added >= 0 && strongSelf.onAddedRemotely != nil)
+                {
+                    strongSelf.onAddedRemotely(added);
                 }
             });
             return TR_RPC_OK;
@@ -1347,7 +1358,6 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
     snap.webSeedsSendingToUs = st.webseeds_sending_to_us;
 
     snap.peersFromIncoming = st.peers_from[TR_PEER_FROM_INCOMING];
-    snap.peersFromLPD = st.peers_from[TR_PEER_FROM_LPD];
     snap.peersFromTracker = st.peers_from[TR_PEER_FROM_TRACKER];
     snap.peersFromDHT = st.peers_from[TR_PEER_FROM_DHT];
     snap.peersFromPEX = st.peers_from[TR_PEER_FROM_PEX];
@@ -1444,7 +1454,7 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
     return [self snapshotForTorrent:tor stat:st];
 }
 
-- (NSArray<TRFileSnapshot*>*)filesForTorrentId:(NSInteger)torrentId
+- (NSArray<TRFileSnapshot*>*)filesForTorrentId:(NSInteger)torrentId limit:(NSUInteger)limit
 {
     auto const lock = std::lock_guard{ _sessionMutex };
     auto const engineLock = TRLockEngine(_session);
@@ -1459,7 +1469,7 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
         return @[];
     }
 
-    size_t const count = tr_torrentFileCount(tor);
+    size_t const count = std::min<size_t>(tr_torrentFileCount(tor), limit);
     NSMutableArray<TRFileSnapshot*>* result = [NSMutableArray arrayWithCapacity:count];
     for (tr_file_index_t i = 0; i < count; ++i)
     {
@@ -1745,6 +1755,24 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
         // The engine saves a pause at once, but not this.
         TRSaveTransfersAfterQueuedWork(_session);
     }
+}
+
+- (void)startTorrents:(NSArray<NSNumber*>*)torrentIds
+{
+    auto const lock = std::lock_guard{ _sessionMutex };
+    auto const engineLock = TRLockEngine(_session);
+    if (_session == nullptr || torrentIds.count == 0)
+    {
+        return;
+    }
+    for (NSNumber* torrentId in torrentIds)
+    {
+        if (auto* tor = tr_torrentFindFromId(_session, static_cast<tr_torrent_id_t>(torrentId.integerValue)))
+        {
+            tr_torrentStart(tor);
+        }
+    }
+    TRSaveTransfersAfterQueuedWork(_session);
 }
 
 - (void)startTorrentNow:(NSInteger)torrentId
@@ -2076,7 +2104,6 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
     s.peerLimitPerTorrent = tr_sessionGetPeerLimitPerTorrent(_session);
     s.dhtEnabled = tr_sessionIsDHTEnabled(_session) ? YES : NO;
     s.pexEnabled = tr_sessionIsPexEnabled(_session) ? YES : NO;
-    s.lpdEnabled = tr_sessionIsLPDEnabled(_session) ? YES : NO;
     s.utpEnabled = tr_sessionIsUTPEnabled(_session) ? YES : NO;
 
     s.blocklistEnabled = tr_blocklistIsEnabled(_session) ? YES : NO;
@@ -2102,6 +2129,8 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
         return;
     }
 
+    // The engine reads these on its own thread. Without its lock it could see half of the changes, or a text while it is replaced.
+    auto engineLock = TRLockEngine(_session);
     if (s.downloadDir.length > 0)
     {
         tr_sessionSetDownloadDir(_session, s.downloadDir.UTF8String);
@@ -2116,8 +2145,6 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
     tr_sessionSetCompleteVerifyEnabled(_session, s.verifyOnCompletion ? true : false);
     if (s.defaultTrackers != nil)
     {
-        // Rebuilds the trackers of every public torrent, which the engine also uses on its own thread.
-        auto const engineLock = TRLockEngine(_session);
         tr_sessionSetDefaultTrackers(_session, s.defaultTrackers.UTF8String);
     }
 
@@ -2186,8 +2213,9 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
     }
     tr_sessionSetPortForwardingEnabled(_session, s.portForwardingEnabled ? true : false);
     tr_sessionSetDHTEnabled(_session, s.dhtEnabled ? true : false);
-    tr_sessionSetLPDEnabled(_session, s.lpdEnabled ? true : false);
+    tr_sessionSetLPDEnabled(_session, false);
     tr_sessionSetUTPEnabled(_session, s.utpEnabled ? true : false);
+    engineLock.unlock();
     TRWaitForEngine(_session);
 
     auto saved = tr_sessionGetSettings(_session);
@@ -2221,18 +2249,6 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
 {
     auto const lock = std::lock_guard{ _sessionMutex };
     return _session != nullptr ? static_cast<TRPortForwardingState>(tr_sessionGetPortForwarding(_session)) : TRPortForwardingStateUnmapped;
-}
-
-- (double)rawDownloadSpeedKBps
-{
-    auto const lock = std::lock_guard{ _sessionMutex };
-    return _session != nullptr ? tr_sessionGetRawSpeed_KBps(_session, tr_direction::Down) : 0.0;
-}
-
-- (double)rawUploadSpeedKBps
-{
-    auto const lock = std::lock_guard{ _sessionMutex };
-    return _session != nullptr ? tr_sessionGetRawSpeed_KBps(_session, tr_direction::Up) : 0.0;
 }
 
 - (NSInteger)importBlocklistFromFile:(NSString*)filePath
@@ -2292,6 +2308,8 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
 
 - (void)setLogLevel:(TRLogLevel)level
 {
+    auto const lock = std::lock_guard{ _sessionMutex };
+    _logLevel = level;
     tr_logSetLevel(static_cast<tr_log_level>(level));
 }
 

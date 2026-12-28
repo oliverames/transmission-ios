@@ -36,8 +36,8 @@ final class BackgroundTransferCoordinator {
     /// iOS can refuse for a moment, as in Split View while the other app has the keyboard.
     private var nextRequest: Date = .distantPast
     private var refusals = 0
-    private var uiBackgroundTaskID: UIBackgroundTaskIdentifier = .invalid
-    private var backgroundTimeWatch: Task<Void, Never>?
+    /// The short time iOS gives every app that leaves the screen.
+    private var shortTime: BackgroundTime?
     private weak var store: TransmissionStore?
 
     private init() {}
@@ -83,7 +83,8 @@ final class BackgroundTransferCoordinator {
         pulse.update(activeDownloads)
 
         guard enabled, !activeDownloads.isEmpty else {
-            endContinuedTask()
+            let failed = torrents.contains { $0.hasFileError && !$0.isComplete && download?.covers($0.id) == true }
+            endContinuedTask(failed: failed)
             // At launch, transfers may still be loading or being checked.
             if pause != nil, !torrents.isEmpty, !torrents.contains(where: { $0.status == .checking || $0.status == .checkWait }) {
                 pause = nil
@@ -184,26 +185,8 @@ final class BackgroundTransferCoordinator {
         scheduleBackgroundProcessing()
         scheduleAppRefresh()
 
-        if uiBackgroundTaskID == .invalid {
-            uiBackgroundTaskID = UIApplication.shared.beginBackgroundTask(withName: "TransmissionTransfers") { [weak self] in
-                // End it before returning: iOS may stop an app that still holds the time after this.
-                self?.shortBackgroundTimeEnds()
-            }
-            endBackgroundTimeEarly()
-        }
-    }
-
-    /// iOS warns only about three seconds before the time runs out and ends the app if the answer is late,
-    /// which happens on a busy device. Giving the time back first leaves the app suspended instead.
-    private func endBackgroundTimeEarly() {
-        backgroundTimeWatch = Task { [weak self] in
-            while !Task.isCancelled {
-                if UIApplication.shared.backgroundTimeRemaining < 8 {
-                    self?.shortBackgroundTimeEnds()
-                    return
-                }
-                try? await Task.sleep(for: .seconds(1))
-            }
+        if shortTime == nil {
+            shortTime = BackgroundTime(name: "TransmissionTransfers") { [weak self] in self?.shortBackgroundTimeEnds() }
         }
     }
 
@@ -217,12 +200,8 @@ final class BackgroundTransferCoordinator {
     }
 
     private func endUIBackgroundAssertion() {
-        backgroundTimeWatch?.cancel()
-        backgroundTimeWatch = nil
-        if uiBackgroundTaskID != .invalid {
-            UIApplication.shared.endBackgroundTask(uiBackgroundTaskID)
-            uiBackgroundTaskID = .invalid
-        }
+        shortTime?.end()
+        shortTime = nil
     }
 
     private func handleContinuedProcessing(_ task: BGContinuedProcessingTask) {
@@ -278,9 +257,9 @@ final class BackgroundTransferCoordinator {
         pause = nil
     }
 
-    private func endContinuedTask(pausedBecause reason: BackgroundPause? = nil) {
+    private func endContinuedTask(pausedBecause reason: BackgroundPause? = nil, failed: Bool = false) {
         if let download {
-            download.end(pausedBecause: reason)
+            download.end(pausedBecause: reason, failed: failed)
         } else if let identifier = activeContinuedTaskIdentifier {
             BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: identifier)
         }
@@ -349,10 +328,10 @@ final class BackgroundTransferCoordinator {
             return
         }
         // libtransmission transfers on its own thread, so stay alive until iOS ends the grant
-        // or nothing is left to download.
+        // or nothing is left to download. The store keeps itself up to date meanwhile.
+        store?.refreshSnapshot()
         let work = Task { [weak self] in
             while !Task.isCancelled {
-                self?.store?.refreshSnapshot()
                 guard let store = self?.store,
                       store.torrents.contains(where: { [.downloading, .downloadWait, .checking, .checkWait].contains($0.status) })
                 else { break }
