@@ -82,6 +82,7 @@ typedef NS_ENUM(NSInteger, TRCompleteness) { TRCompletenessLeech = 0, TRComplete
 @property(nonatomic, readonly) BOOL isFinished;
 @property(nonatomic, readonly) BOOL isStalled;
 @property(nonatomic, readonly) BOOL isSequentialDownload;
+@property(nonatomic, copy, readonly) NSArray<NSString*>* labels;
 @property(nonatomic, readonly) BOOL canManualAnnounce;
 
 @property(nonatomic, readonly) uint64_t totalSize;
@@ -285,6 +286,8 @@ typedef NS_ENUM(NSInteger, TRCompleteness) { TRCompletenessLeech = 0, TRComplete
 @property(nonatomic) BOOL dhtEnabled;
 @property(nonatomic) BOOL pexEnabled;
 @property(nonatomic) BOOL utpEnabled;
+/// Tries TCP before µTP. Has no effect while µTP is off.
+@property(nonatomic) BOOL prefersTCP;
 
 @property(nonatomic) BOOL blocklistEnabled;
 @property(nonatomic, copy) NSString* blocklistURL;
@@ -430,6 +433,8 @@ NS_SWIFT_SENDABLE
 - (void)setQueuePosition:(NSUInteger)position forTorrent:(NSInteger)torrentId;
 - (void)setPriority:(TRPriority)priority forTorrent:(NSInteger)torrentId;
 - (void)setSequentialDownload:(BOOL)enabled forTorrent:(NSInteger)torrentId;
+/// The engine takes no empty label and none with a comma.
+- (void)setLabels:(NSArray<NSString*>*)labels forTorrent:(NSInteger)torrentId;
 - (void)setFileIndexes:(NSIndexSet*)indexes wanted:(BOOL)wanted forTorrent:(NSInteger)torrentId;
 - (void)setFileIndexes:(NSIndexSet*)indexes priority:(TRPriority)priority forTorrent:(NSInteger)torrentId;
 - (BOOL)setTrackerList:(NSString*)trackerList forTorrent:(NSInteger)torrentId;

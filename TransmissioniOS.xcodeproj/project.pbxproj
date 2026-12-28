@@ -25,6 +25,7 @@
 		3D5156527F77A810B6C63B34 /* TransmissionTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04A9E63071A51F10C1031F59 /* TransmissionTheme.swift */; };
 		3D7A3DDCF3D19E5916BDD779 /* TransferControlIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00FFC1A5FCEEE38CBCA2C7BD /* TransferControlIntents.swift */; };
 		3ED01D212EAB99CC0CE0A805 /* ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 449D8109281799B7A8C9E776 /* ShareViewController.swift */; };
+		405067892A61C42EC5235C39 /* StorageSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5C75BD12D2115205801CC85 /* StorageSettingsView.swift */; };
 		40E5F382CE8B72BB748BB4E9 /* UniformTypeIdentifiers.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = C29CB8AC3F7F8177C27045B0 /* UniformTypeIdentifiers.framework */; };
 		4932376D4C6F4EA8A5CE9316 /* TransmissionApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = C89488DB51C20B864CB810A3 /* TransmissionApp.swift */; };
 		4A449F20F6864F9578E7EC43 /* TransmissionWidgetsBundle.swift in Sources */ = {isa = PBXBuildFile; fileRef = B6521F41C986B233E643F791 /* TransmissionWidgetsBundle.swift */; };
@@ -88,6 +89,7 @@
 		D68502583220F3A6CAE00DB9 /* PeersSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0D8FB750012F2F4DF41B863 /* PeersSettingsView.swift */; };
 		D87914A8A606775F149E9EBB /* TransferDrop.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1A0706D4768703806024551 /* TransferDrop.swift */; };
 		D87FB4475C327134204FEB27 /* FinishedCopies.swift in Sources */ = {isa = PBXBuildFile; fileRef = 711F0ADA59481C70671D66CE /* FinishedCopies.swift */; };
+		D90700C30BC5292B132BE57C /* StorageScan.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A7B3C4F2259ED6821C6C8DF /* StorageScan.swift */; };
 		DB4FB531F2401067456B5CBB /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = F6760FAF890B0F55818A3DEB /* Foundation.framework */; };
 		DF6511EEABD63A23FFB61598 /* MoveToFolderSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 67343A5F4AEC805F13478347 /* MoveToFolderSheet.swift */; };
 		E0777AD7C374AD506F0A9A08 /* GeneralSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81EEA776F1FB6031E86F9EB0 /* GeneralSettingsView.swift */; };
@@ -186,6 +188,7 @@
 		610255C2D54D0F479D16891F /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
 		660ED9E47273F073469DBD5E /* NetworkSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetworkSettingsView.swift; sourceTree = "<group>"; };
 		67343A5F4AEC805F13478347 /* MoveToFolderSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoveToFolderSheet.swift; sourceTree = "<group>"; };
+		6A7B3C4F2259ED6821C6C8DF /* StorageScan.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorageScan.swift; sourceTree = "<group>"; };
 		6DBF9DB16858B0239D1BD488 /* SettingsFields.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsFields.swift; sourceTree = "<group>"; };
 		6F9E9ADB0FE2EFDA81D5AA1A /* CopyFolder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CopyFolder.swift; sourceTree = "<group>"; };
 		711F0ADA59481C70671D66CE /* FinishedCopies.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FinishedCopies.swift; sourceTree = "<group>"; };
@@ -226,6 +229,7 @@
 		D416861ADA4D83C133F9EF7C /* SafeRename.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SafeRename.swift; sourceTree = "<group>"; };
 		D56E0FC37DDD190C30B2116D /* TransmissionShare.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = TransmissionShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		D5AD12CB63593004425E604F /* TRSessionBridge.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = TRSessionBridge.mm; sourceTree = "<group>"; };
+		D5C75BD12D2115205801CC85 /* StorageSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorageSettingsView.swift; sourceTree = "<group>"; };
 		D9F13380F413F709F626A6BC /* Charts.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Charts.framework; path = System/Library/Frameworks/Charts.framework; sourceTree = SDKROOT; };
 		DD4752E6AFFFA69050F19A5D /* TransferRowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransferRowView.swift; sourceTree = "<group>"; };
 		DF3A658170D91602F2186EF4 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
@@ -359,6 +363,7 @@
 				8A79F0E37A6EF5F8F47D0BDD /* RemoteSettingsView.swift */,
 				6DBF9DB16858B0239D1BD488 /* SettingsFields.swift */,
 				B46DB4E06D2C011E5F17E8E5 /* SettingsView.swift */,
+				D5C75BD12D2115205801CC85 /* StorageSettingsView.swift */,
 				72D781AB1BD55FB3EBE10FA9 /* TransfersSettingsView.swift */,
 			);
 			path = Settings;
@@ -417,6 +422,7 @@
 				FFDDD341E880186BB20A7308 /* LiveActivityCoordinator.swift */,
 				37E49BE148BF39FC339123A2 /* LogText.swift */,
 				CBAD32340EEBD117EBA4AF1A /* SavedLog.swift */,
+				6A7B3C4F2259ED6821C6C8DF /* StorageScan.swift */,
 				21A4F1D982171F8B13F905FD /* TorrentSource.swift */,
 				2A9F51E5E82982C6D1412D04 /* UsageRules.swift */,
 				8639C8B57DF31EAD49136A29 /* WebInterfaceAnnouncer.swift */,
@@ -743,6 +749,8 @@
 				30E3B8DCDF9FBC2BAFF37B39 /* SettingsView.swift in Sources */,
 				E61A0A9FEA931B44FD4B81AC /* SharedLinks.swift in Sources */,
 				6B509C848A6AF55E9735A32D /* SpeedChart.swift in Sources */,
+				D90700C30BC5292B132BE57C /* StorageScan.swift in Sources */,
+				405067892A61C42EC5235C39 /* StorageSettingsView.swift in Sources */,
 				191F0E0A472E4A7BAE9A0B6B /* TREngineLock.cpp in Sources */,
 				AA15D01D4FBD1EE206A21CC2 /* TRExistingFiles.cpp in Sources */,
 				95BFC7AECC861998D99CB07C /* TRSessionBridge.mm in Sources */,

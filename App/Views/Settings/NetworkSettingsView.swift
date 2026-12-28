@@ -30,8 +30,14 @@ struct NetworkSettingsView: View {
 
             Section {
                 Toggle("Micro Transport Protocol (µTP)", isOn: $store.editableSettings.utpEnabled)
+                if store.settings.utpEnabled {
+                    Picker("Try First", selection: $store.editableSettings.prefersTCP) {
+                        Text("µTP").tag(false)
+                        Text("TCP").tag(true)
+                    }
+                }
             } footer: {
-                Text("Slows transfers down when other apps need the connection.")
+                Text("µTP slows transfers down when other apps need the connection. Try TCP first if transfers are slow on a network that holds µTP back.")
             }
 
             Section {

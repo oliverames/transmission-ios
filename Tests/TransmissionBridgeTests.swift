@@ -583,6 +583,43 @@ final class TransmissionBridgeTests: XCTestCase {
         )
     }
 
+    func testOnlyFilesThatNothingUsesAreLeftoversAndCanBeDeleted() async throws {
+        let root = tempRoot.appending(path: "storage", directoryHint: .isDirectory)
+        let paths = [
+            "done.iso", "Album/01.flac", "Album/notes.txt", "Film.mkv.part", "Group/Sub/used.bin", "Group/Sub/old.bin",
+            "Left/a.bin", "Left/deep/b.bin", ".hidden/c.bin", ".incomplete/old.part", "Kept/Folder/x.bin",
+        ]
+        for path in paths {
+            let file = root.appending(path: path)
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(repeating: 1, count: 5_000).write(to: file)
+        }
+        let outside = tempRoot.appending(path: "outside.bin")
+        try Data(repeating: 1, count: 5_000).write(to: outside)
+        try FileManager.default.createDirectory(at: root.appending(path: "Empty"), withIntermediateDirectories: true)
+
+        var scan = StorageScan(root: root)
+        scan.keepFolder("Kept/Folder")
+        scan.add(names: ["DONE.iso"], in: [root.path], isComplete: true)
+        scan.add(names: ["Album"], in: [root.path], isComplete: true)
+        scan.add(names: ["Film.mkv"], in: [root.path, "/somewhere/else"], isComplete: false)
+        scan.add(names: ["used.bin"], in: [root.path + "/Group/Sub"], isComplete: true)
+
+        let report = await scan.report()
+        XCTAssertEqual(Set(report.leftovers.map(\.path)), ["Group/Sub/old.bin", "Left", ".incomplete/old.part", "Kept/Folder/x.bin"])
+        XCTAssertGreaterThan(report.finished, report.unfinished)
+        XCTAssertGreaterThan(report.unfinished, 0)
+
+        // One that came into use since, and one that never was a leftover, both stay.
+        scan.add(names: ["old.bin"], in: [root.path + "/Group/Sub"], isComplete: false)
+        let forged = StorageReport.Leftover(path: "../outside.bin", size: 1, isFolder: false)
+        let remaining = await scan.delete(report.leftovers + [forged])
+        XCTAssertEqual(Set(remaining), ["old.bin", "outside.bin"])
+        let left = paths.filter { FileManager.default.fileExists(atPath: root.appending(path: $0).path) }
+        XCTAssertEqual(Set(left), Set(paths).subtracting(["Left/a.bin", "Left/deep/b.bin", ".incomplete/old.part", "Kept/Folder/x.bin"]))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: outside.path))
+    }
+
     func testSharedLinksAreHandedOutOnceAndInOrder() throws {
         let folder = tempRoot.appending(path: "Shared", directoryHint: .isDirectory)
         let magnet = SharedLinks.Item.link(try XCTUnwrap(URL(string: "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567")))
@@ -1612,6 +1649,51 @@ final class TransmissionBridgeTests: XCTestCase {
         store.connectionChanged(isOnline: true, conditions: [])
         try await waitUntil { store.refreshSnapshot(); return item(hash)?.status.isActive == true }
         XCTAssertEqual(item(paused)?.status, .stopped)
+    }
+
+    @MainActor
+    func testLabelsFilterTheListAndTCPCanGoFirst() async throws {
+        let store = try realStore()
+        let hash = try add("a.bin", sample(seed: 1), to: store, starts: false)
+        _ = try add("b.bin", sample(seed: 2), to: store, starts: false)
+        func item() throws -> TorrentItem { try XCTUnwrap(store.torrents.first { $0.hashString == hash }) }
+        store.refreshSnapshot()
+        store.addLabels(" Linux, \"Quoted\" é ,,Linux", to: try item())
+        try await waitUntil { store.refreshSnapshot(); return store.labels.count == 2 }
+        XCTAssertEqual(try item().labels, ["Linux", "\"Quoted\" é"])
+        XCTAssertEqual(Set(store.labels), ["Linux", "\"Quoted\" é"])
+        store.selectedLabelFilter = "Linux"
+        XCTAssertEqual(store.filteredTorrents.map(\.hashString), [hash])
+        store.setLabels([], for: try item())
+        try await waitUntil { store.refreshSnapshot(); return store.labels.isEmpty }
+        XCTAssertNil(store.selectedLabelFilter)
+        XCTAssertEqual(store.filteredTorrents.count, 2)
+
+        XCTAssertEqual(store.engineSettings?.prefersTCP, false)
+        store.editableSettings.prefersTCP = true
+        try await waitUntil { store.engineSettings?.prefersTCP == true }
+        XCTAssertEqual(store.engineSettings?.utpEnabled, true)
+        store.editableSettings.utpEnabled = false
+        try await waitUntil { store.engineSettings?.utpEnabled == false }
+        XCTAssertEqual(store.engineSettings?.prefersTCP, false)
+    }
+
+    @MainActor
+    func testATransfersFilesAreNotLeftoversButThoseOfARemovedOneAre() async throws {
+        let store = try realStore()
+        let hash = try add("a.bin", sample(seed: 1), to: store, starts: false)
+        let folder = store.defaultDownloadDirectoryURL
+        for name in ["a.bin", "b.bin"] { try sample(seed: 1).write(to: folder.appending(path: name)) }
+        store.refreshSnapshot()
+        var report = await store.storageReport()
+        XCTAssertEqual(report.leftovers.map(\.path), ["b.bin"])
+        store.removeTorrent(try XCTUnwrap(store.torrents.first { $0.hashString == hash }?.id), deleteLocalData: false)
+        try await waitUntil { store.refreshSnapshot(); return store.torrents.isEmpty }
+        report = await store.storageReport()
+        XCTAssertEqual(Set(report.leftovers.map(\.path)), ["a.bin", "b.bin"])
+        let remaining = await store.deleteLeftovers(report.leftovers)
+        XCTAssertEqual(remaining, [])
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path).filter { !$0.hasPrefix(".") }, [])
     }
 
     /// The engine starts saved transfers while it loads them, before the app knows the connection.

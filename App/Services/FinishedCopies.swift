@@ -103,6 +103,9 @@ final class FinishedCopies {
 
     func finishedCopy(of hash: String) -> Copy? { copies[hash] }
 
+    /// The size of the copies made for transfers that are still in the list.
+    var totalSize: UInt64 { copies.values.reduce(0) { $0 + $1.transferSize } }
+
     /// The transfer is gone. Its copy stays where it is.
     func forget(_ hash: String) {
         copies[hash] = nil

@@ -201,8 +201,6 @@ struct TransfersView: View {
         return parts.joined(separator: " • ")
     }
 
-    private var isFiltered: Bool { store.selectedFilter != .all || store.selectedGroupFilter != nil }
-
     private func setSelecting(_ selecting: Bool) {
         withAnimation(.snappy) {
             isSelecting = selecting
@@ -259,7 +257,7 @@ struct TransfersView: View {
 
     private var transfersScrollView: some View {
         let items = store.filteredTorrents
-        let canReorder = store.sortOption == .queueOrder && store.sortAscending && store.selectedFilter == .all && store.searchText.isEmpty && store.selectedGroupFilter == nil && !isSelecting
+        let canReorder = store.sortOption == .queueOrder && store.sortAscending && !store.isFiltered && store.searchText.isEmpty && !isSelecting
 
         let added = items.first { $0.id == store.addedTorrentID }?.id
 
@@ -306,6 +304,20 @@ struct TransfersView: View {
                         .padding(.horizontal, 18)
                     }
 
+                    if let label = store.selectedLabelFilter {
+                        HStack {
+                            Label("Label: \(label)", systemImage: "tag.fill")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Button("Clear") {
+                                store.selectedLabelFilter = nil
+                            }
+                            .font(.caption.weight(.semibold))
+                        }
+                        .padding(.horizontal, 18)
+                    }
+
                     if items.isEmpty {
                         Group {
                             if store.searchText.isEmpty {
@@ -317,13 +329,12 @@ struct TransfersView: View {
                                 ContentUnavailableView {
                                     Label("No Results for “\(store.searchText)”", systemImage: "magnifyingglass")
                                 } description: {
-                                    Text(isFiltered ? "Only the transfers of the chosen filter were searched." : "Check the spelling or try a new search.")
+                                    Text(store.isFiltered ? "Only the transfers of the chosen filter were searched." : "Check the spelling or try a new search.")
                                 } actions: {
-                                    if isFiltered {
+                                    if store.isFiltered {
                                         Button("Search All Transfers") {
                                             withAnimation(.snappy) {
-                                                store.selectedFilter = .all
-                                                store.selectedGroupFilter = nil
+                                                store.clearFilters()
                                             }
                                         }
                                         .glassButton()
@@ -698,6 +709,19 @@ private struct SortAndFilterMenu: View, Equatable {
                     ForEach(store.groups) { group in
                         MenuChoice(group.name, color: group.colorPreset.color, isSelected: store.selectedGroupFilter == group.id) {
                             store.selectedGroupFilter = group.id
+                        }
+                    }
+                }
+            }
+
+            if !store.labels.isEmpty {
+                Section("Label Filter") {
+                    MenuChoice(String(localized: "All Labels"), isSelected: store.selectedLabelFilter == nil) {
+                        store.selectedLabelFilter = nil
+                    }
+                    ForEach(store.labels, id: \.self) { label in
+                        MenuChoice(label, isSelected: store.selectedLabelFilter == label) {
+                            store.selectedLabelFilter = label
                         }
                     }
                 }

@@ -459,6 +459,9 @@
     "A new folder goes inside \"%@\"." : {
 
     },
+    "A transfer uses them now, or iOS did not allow deleting them: %@" : {
+
+    },
     "About" : {
 
     },
@@ -481,6 +484,9 @@
 
     },
     "Add Group" : {
+
+    },
+    "Add Label" : {
 
     },
     "Add Magnet" : {
@@ -520,6 +526,9 @@
 
     },
     "All Groups" : {
+
+    },
+    "All Labels" : {
 
     },
     "All paused" : {
@@ -663,6 +672,9 @@
     "Choose Folder…" : {
 
     },
+    "Choose Label" : {
+
+    },
     "Clear" : {
 
     },
@@ -718,6 +730,12 @@
 
     },
     "Copied" : {
+
+    },
+    "Copies in Other Folders" : {
+
+    },
+    "Copies of finished downloads in the folders you chose. A copy on this device can share its space with the download." : {
 
     },
     "Copy" : {
@@ -805,6 +823,25 @@
 
     },
     "Delete .torrent File After Adding" : {
+
+    },
+    "Delete “%@”" : {
+
+    },
+    "Delete “%@”?" : {
+
+    },
+    "Delete %lld items (%@)?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Delete %1$lld items (%2$@)?"
+          }
+        }
+      }
+    },
+    "Delete All…" : {
 
     },
     "Delete This Group?" : {
@@ -1041,6 +1078,9 @@
     "Files" : {
 
     },
+    "Files in Downloads that no transfer uses, such as those of transfers you removed from the list, and files you put there yourself." : {
+
+    },
     "Files of \"%@\" were renamed, moved or deleted outside Transmission. Put them back in the Files app, or use Verify Local Data and then resume to download them again." : {
 
     },
@@ -1057,6 +1097,9 @@
 
     },
     "Finding Peers" : {
+
+    },
+    "Finished Transfers" : {
 
     },
     "Folder" : {
@@ -1290,6 +1333,15 @@
     "Kept In" : {
 
     },
+    "Label Filter" : {
+
+    },
+    "Label: %@" : {
+
+    },
+    "Labels" : {
+
+    },
     "Last Activity" : {
 
     },
@@ -1300,6 +1352,9 @@
 
     },
     "Leechers: %lld" : {
+
+    },
+    "Leftover Files" : {
 
     },
     "libtransmission messages at or above %@ severity appear here." : {
@@ -1555,6 +1610,9 @@
 
     },
     "On Cellular Data" : {
+
+    },
+    "On This Device" : {
 
     },
     "Once removed, continuing the transfer will require the torrent file or magnet link." : {
@@ -1980,6 +2038,9 @@
     "Remove From List, Keep Files" : {
 
     },
+    "Remove Label “%@”" : {
+
+    },
     "Remove Selected" : {
 
     },
@@ -2228,10 +2289,10 @@
     "Slows down or pauses transfers while this Focus is on." : {
 
     },
-    "Slows transfers down when other apps need the connection." : {
+    "Some files" : {
 
     },
-    "Some files" : {
+    "Some files are still there" : {
 
     },
     "Some have not finished. What has arrived moves now, and the rest downloads into the new folder." : {
@@ -2373,6 +2434,12 @@
 
     },
     "Stops the screen from locking while transfers are active and the app is open." : {
+
+    },
+    "Storage" : {
+
+    },
+    "TCP" : {
 
     },
     "Teal" : {
@@ -2688,6 +2755,9 @@
     "Try Again Later" : {
 
     },
+    "Try First" : {
+
+    },
     "Trying %lld peers" : {
       "localizations" : {
         "en" : {
@@ -2735,6 +2805,9 @@
 
     },
     "Unexpected response" : {
+
+    },
+    "Unfinished Transfers" : {
 
     },
     "Unknown" : {
@@ -2981,7 +3054,13 @@
         }
       }
     },
+    "You can't undo this." : {
+
+    },
     "µTP" : {
+
+    },
+    "µTP slows transfers down when other apps need the connection. Try TCP first if transfers are slow on a network that holds µTP back." : {
 
     }
   },

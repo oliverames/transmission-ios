@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// The categories of the Mac app's settings window, in its order, then About.
+/// The categories of the Mac app's settings window, in its order, with Storage and About added.
 enum SettingsCategory: String, CaseIterable, Identifiable {
-    case general, transfers, groups, bandwidth, peers, network, remote, about
+    case general, transfers, groups, bandwidth, storage, peers, network, remote, about
 
     var id: Self { self }
 
@@ -12,6 +12,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         case .transfers: String(localized: "Transfers")
         case .groups: String(localized: "Groups")
         case .bandwidth: String(localized: "Bandwidth")
+        case .storage: String(localized: "Storage")
         case .peers: String(localized: "Peers")
         case .network: String(localized: "Network")
         case .remote: String(localized: "Remote")
@@ -26,6 +27,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         case .transfers: "arrow.up.arrow.down"
         case .groups: "pin.fill"
         case .bandwidth: "speedometer"
+        case .storage: "internaldrive.fill"
         case .peers: "person.2.fill"
         case .network: "network"
         case .remote: "antenna.radiowaves.left.and.right"
@@ -39,6 +41,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         case .transfers: .blue
         case .groups: .orange
         case .bandwidth: .teal
+        case .storage: .brown
         case .peers: .green
         case .network: .indigo
         case .remote: .purple
@@ -121,6 +124,7 @@ private struct SettingsCategoryList: View {
                 row(.transfers)
                 row(.groups, value: store.groups.isEmpty ? nil : store.groups.count.formatted())
                 row(.bandwidth, value: store.settings.altSpeedEnabled ? String(localized: "Limited") : nil)
+                row(.storage)
             }
             Section("Connections") {
                 row(.peers)
@@ -188,6 +192,7 @@ private struct SettingsPage: View {
         case .transfers: TransfersSettingsView()
         case .groups: GroupsSettingsView()
         case .bandwidth: BandwidthSettingsView()
+        case .storage: StorageSettingsView()
         case .peers: PeersSettingsView()
         case .network: NetworkSettingsView()
         case .remote: RemoteSettingsView()

@@ -72,6 +72,22 @@ bool TRIsSequential(tr_torrent const* torrent)
     return torrent->is_sequential_download();
 }
 
+std::vector<std::string> TRLabels(tr_torrent const* torrent)
+{
+    auto labels = std::vector<std::string>{};
+    for (auto const& label : torrent->labels())
+    {
+        labels.emplace_back(label.sv());
+    }
+    return labels;
+}
+
+bool TRPrefersTCP(tr_session const* session)
+{
+    auto const& transports = session->preferred_transports();
+    return std::size(transports) > 1U && *std::begin(transports) == tr_preferred_transport::TCP;
+}
+
 void TRSaveTransfersAfterQueuedWork(tr_session* session)
 {
     if (session != nullptr)
