@@ -1630,8 +1630,9 @@ final class TransmissionBridgeTests: XCTestCase {
         var onDisk = contents
         onDisk[20_000] ^= 0xFF
         let downloads = tempRoot.appending(path: "downloads", directoryHint: .isDirectory)
-        try onDisk.write(to: downloads.appending(path: "film.mp4"))
+        // A file that is there first would be left alone.
         let id = add(torrent(name: "film.mp4", contents: contents), to: downloads)
+        try onDisk.write(to: downloads.appending(path: "film.mp4"))
         bridge.verifyTorrent(id)
         func ready(_ offset: UInt64, _ limit: UInt64 = 100_000, file: UInt = 0, of id: Int) async -> Int64 {
             await withCheckedContinuation { continuation in
@@ -2128,14 +2129,16 @@ final class TransmissionBridgeTests: XCTestCase {
 
     private func reopenFromWhatIsOnDisk() throws {
         let onDisk = tempRoot.appendingPathComponent("ended-\(UUID().uuidString)", isDirectory: true)
-        // The engine saves by renaming a new file, so one can disappear while they are copied.
+        // The engine saves by renaming a new file, so one can disappear or be left out while they are copied.
+        func resumeFiles(in folder: String) -> [String] {
+            ((try? FileManager.default.contentsOfDirectory(atPath: folder + "/resume")) ?? []).filter { $0.hasSuffix(".resume") }.sorted()
+        }
         for attempt in 1...5 {
             do {
                 try FileManager.default.copyItem(at: URL(fileURLWithPath: bridge.configDir), to: onDisk)
-                break
-            } catch CocoaError.fileNoSuchFile where attempt < 5 {
-                try? FileManager.default.removeItem(at: onDisk)
-            }
+                if attempt == 5 || resumeFiles(in: onDisk.path) == resumeFiles(in: bridge.configDir) { break }
+            } catch CocoaError.fileNoSuchFile where attempt < 5 {}
+            try? FileManager.default.removeItem(at: onDisk)
         }
         let downloadDir = bridge.defaultDownloadDir
         bridge.stop(withTimeout: 1.0)

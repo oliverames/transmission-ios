@@ -49,21 +49,30 @@ final class ArrivingFileTests: XCTestCase {
         defer { server.stop() }
         XCTAssertEqual(address.host(), "127.0.0.1")
 
-        var request = URLRequest(url: address)
+        func answer(_ step: String, _ request: URLRequest) async throws -> (Data, HTTPURLResponse?) {
+            do {
+                let (data, response) = try await URLSession.shared.data(for: request)
+                return (data, response as? HTTPURLResponse)
+            } catch {
+                XCTFail("\(step): \(error.localizedDescription)")
+                throw error
+            }
+        }
+        var request = URLRequest(url: address, timeoutInterval: 20)
         request.setValue("bytes=50000-249999", forHTTPHeaderField: "Range")
-        let (part, response) = try await URLSession.shared.data(for: request)
-        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 206)
-        XCTAssertEqual((response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Range"), "bytes 50000-249999/300000")
+        let (part, response) = try await answer("First answer", request)
+        XCTAssertEqual(response?.statusCode, 206)
+        XCTAssertEqual(response?.value(forHTTPHeaderField: "Content-Range"), "bytes 50000-249999/300000")
         XCTAssertEqual(part, bytes[50_000..<250_000])
         XCTAssertEqual(asked, [100_000, 100_000, 100_000])
 
         let guessed = try XCTUnwrap(URL(string: "http://127.0.0.1:\(try XCTUnwrap(address.port))/film.mkv"))
-        let (_, refusal) = try await URLSession.shared.data(from: guessed)
-        XCTAssertEqual((refusal as? HTTPURLResponse)?.statusCode, 404)
+        let (_, refusal) = try await answer("Guessed address", URLRequest(url: guessed))
+        XCTAssertEqual(refusal?.statusCode, 404)
 
         // iOS closes the port while the app is suspended. The other app keeps the address.
         try await server.listenAgain()
-        let (again, _) = try await URLSession.shared.data(for: request)
+        let (again, _) = try await answer("Port opened again", request)
         XCTAssertEqual(again, part)
     }
 
