@@ -1139,8 +1139,25 @@ final class TransmissionBridgeTests: XCTestCase {
             // A transfer that was running runs again after the app was ended, such as by an update.
             bridge.waitForQueuedWork()
             try reopenFromWhatIsOnDisk()
-            try await waitUntil { self.bridge.allTorrents().contains { TorrentItem(snapshot: $0).name == "\(name).bin" && TorrentItem(snapshot: $0).status.isActive } }
+            let saved = savedStates()
+            func runsAgain() -> Bool {
+                bridge.allTorrents().map(TorrentItem.init(snapshot:)).contains { $0.name == "\(name).bin" && $0.status.isActive }
+            }
+            for _ in 0..<100 where !runsAgain() { try await Task.sleep(for: .milliseconds(100)) }
+            let now = bridge.allTorrents().map { "\($0.name): \(TorrentItem(snapshot: $0).status) \($0.errorString)" }
+            XCTAssertTrue(runsAgain(), "\(name) stays paused. Saved: \(saved). Now: \(now)")
             XCTAssertEqual(try Data(contentsOf: file), onDisk, name)
+        }
+    }
+
+    /// Each resume file, and whether it says that the transfer is paused.
+    private func savedStates() -> [String] {
+        let folder = URL(fileURLWithPath: bridge.configDir).appending(path: "resume")
+        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+        return files.map { file in
+            let data = (try? Data(contentsOf: file)) ?? Data()
+            let isPaused = data.range(of: Data("6:pausedi1e".utf8)) != nil
+            return "\(file.lastPathComponent.suffix(15)) \(data.count) bytes, paused: \(isPaused)"
         }
     }
 
