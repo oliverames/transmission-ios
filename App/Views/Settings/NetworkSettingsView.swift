@@ -51,7 +51,7 @@ struct NetworkSettingsView: View {
             } header: {
                 Text("VPN")
             } footer: {
-                Text("Pauses every transfer while no VPN is connected. This is a safeguard and not a guarantee, because a little data can still be sent in the moment a VPN stops. iCloud Private Relay is not a VPN.")
+                Text("Pauses every transfer while no VPN is connected. This is a safeguard and not a guarantee, because a little data can still be sent when a VPN stops, such as a last message to trackers. iCloud Private Relay is not a VPN.")
             }
 
             Section {

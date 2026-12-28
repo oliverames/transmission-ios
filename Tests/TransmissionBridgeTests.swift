@@ -1483,8 +1483,7 @@ final class TransmissionBridgeTests: XCTestCase {
 
     /// A store with an engine and settings of its own.
     @MainActor
-    private func realStore() throws -> TransmissionStore {
-        let suite = "store-\(UUID().uuidString)"
+    private func realStore(_ suite: String = "store-\(UUID().uuidString)") throws -> TransmissionStore {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         let folder = tempRoot.appending(path: suite, directoryHint: .isDirectory)
         for name in ["Transmission", "Downloads"] {
@@ -1601,6 +1600,31 @@ final class TransmissionBridgeTests: XCTestCase {
 
         store.connectionChanged(isOnline: true, conditions: [])
         try await waitUntil { store.refreshSnapshot(); return item(hash)?.status.isActive == true }
+        XCTAssertEqual(item(paused)?.status, .stopped)
+    }
+
+    /// The engine starts saved transfers while it loads them, before the app knows the connection.
+    @MainActor
+    func testARestartWithoutTheVPNStartsNothing() async throws {
+        let suite = "store-\(UUID().uuidString)"
+        let before = try realStore(suite)
+        let running = try add("a.bin", sample(seed: 1), to: before, starts: true)
+        let paused = try add("b.bin", sample(seed: 2), to: before, starts: false)
+        try await waitUntil { before.refreshSnapshot(); return before.torrents.first { $0.hashString == running }?.status.isActive == true }
+        before.shutdownEngine()
+
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        var rules = UsageRules()
+        rules.requiresVPN = true
+        defaults.set(try JSONEncoder().encode(rules), forKey: "tr.ios.usageRules")
+        let store = try realStore(suite)
+        func item(_ hash: String) -> TorrentItem? { store.torrents.first { $0.hashString == hash } }
+        XCTAssertEqual(item(running)?.status, .stopped)
+        XCTAssertEqual(item(running)?.heldBy, .noVPN)
+        XCTAssertNil(item(paused)?.heldBy)
+
+        store.connectionChanged(isOnline: true, conditions: [])
+        try await waitUntil { store.refreshSnapshot(); return item(running)?.status.isActive == true }
         XCTAssertEqual(item(paused)?.status, .stopped)
     }
 

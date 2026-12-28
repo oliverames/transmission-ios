@@ -706,7 +706,15 @@ final class TransmissionStore {
         }
 
         sessionBridge.setLogLevel(TRLogLevel(rawValue: logLevel.rawValue) ?? .info)
-        guard sessionBridge.start() else {
+        // Nobody knows yet whether there is a VPN, and the engine starts saved transfers while it loads them.
+        let started: Bool
+        if usageRules.requiresVPN, let running = sessionBridge.startWithTransfersPaused() {
+            usageHold.hold(running)
+            started = true
+        } else {
+            started = !usageRules.requiresVPN && sessionBridge.start()
+        }
+        guard started else {
             activeAlertMessage = String(localized: "Failed to initialize libtransmission session.")
             return
         }
