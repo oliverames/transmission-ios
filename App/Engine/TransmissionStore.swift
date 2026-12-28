@@ -1976,7 +1976,8 @@ final class TransmissionStore {
     }
 
     func startAll() {
-        startTorrents(torrents.filter { !$0.status.isActive }.map(\.id))
+        // The engine starts one whose files are being checked when that is done, but only if it is asked to.
+        startTorrents(torrents.filter { [.stopped, .checking, .checkWait].contains($0.status) }.map(\.id))
     }
 
     /// Someone asked to start all of these. The engine saves the result once instead of once for each.
