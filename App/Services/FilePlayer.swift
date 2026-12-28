@@ -11,9 +11,20 @@ final class FilePlayer: NSObject, @MainActor AVPlayerViewControllerDelegate {
     private var controller: AVPlayerViewController?
     private var isInPicture = false
     private var playing: Task<Void, Never>?
+    private var nudging: Task<Void, Never>?
     /// Set while iOS has given up and the player has nothing to play.
-    private var isStarved = false { didSet { showWaiting() } }
+    private var isStarved = false { didSet { showNote() } }
+    private var problem: String? { didSet { showNote() } }
+    private var shownNote: Note?
     private var stalls: NSKeyValueObservation?
+    private var rates: (any NSObjectProtocol)?
+    /// What someone chose, because the player also stops by itself. 0 while paused.
+    private var chosenRate: Float = 1
+
+    private enum Note: Equatable {
+        case waiting
+        case problem(String)
+    }
 
     func play(_ file: ArrivingFile) {
         guard let presenter = Self.topController else { return }
@@ -26,10 +37,29 @@ final class FilePlayer: NSObject, @MainActor AVPlayerViewControllerDelegate {
         // Without this, the silent switch would mute it.
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
         stalls = player.observe(\.timeControlStatus) { [weak self] _, _ in
-            Task { @MainActor in self?.showWaiting() }
+            Task { @MainActor in self?.showNote() }
+        }
+        rates = NotificationCenter.default.addObserver(forName: AVPlayer.rateDidChangeNotification, object: player, queue: .main) { [weak self] change in
+            let isChosen = change.userInfo?[AVPlayer.rateDidChangeReasonKey] as? AVPlayer.RateDidChangeReason == .setRateCalled
+            MainActor.assumeIsolated {
+                guard let self, isChosen, let player = self.controller?.player else { return }
+                if player.rate > 0 || (!self.isStarved && player.currentItem?.status == .readyToPlay) { self.chosenRate = player.rate }
+            }
         }
         presenter.present(controller, animated: true)
         playing = Task { [weak self] in await self?.play(file, in: player) }
+        nudging = Task { await Self.playWhatIsThere(in: player) }
+    }
+
+    /// When a download is slower than the film, iOS waits until nearly everything is there. This goes on once some of it is.
+    private static func playWhatIsThere(in player: AVPlayer) async {
+        while (try? await Task.sleep(for: .seconds(1))) != nil {
+            guard player.timeControlStatus == .waitingToPlayAtSpecifiedRate, player.reasonForWaitingToPlay == .toMinimizeStalls,
+                  let item = player.currentItem, item.status == .readyToPlay else { continue }
+            let now = item.currentTime()
+            guard let loaded = item.loadedTimeRanges.map(\.timeRangeValue).first(where: { $0.containsTime(now) }) else { continue }
+            if (loaded.end - now).seconds >= 15 { player.playImmediately(atRate: player.rate) }
+        }
     }
 
     /// iOS gives up on a file after some seconds without data. This waits for the missing part and goes on from the same place.
@@ -41,29 +71,44 @@ final class FilePlayer: NSObject, @MainActor AVPlayerViewControllerDelegate {
             self.loader = loader
             let item = AVPlayerItem(asset: loader.asset)
             player.replaceCurrentItem(with: item)
-            if time > .zero { await player.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero) }
-            player.play()
+            // Not awaited, because the item can fail before it gets there.
+            if time > .zero { player.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero, completionHandler: { _ in }) }
+            if chosenRate > 0 { player.rate = chosenRate }
             isStarved = false
             await Self.failure(of: item)
             guard !Task.isCancelled else { return }
+            let reached = item.currentTime()
+            if reached.isNumeric, reached.seconds > time.seconds + 1 { failures = 0 }
+            if reached.isNumeric, reached > .zero { time = reached }
+            guard !Self.isUnplayable(item.error) else { return problem = String(localized: "iOS can't play this file.") }
 
             var missing: UInt64?
             for offset in loader.unanswered.reversed() where await !file.hasArrived(at: offset) {
                 missing = offset
                 break
             }
-            // The part can arrive just after iOS gave up. When that wasn't it, iOS can't play the file, and the player says so.
+            // The part can arrive just after iOS gave up. When that wasn't it, trying again doesn't help.
             failures = missing == nil ? failures + 1 : 0
-            guard failures < 2 else { return }
-            if item.currentTime().isNumeric, item.currentTime() > .zero { time = item.currentTime() }
+            guard failures < 3 else { return problem = String(localized: "iOS can't play this file.") }
             loader.cancel()
-            player.replaceCurrentItem(with: nil)
             isStarved = true
-            if let missing, (try? await file.read(at: missing, upTo: 1)) == nil {
+            // Without an item, Picture in Picture would close.
+            if !isInPicture { player.replaceCurrentItem(with: nil) }
+            guard let missing else { continue }
+            do {
+                _ = try await file.read(at: missing, upTo: 1)
+            } catch {
+                guard !Task.isCancelled else { return }
                 isStarved = false
-                return
+                return problem = error.localizedDescription
             }
         }
+    }
+
+    /// Whether the file itself is the problem, and not a part that hasn't arrived.
+    static func isUnplayable(_ error: (any Error)?) -> Bool {
+        guard let error = error as? AVError else { return false }
+        return [.decodeFailed, .decoderNotFound, .fileFormatNotRecognized, .fileFailedToParse, .undecodableMediaData].contains(error.code)
     }
 
     /// Returns when the item failed or the task was cancelled.
@@ -77,15 +122,21 @@ final class FilePlayer: NSObject, @MainActor AVPlayerViewControllerDelegate {
         for await _ in failures { return }
     }
 
-    private func showWaiting() {
+    private func showNote() {
         guard let controller, let overlay = controller.contentOverlayView else { return }
         let isWaiting = isStarved || controller.player?.timeControlStatus == .waitingToPlayAtSpecifiedRate
-        guard isWaiting == overlay.subviews.isEmpty else { return }
+        let note = problem.map(Note.problem) ?? (isWaiting ? .waiting : nil)
+        guard note != shownNote else { return }
+        shownNote = note
         overlay.subviews.forEach { $0.removeFromSuperview() }
-        guard isWaiting else { return }
+        guard let note else { return }
         let view = UIHostingConfiguration {
-            ProgressView("Waiting for this part to download…")
-                .tint(.white)
+            Group {
+                switch note {
+                case .waiting: ProgressView("Waiting for this part to download…").tint(.white)
+                case .problem(let text): Text(text)
+                }
+            }
                 .foregroundStyle(.white)
                 .padding(16)
                 .background(.black.opacity(0.65), in: .rect(cornerRadius: 20))
@@ -93,7 +144,7 @@ final class FilePlayer: NSObject, @MainActor AVPlayerViewControllerDelegate {
         view.translatesAutoresizingMaskIntoConstraints = false
         overlay.addSubview(view)
         NSLayoutConstraint.activate([
-            view.centerXAnchor.constraint(equalTo: overlay.centerXAnchor), 
+            view.centerXAnchor.constraint(equalTo: overlay.centerXAnchor),
             // Below the buttons for playing.
             view.centerYAnchor.constraint(equalTo: overlay.centerYAnchor, constant: 95),
             view.widthAnchor.constraint(lessThanOrEqualTo: overlay.widthAnchor),
@@ -104,8 +155,15 @@ final class FilePlayer: NSObject, @MainActor AVPlayerViewControllerDelegate {
         guard let controller else { return }
         playing?.cancel()
         playing = nil
+        nudging?.cancel()
+        nudging = nil
         stalls = nil
+        if let rates { NotificationCenter.default.removeObserver(rates) }
+        rates = nil
         isStarved = false
+        problem = nil
+        shownNote = nil
+        chosenRate = 1
         controller.player?.pause()
         controller.player = nil
         loader?.cancel()

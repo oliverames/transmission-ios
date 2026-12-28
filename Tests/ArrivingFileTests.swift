@@ -1,3 +1,4 @@
+import AVFoundation
 import XCTest
 @testable import Transmission
 
@@ -59,5 +60,19 @@ final class ArrivingFileTests: XCTestCase {
         let guessed = try XCTUnwrap(URL(string: "http://127.0.0.1:\(try XCTUnwrap(address.port))/film.mkv"))
         let (_, refusal) = try await URLSession.shared.data(from: guessed)
         XCTAssertEqual((refusal as? HTTPURLResponse)?.statusCode, 404)
+
+        // iOS closes the port while the app is suspended. The other app keeps the address.
+        try await server.listenAgain()
+        let (again, _) = try await URLSession.shared.data(for: request)
+        XCTAssertEqual(again, part)
+    }
+
+    /// Waiting for more of a damaged file would never end, and a slow download is no damage.
+    @MainActor
+    func testOnlyTheFileItselfCountsAsUnplayable() {
+        XCTAssertTrue(FilePlayer.isUnplayable(AVError(.decodeFailed)))
+        XCTAssertTrue(FilePlayer.isUnplayable(AVError(.fileFormatNotRecognized)))
+        XCTAssertFalse(FilePlayer.isUnplayable(URLError(.timedOut)))
+        XCTAssertFalse(FilePlayer.isUnplayable(nil))
     }
 }

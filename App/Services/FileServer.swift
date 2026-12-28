@@ -33,13 +33,40 @@ final class FileServer {
     private var listener: NWListener?
     private var file: ArrivingFile?
     private var path = ""
+    private var lastPort: NWEndpoint.Port?
     private var connections: [ObjectIdentifier: (connection: NWConnection, work: Task<Void, Never>)] = [:]
     private var time: ServingTime?
+    private var player: OtherPlayer?
+    private var servedAt = Date.distantPast
+
+    private init() {
+        // iOS can close the port of an app that it suspended, and the other app still has the address.
+        NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { Self.shared.appBecameActive() }
+        }
+    }
+
+    private func appBecameActive() {
+        guard let player, let file else { return }
+        // Nobody watches it anymore.
+        guard servedAt.timeIntervalSinceNow > -3600 else { return stop() }
+        Task {
+            try? await listenAgain()
+            if self.file === file, time == nil { time = servingTime(for: file, in: player) }
+        }
+    }
+
+    private func servingTime(for file: ArrivingFile, in player: OtherPlayer) -> ServingTime {
+        // The address stays, so opening Transmission again is enough to go on.
+        ServingTime(fileName: file.name, player: player) { [weak self] in self?.time = nil }
+    }
 
     /// Opens the file in another app, and keeps serving it there for as long as iOS allows.
     func open(_ file: ArrivingFile, in player: OtherPlayer) async -> Bool {
         guard let address = try? await serve(file), let link = player.link(for: address) else { return false }
-        time = ServingTime(fileName: file.name, player: player) { [weak self] in self?.stop() }
+        self.player = player
+        servedAt = .now
+        time = servingTime(for: file, in: player)
         guard await UIApplication.shared.open(link) else {
             stop()
             return false
@@ -50,12 +77,47 @@ final class FileServer {
     /// Starts serving `file` in place of the last one, and returns its address.
     func serve(_ file: ArrivingFile) async throws -> URL {
         stop()
-        let parameters = NWParameters.tcp
-        parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: .any)
-        let listener = try NWListener(using: parameters)
-        self.listener = listener
         self.file = file
         path = "/\(UUID().uuidString)/"
+        do {
+            try await listen(on: .any)
+            guard let port = listener?.port, let address = URL(string: "http://127.0.0.1:\(port.rawValue)\(path)") else {
+                throw URLError(.cannotFindHost)
+            }
+            return address.appending(path: file.name)
+        } catch {
+            if self.file === file { stop() }
+            throw error
+        }
+    }
+
+    /// Opens the same port again. What is being sent goes on.
+    func listenAgain() async throws {
+        guard let old = listener, let port = old.port ?? lastPort else { return }
+        let ends = AsyncStream<Void> { continuation in
+            old.stateUpdateHandler = { state in
+                if case .cancelled = state { continuation.finish() }
+            }
+        }
+        old.cancel()
+        // One that failed may not say that it is cancelled.
+        let limit = Task { try? await Task.sleep(for: .seconds(1)) }
+        let end = Task {
+            for await _ in ends {}
+            limit.cancel()
+        }
+        await limit.value
+        end.cancel()
+        guard listener === old else { return }
+        try await listen(on: port)
+    }
+
+    private func listen(on port: NWEndpoint.Port) async throws {
+        let parameters = NWParameters.tcp
+        parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: port)
+        parameters.allowLocalEndpointReuse = true
+        let listener = try NWListener(using: parameters)
+        self.listener = listener
         listener.newConnectionHandler = { connection in
             MainActor.assumeIsolated { Self.shared.accept(connection, on: listener) }
         }
@@ -69,16 +131,15 @@ final class FileServer {
             if case .waiting(let error) = state { throw error }
             if case .cancelled = state { throw CancellationError() }
         }
-        guard let port = listener.port, let address = URL(string: "http://127.0.0.1:\(port.rawValue)\(path)") else {
-            throw URLError(.cannotFindHost)
-        }
-        return address.appending(path: file.name)
+        lastPort = listener.port
     }
 
     func stop() {
         listener?.cancel()
         listener = nil
+        lastPort = nil
         file = nil
+        player = nil
         for (connection, work) in connections.values {
             work.cancel()
             connection.cancel()
@@ -94,7 +155,10 @@ final class FileServer {
         let key = ObjectIdentifier(connection)
         connection.start(queue: .main)
         let work = Task { [path] in
-            await Self.answer(connection, file: file, path: path) { [weak self] in self?.time?.served(upTo: $0, of: file.size) }
+            await Self.answer(connection, file: file, path: path) { [weak self] in
+                self?.servedAt = .now
+                self?.time?.served($0, of: file.size)
+            }
             connection.cancel()
             connections[key] = nil
         }
@@ -129,7 +193,7 @@ final class FileServer {
                 guard let data = try? await file.read(at: offset, upTo: count) else { return }
                 offset += UInt64(data.count)
                 guard await send(data, isLast: offset == range.upperBound, on: connection) else { return }
-                served(offset)
+                served(UInt64(data.count))
             }
         }
         connection.receive(minimumIncompleteLength: 1, maximumLength: 1) { _, _, _, _ in body.cancel() }
@@ -206,6 +270,7 @@ private final class ServingTime {
     private let whenOver: () -> Void
     private var task: BGContinuedProcessingTask?
     private var isEnded = false
+    private var bytes = 0.0
     private var share = 0.0
     private var movedAt = Date.now
     private var watch: Task<Void, Never>?
@@ -229,11 +294,11 @@ private final class ServingTime {
     private func begin(_ task: BGContinuedProcessingTask) {
         guard !isEnded else { return task.setTaskCompleted(success: true) }
         self.task = task
-        task.progress.totalUnitCount = 1_000_000
-        task.progress.completedUnitCount = Int64(share * 1_000_000)
+        task.progress.totalUnitCount = BackgroundDownload.units
+        task.progress.completedUnitCount = Int64(share * Double(BackgroundDownload.units))
         movedAt = .now
         task.expirationHandler = { @Sendable [weak self] in
-            Task { @MainActor in self?.whenOver() }
+            Task { @MainActor in self?.end() }
         }
         // iOS shows a task that stands still as failed, so give the time back before that. The address keeps working while the app runs.
         watch = Task { [weak self] in
@@ -245,18 +310,19 @@ private final class ServingTime {
         }
     }
 
-    func served(upTo offset: UInt64, of size: UInt64) {
-        let new = Double(offset) / Double(max(size, 1))
-        guard new > share else { return }
-        share = new
+    /// Players jump around in a file, and often read its end first. So this goes up with every part sent and never gets full.
+    func served(_ count: UInt64, of size: UInt64) {
+        bytes += Double(count)
+        share = bytes / (bytes + Double(max(size, 1)))
         movedAt = .now
-        task?.progress.completedUnitCount = Int64(share * 1_000_000)
+        task?.progress.completedUnitCount = Int64(share * Double(BackgroundDownload.units))
     }
 
     func end() {
         guard !isEnded else { return }
         isEnded = true
         watch?.cancel()
+        whenOver()
         if let task {
             task.setTaskCompleted(success: true)
         } else {
