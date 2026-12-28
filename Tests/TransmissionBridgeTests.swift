@@ -584,7 +584,7 @@ final class TransmissionBridgeTests: XCTestCase {
     }
 
     func testOnlyFilesThatNothingUsesAreLeftoversAndCanBeDeleted() async throws {
-        let root = tempRoot.appending(path: "Downloads", directoryHint: .isDirectory)
+        let root = tempRoot.appending(path: "storage", directoryHint: .isDirectory)
         let paths = [
             "done.iso", "Album/01.flac", "Album/notes.txt", "Film.mkv.part", "Group/Sub/used.bin", "Group/Sub/old.bin",
             "Left/a.bin", "Left/deep/b.bin", ".hidden/c.bin", ".incomplete/old.part", "Kept/Folder/x.bin",
