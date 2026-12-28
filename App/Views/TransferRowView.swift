@@ -35,7 +35,7 @@ struct TransferRowView: View {
 
             if store.showPiecesBarInList && item.hasMetadata {
                 MiniPiecesBarView(
-                    completeness: store.pieceCompleteness(for: item.id, cellCount: 72),
+                    completeness: store.listPieces[item.id]?.cells ?? [],
                     tintColor: item.barColor
                 )
                 .frame(height: isCompact ? 6 : 9)
@@ -59,7 +59,7 @@ struct TransferRowView: View {
                     }
                 }
                     .font(.caption)
-                    .foregroundStyle(item.hasFileError ? TransmissionTheme.errorRed : .secondary)
+                    .foregroundStyle(item.hasFileError ? TransmissionTheme.errorText : .secondary)
                     .lineLimit(stacksDetails ? 3 : 1)
                     .truncationMode(.tail)
 
@@ -168,12 +168,12 @@ struct TransferRowView: View {
         if item.downloadSpeed > 0 {
             Label(TRFormat.compactSpeed(item.downloadSpeed), systemImage: "arrow.down")
                 .font(.caption2.monospacedDigit().weight(.semibold))
-                .foregroundStyle(TransmissionTheme.downloadingBlue)
+                .foregroundStyle(TransmissionTheme.downloadingText)
         }
         if item.uploadSpeed > 0 {
             Label(TRFormat.compactSpeed(item.uploadSpeed), systemImage: "arrow.up")
                 .font(.caption2.monospacedDigit().weight(.semibold))
-                .foregroundStyle(TransmissionTheme.seedingGreen)
+                .foregroundStyle(TransmissionTheme.seedingText)
         }
     }
 

@@ -92,7 +92,7 @@ struct AddTorrentOptionsSheet: View {
                     }
                 }
 
-                Section("Options") {
+                Section {
                     Toggle("Start when added", isOn: $startImmediately)
 
                     Picker("Priority", selection: $priority) {
@@ -113,6 +113,12 @@ struct AddTorrentOptionsSheet: View {
                     if pending.sourceFileURL != nil {
                         Toggle("Delete .torrent File After Adding", isOn: $trashSource)
                     }
+                } header: {
+                    Text("Options")
+                } footer: {
+                    if let condition = store.pausingCondition, startImmediately {
+                        Text("Other transfers are paused now (\(condition.title)). This one starts anyway.", comment: "The variable is such as On Cellular or a Hotspot.")
+                    }
                 }
 
                 Section {
@@ -122,7 +128,7 @@ struct AddTorrentOptionsSheet: View {
                             Text(chosenSize > 0
                                 ? String(localized: "\(TRFormat.bytes(freeSpace)) · needs \(TRFormat.bytes(chosenSize))", comment: "The free space, then the size of the download.")
                                 : TRFormat.bytes(freeSpace))
-                                .foregroundStyle(lacksSpace ? AnyShapeStyle(TransmissionTheme.errorRed) : AnyShapeStyle(.secondary))
+                                .foregroundStyle(lacksSpace ? AnyShapeStyle(TransmissionTheme.errorText) : AnyShapeStyle(.secondary))
                         }
                     }
                     CopyFolderMenu(folder: $copyFolder)
@@ -185,6 +191,8 @@ struct AddTorrentOptionsSheet: View {
                                 }
                             }
                             .buttonStyle(.plain)
+                            .accessibilityAddTraits(.isToggle)
+                            .accessibilityValue(selected ? "On" : "Off")
                         }
                     } header: {
                         Text("Files")
@@ -240,115 +248,120 @@ struct AddTorrentOptionsSheet: View {
             copyFolder: copyFolder,
             stopsSeedingAfterCopy: stopsSeedingAfterCopy,
             trashSourceFile: trashSource,
-            usesExistingFiles: nameUse == .files && usesExistingFiles
+            usesExistingFiles: nameUse == .files && usesExistingFiles,
+            byHand: true
         )
         dismiss()
     }
 }
 
-// MARK: - Open Magnet Link Sheet
+// MARK: - Open Magnet Link and Open Torrent Address
 
-struct AddMagnetSheet: View {
+/// Stays open with what was typed until it works, and says here what is wrong.
+struct AddLinkSheet: View {
+    let isMagnet: Bool
+
     @Environment(TransmissionStore.self) private var store
     @Environment(\.dismiss) private var dismiss
 
-    @State private var magnetText = ""
+    @State private var text = ""
+    @State private var problem: String?
+    @State private var loading: Task<Void, Never>?
+    @State private var found: PendingTorrentAdd?
     @FocusState private var isEditing: Bool
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("magnet:?xt=urn:btih:…", text: $magnetText, axis: .vertical)
-                        .lineLimit(3...6)
+                    field
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                        .font(.system(.callout, design: .monospaced))
                         .focused($isEditing)
+                        // `defaultFocus` does nothing in a form in a sheet.
+                        .onAppear { isEditing = true }
+                        .onSubmit(open)
+                        .onChange(of: text) { problem = nil }
                 } header: {
-                    Text("Magnet URI")
+                    Text(isMagnet ? "Magnet URI" : "Torrent Address")
                 } footer: {
-                    Text("Transmission also opens magnet: links directly when tapped in Safari, Mail, or Messages.")
+                    if let problem {
+                        Text(problem)
+                            .foregroundStyle(TransmissionTheme.errorText)
+                    } else {
+                        Text(isMagnet
+                            ? "Transmission also opens magnet: links directly when tapped in Safari, Mail, or Messages."
+                            : "Enter an HTTP, HTTPS, or magnet URL.")
+                    }
                 }
 
-                Section {
-                    PasteButton(payloadType: String.self) { strings in
-                        magnetText = strings.first?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                if loading != nil {
+                    HStack(spacing: 10) {
+                        ProgressView()
+                        Text("Downloading the torrent file…")
+                            .foregroundStyle(.secondary)
                     }
-                    .buttonBorderShape(.capsule)
-                    .tint(TransmissionTheme.actionTint)
+                } else {
+                    Section {
+                        PasteButton(payloadType: String.self) { strings in
+                            text = strings.first?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                        }
+                        .buttonBorderShape(.capsule)
+                        .tint(TransmissionTheme.actionTint)
+                    }
                 }
             }
-            .defaultFocus($isEditing, true)
-            .navigationTitle("Open Magnet Link")
+            .navigationTitle(isMagnet ? "Open Magnet Link" : "Open Torrent Address")
             .sheetTitleBar()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Open") {
-                        let link = magnetText
-                        dismiss()
-                        store.prepareAddMagnet(link)
-                    }
-                    .fontWeight(.semibold)
-                    .disabled(magnetText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    Button("Open", action: open)
+                        .fontWeight(.semibold)
+                        .disabled(trimmed.isEmpty || loading != nil)
                 }
             }
         }
+        .onDisappear {
+            loading?.cancel()
+            // The options open as a sheet of their own, which has to wait for this one to close.
+            if let found { store.offer(found) }
+        }
     }
-}
 
-// MARK: - Open Torrent URL Sheet (Mac URLSheetWindowController parity)
+    @ViewBuilder
+    private var field: some View {
+        if isMagnet {
+            TextField("magnet:?xt=urn:btih:…", text: $text, axis: .vertical)
+                .lineLimit(3...6)
+                .font(.system(.callout, design: .monospaced))
+        } else {
+            TextField("https://example.com/file.torrent", text: $text)
+                .keyboardType(.URL)
+                .submitLabel(.go)
+        }
+    }
 
-struct AddURLSheet: View {
-    @Environment(TransmissionStore.self) private var store
-    @Environment(\.dismiss) private var dismiss
+    private var trimmed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
 
-    @State private var urlText = ""
-    @FocusState private var isEditing: Bool
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    TextField("https://example.com/file.torrent", text: $urlText)
-                        .keyboardType(.URL)
-                        .focused($isEditing)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                } header: {
-                    Text("Torrent Address")
-                } footer: {
-                    Text("Enter an HTTP, HTTPS, or magnet URL.")
-                }
-
-                if store.isFetchingTorrentURL {
-                    HStack(spacing: 10) {
-                        ProgressView()
-                        Text("Downloading torrent metadata…")
-                            .foregroundStyle(.secondary)
-                    }
-                }
+    private func open() {
+        guard !trimmed.isEmpty, loading == nil else { return }
+        let address = trimmed
+        problem = nil
+        loading = Task {
+            do {
+                let pending = try await isMagnet ? PendingTorrentAdd(magnet: address) : PendingTorrentAdd(address: address)
+                guard !Task.isCancelled else { return }
+                found = pending
+                dismiss()
+            } catch {
+                guard !Task.isCancelled else { return }
+                problem = error.localizedDescription
+                AccessibilityNotification.Announcement(error.localizedDescription).post()
             }
-            .defaultFocus($isEditing, true)
-            .navigationTitle("Open Torrent Address")
-            .sheetTitleBar()
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Open") {
-                        let target = urlText
-                        dismiss()
-                        Task { await store.fetchAndPrepareTorrentURL(target) }
-                    }
-                    .fontWeight(.semibold)
-                    .disabled(urlText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                }
-            }
+            loading = nil
         }
     }
 }
@@ -421,7 +434,7 @@ struct CreateTorrentSheet: View {
                     if let errorMessage {
                         Section {
                             Text(errorMessage)
-                                .foregroundStyle(TransmissionTheme.errorRed)
+                                .foregroundStyle(TransmissionTheme.errorText)
                         }
                     }
 

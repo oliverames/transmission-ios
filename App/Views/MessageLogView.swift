@@ -6,6 +6,7 @@ struct MessageLogView: View {
     @State private var searchText = ""
     @State private var filterSeverity: LogSeverity? = nil
     @State private var copyCount = 0
+    @State private var isConfirmingClear = false
     @State private var showsCopied = false
 
     private var visibleEntries: [LogEntryItem] {
@@ -25,7 +26,9 @@ struct MessageLogView: View {
         @Bindable var store = store
 
         List {
-            if visibleEntries.isEmpty {
+            if visibleEntries.isEmpty, !searchText.isEmpty {
+                ContentUnavailableView.search(text: searchText)
+            } else if visibleEntries.isEmpty {
                 ContentUnavailableView(
                     "No Log Messages",
                     systemImage: "text.alignleft",
@@ -141,17 +144,21 @@ struct MessageLogView: View {
                     Label("Log Level and Filter", systemImage: "line.3.horizontal.decrease")
                 }
 
-                ShareLink(item: LogFile(text: LogText.plain(store.logEntries)), preview: SharePreview("Transmission Log")) {
+                ShareLink(item: LogFile(entries: store.logEntries), preview: SharePreview("Transmission Log")) {
                     Label("Share Log", systemImage: "square.and.arrow.up")
                 }
                 .disabled(store.logEntries.isEmpty)
 
                 Button(role: .destructive) {
-                    store.clearLogs()
+                    isConfirmingClear = true
                 } label: {
                     Label("Clear Log", systemImage: "trash")
                 }
                 .disabled(store.logEntries.isEmpty)
+                .confirmationDialog("Clear the message log?", isPresented: $isConfirmingClear, titleVisibility: .visible) {
+                    Button("Clear Log", role: .destructive) { store.clearLogs() }
+                    Button("Cancel", role: .cancel) {}
+                }
             }
         }
     }
@@ -164,10 +171,11 @@ struct MessageLogView: View {
 
 /// Shares the log as a named text file, so Save to Files keeps a readable name.
 private struct LogFile: Transferable {
-    let text: String
+    /// Written as text only when it is shared.
+    let entries: [LogEntryItem]
 
     static var transferRepresentation: some TransferRepresentation {
-        DataRepresentation(exportedContentType: .plainText) { Data($0.text.utf8) }
+        DataRepresentation(exportedContentType: .plainText) { Data(LogText.plain($0.entries).utf8) }
             .suggestedFileName("\(String(localized: "Transmission Log")).txt")
     }
 }

@@ -58,6 +58,7 @@ struct PiecesMapView: View {
     @State private var blinkingIndices: Set<Int> = []
 
     private let maxAcross = 18
+    @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiatesWithoutColor
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -87,10 +88,11 @@ struct PiecesMapView: View {
                         height: max(2, cellH)
                     )
                     let color = colorForCell(at: i)
-                    context.fill(
-                        Path(roundedRect: rect, cornerRadius: 3),
-                        with: .color(color)
-                    )
+                    if differentiatesWithoutColor {
+                        draw(mark(at: i), in: rect, color: color, context: context)
+                    } else {
+                        context.fill(Path(roundedRect: rect, cornerRadius: 3), with: .color(color))
+                    }
                 }
             }
             .accessibilityElement()
@@ -117,6 +119,28 @@ struct PiecesMapView: View {
         return missing == 0
             ? String(localized: "Every section is available")
             : String(localized: "\(missing) of \(availability.count) sections unavailable")
+    }
+
+    private enum Mark { case full, dot, hollow }
+
+    /// The shape says the same as the color: a full cell is here, a dot is on its way or available, an outline is missing.
+    private func mark(at index: Int) -> Mark {
+        switch mode {
+        case .progress:
+            let part = index < completeness.count ? completeness[index] : 0
+            return part >= 0.999 ? .full : (part <= 0.001 ? .hollow : .dot)
+        case .availability:
+            let count = index < availability.count ? availability[index] : 0
+            return count == -1 ? .full : (count == 0 ? .hollow : .dot)
+        }
+    }
+
+    private func draw(_ mark: Mark, in rect: CGRect, color: Color, context: GraphicsContext) {
+        switch mark {
+        case .full: context.fill(Path(roundedRect: rect, cornerRadius: 3), with: .color(color))
+        case .dot: context.fill(Path(ellipseIn: rect.insetBy(dx: rect.width * 0.22, dy: rect.height * 0.22)), with: .color(color))
+        case .hollow: context.stroke(Path(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), cornerRadius: 3), with: .color(.secondary))
+        }
     }
 
     private func colorForCell(at index: Int) -> Color {
@@ -173,20 +197,27 @@ struct PiecesMapView: View {
         HStack(spacing: 14) {
             legendDot(color: TransmissionTheme.downloadingBlue, label: "Have")
             if mode == .availability {
-                legendDot(color: TransmissionTheme.seedingGreen, label: "Available")
+                legendDot(color: TransmissionTheme.seedingGreen, label: "Available", mark: .dot)
             } else {
-                legendDot(color: TransmissionTheme.downloadingBlue.opacity(0.45), label: "Partial")
+                legendDot(color: TransmissionTheme.downloadingBlue.opacity(0.45), label: "Partial", mark: .dot)
             }
-            legendDot(color: Color.primary.opacity(0.12), label: "Missing")
+            legendDot(color: Color.primary.opacity(0.12), label: "Missing", mark: .hollow)
             legendDot(color: TransmissionTheme.pieceBlinkOrange, label: "Just Finished")
         }
         .font(.caption2)
         .foregroundStyle(.secondary)
     }
 
-    private func legendDot(color: Color, label: LocalizedStringKey) -> some View {
+    private func legendDot(color: Color, label: LocalizedStringKey, mark: Mark = .full) -> some View {
         HStack(spacing: 4) {
-            RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 9, height: 9)
+            Group {
+                switch differentiatesWithoutColor ? mark : .full {
+                case .full: RoundedRectangle(cornerRadius: 2).fill(color)
+                case .dot: Circle().fill(color).padding(1)
+                case .hollow: RoundedRectangle(cornerRadius: 2).strokeBorder(.secondary)
+                }
+            }
+            .frame(width: 9, height: 9)
             Text(label)
         }
     }

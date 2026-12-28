@@ -11,13 +11,14 @@ struct TransfersView: View {
     @State private var selectedIDs: Set<Int> = []
     @State private var pendingRemoval: RemovalRequest? = nil
     @State private var pendingRename: RenameRequest? = nil
+    @State private var isConfirmingCleanup = false
 
     var body: some View {
         @Bindable var store = store
 
         ZStack(alignment: .bottom) {
             Group {
-                if store.torrents.isEmpty {
+                if store.counts[.all] == 0 {
                     emptyStateView
                 } else {
                     transfersScrollView
@@ -53,7 +54,7 @@ struct TransfersView: View {
 
             // With nothing to sort, the room goes to the title. Beside a transfer there is just too little room, and the
             // button would come and go.
-            if !store.torrents.isEmpty && !highlightsSelection {
+            if store.counts[.all] > 0 && !highlightsSelection {
                 ToolbarItem(placement: .topBarTrailing) {
                     SortAndFilterMenu(counts: filterCounts)
                         .equatable()
@@ -104,7 +105,7 @@ struct TransfersView: View {
             }
 
             ToolbarOverflowMenu {
-                if !store.torrents.isEmpty {
+                if store.counts[.all] > 0 {
                     if highlightsSelection {
                         SortAndFilterMenu(counts: filterCounts)
                             .equatable()
@@ -137,10 +138,11 @@ struct TransfersView: View {
                 }
 
                 Button {
-                    store.clearCompleted()
+                    isConfirmingCleanup = true
                 } label: {
-                    Label("Remove All Completed From List", systemImage: "checkmark.circle.badge.xmark")
+                    Label("Remove All Completed From List…", systemImage: "checkmark.circle.badge.xmark")
                 }
+                .disabled(store.completedTransfers.isEmpty)
 
                 Divider()
 
@@ -164,20 +166,34 @@ struct TransfersView: View {
             }
         }
         .modifier(RenameAlert(request: $pendingRename))
+        .focusedSceneValue(\.selectedTransferIDs, isSelecting ? selectedIDs : nil)
+        .alert("Remove \(store.completedTransfers.count) completed transfers from the list?", isPresented: $isConfirmingCleanup) {
+            Button("Remove From List") {
+                let ids = store.completedTransfers.map(\.id)
+                withAnimation(.snappy) {
+                    store.together { for id in ids { store.removeTorrent(id, deleteLocalData: false) } }
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Their files stay where they are. Transfers that are still seeding stay in the list.")
+        }
     }
 
     private var subtitleText: String {
-        if store.torrents.isEmpty {
+        if store.counts[.all] == 0 {
             return String(localized: "Ready")
         }
         var parts: [String] = []
         if store.downloadingTorrentCount > 0 { parts.append(String(localized: "\(store.downloadingTorrentCount) downloading")) }
         if store.seedingTorrentCount > 0 { parts.append(String(localized: "\(store.seedingTorrentCount) seeding")) }
         if parts.isEmpty {
-            return String(localized: "\(store.torrents.count) transfers")
+            return String(localized: "\(store.counts[.all]) transfers")
         }
         return parts.joined(separator: " • ")
     }
+
+    private var isFiltered: Bool { store.selectedFilter != .all || store.selectedGroupFilter != nil }
 
     private func setSelecting(_ selecting: Bool) {
         withAnimation(.snappy) {
@@ -231,19 +247,7 @@ struct TransfersView: View {
 
     private var filterChoices: some View { FilterChoices(counts: filterCounts) }
 
-    private var filterCounts: [Int] { TransferFilter.allCases.map(filterCount) }
-
-    private func filterCount(for filter: TransferFilter) -> Int {
-        switch filter {
-        case .all: store.torrents.count
-        case .active: store.torrents.filter { $0.isTransmitting || $0.status == .checking }.count
-        case .downloading: store.downloadingTorrentCount
-        case .seeding: store.seedingTorrentCount
-        case .paused: store.pausedTorrentCount
-        case .completed: store.completedTorrentCount
-        case .errors: store.errorTorrentCount
-        }
-    }
+    private var filterCounts: [Int] { TransferFilter.allCases.map { store.counts[$0] } }
 
     private var transfersScrollView: some View {
         let items = store.filteredTorrents
@@ -265,7 +269,7 @@ struct TransfersView: View {
                         .padding(.horizontal, 16)
                     }
 
-                    if let condition = store.pausingCondition, store.torrents.contains(where: { $0.heldBy != nil }) {
+                    if let condition = store.pausingCondition, store.counts.hasHeld {
                         PauseNote(
                             condition.pausedTitle,
                             message: String(localized: "Transfers continue by themselves afterwards. You can resume one now, or change this in Settings under Network.")
@@ -302,7 +306,21 @@ struct TransfersView: View {
                                     systemImage: "line.3.horizontal.decrease.circle"
                                 )
                             } else {
-                                ContentUnavailableView.search(text: store.searchText)
+                                ContentUnavailableView {
+                                    Label("No Results for “\(store.searchText)”", systemImage: "magnifyingglass")
+                                } description: {
+                                    Text(isFiltered ? "Only the transfers of the chosen filter were searched." : "Check the spelling or try a new search.")
+                                } actions: {
+                                    if isFiltered {
+                                        Button("Search All Transfers") {
+                                            withAnimation(.snappy) {
+                                                store.selectedFilter = .all
+                                                store.selectedGroupFilter = nil
+                                            }
+                                        }
+                                        .buttonStyle(.glass)
+                                    }
+                                }
                             }
                         }
                         .padding(.top, 48)
@@ -407,6 +425,7 @@ struct TransfersView: View {
                 }
             }
             .buttonStyle(.plain)
+            .modifier(SpokenTransfer(item: item, group: store.group(for: item)?.name))
             .accessibilityRemoveTraits(isMultiSelected ? [] : .isSelected)
             .accessibilityAddTraits(isMultiSelected ? .isSelected : [])
         } else {
@@ -416,6 +435,8 @@ struct TransfersView: View {
                 TransferRowView(item: item, isSelected: isHighlighted)
             }
             .buttonStyle(.plain)
+            .modifier(SpokenTransfer(item: item, group: store.group(for: item)?.name))
+            .accessibilityAction(named: item.status.isActive ? "Pause" : "Resume") { store.togglePlayPause(item) }
             .accessibilityRemoveTraits(isHighlighted ? [] : .isSelected)
             .accessibilityAddTraits(isHighlighted ? .isSelected : [])
         }
@@ -446,7 +467,7 @@ struct TransfersView: View {
         GlassEffectContainer(spacing: 10) {
             HStack(spacing: 4) {
                 Button {
-                    for id in selectedIDs { store.startTorrent(id) }
+                    store.startTorrents(Array(selectedIDs))
                 } label: {
                     Image(systemName: "play.fill")
                         .frame(width: 44, height: 44)
@@ -455,7 +476,7 @@ struct TransfersView: View {
                 .accessibilityLabel("Resume Selected")
 
                 Button {
-                    for id in selectedIDs { store.stopTorrent(id) }
+                    store.together { for id in selectedIDs { store.stopTorrent(id) } }
                 } label: {
                     Image(systemName: "pause.fill")
                         .frame(width: 44, height: 44)
@@ -464,7 +485,7 @@ struct TransfersView: View {
                 .accessibilityLabel("Pause Selected")
 
                 Button {
-                    for id in selectedIDs { store.verifyTorrent(id) }
+                    store.together { for id in selectedIDs { store.verifyTorrent(id) } }
                 } label: {
                     Image(systemName: "checkmark.shield")
                         .frame(width: 44, height: 44)
@@ -475,7 +496,7 @@ struct TransfersView: View {
                 Button {
                     store.requestMove(Array(selectedIDs))
                 } label: {
-                    Image(systemName: "folder")
+                    Image(systemName: "arrow.right.doc.on.clipboard")
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
@@ -519,12 +540,8 @@ struct TransfersView: View {
 
     private var emptyStateContent: some View {
         VStack(spacing: 14) {
-            Image(systemName: "arrow.up.arrow.down")
-                .font(.system(size: 32, weight: .bold))
-                .foregroundStyle(.white)
-                .frame(width: 76, height: 76)
-                .background(TransmissionTheme.accentRed.gradient, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-                .accessibilityHidden(true)
+            // Exported from AppIcon.icon, because iOS gives an app no large enough image of its own icon.
+            Image(decorative: "TransmissionIcon")
 
             Text("No Transfers")
                 .font(.title2.bold())
@@ -548,12 +565,12 @@ struct TransfersView: View {
 
     private var emptyStateButtons: some View {
         VStack(spacing: 12) {
-            Button { store.requestedAdd = .magnet } label: { emptyStateLabel("Add Magnet Link", icon: "link") }
+            Button { store.requestedAdd = .magnet } label: { emptyStateLabel("Open Magnet Link", icon: "link") }
                 .buttonStyle(.glassProminent)
                 .tint(TransmissionTheme.accentRed)
             Group {
-                Button { store.requestedAdd = .file } label: { emptyStateLabel("Open File", icon: "folder") }
-                Button { store.requestedAdd = .create } label: { emptyStateLabel("Create a Torrent", icon: "plus.square.on.square") }
+                Button { store.requestedAdd = .file } label: { emptyStateLabel("Open Torrent File", icon: "doc.badge.plus") }
+                Button { store.requestedAdd = .create } label: { emptyStateLabel("Create Torrent File", icon: "plus.square.on.square") }
             }
             .buttonStyle(.glass)
             .tint(.primary)
@@ -589,6 +606,30 @@ struct TransfersView: View {
         case .end:
             collection.append(contentsOf: moved)
         }
+    }
+}
+
+/// The card as VoiceOver reads it: the name, then its state, instead of every piece of text on its own.
+private struct SpokenTransfer: ViewModifier {
+    let item: TorrentItem
+    let group: String?
+
+    func body(content: Content) -> some View {
+        content
+            .accessibilityLabel(item.name)
+            .accessibilityValue(details.formatted(.list(type: .and, width: .narrow)))
+    }
+
+    private var details: [String] {
+        let progress = TRFormat.percent(item.displayProgress)
+        var parts = item.statusLine.contains(progress) ? [item.statusLine] : [item.statusLine, progress]
+        if item.downloadSpeed > 0 { parts.append(String(localized: "Download speed \(TRFormat.compactSpeed(item.downloadSpeed))")) }
+        if item.uploadSpeed > 0 { parts.append(String(localized: "Upload speed \(TRFormat.compactSpeed(item.uploadSpeed))")) }
+        if let group { parts.append(String(localized: "Group: \(group)")) }
+        if item.priority == .high { parts.append(String(localized: "High priority")) }
+        if item.priority == .low { parts.append(String(localized: "Low priority")) }
+        if item.isPrivate { parts.append(String(localized: "Private")) }
+        return parts
     }
 }
 

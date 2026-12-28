@@ -1,11 +1,21 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
-    "%@ B/s" : {},
-    "%@ GB/s" : {},
-    "%@ KB/s" : {},
-    "%@ left" : {},
-    "%@ MB/s" : {},
+    "%@ B/s" : {
+
+    },
+    "%@ GB/s" : {
+
+    },
+    "%@ KB/s" : {
+
+    },
+    "%@ left" : {
+
+    },
+    "%@ MB/s" : {
+
+    },
     "%@/s" : {
       "comment" : "A speed. The variable is an amount with its unit, such as 1.2 MB."
     },
@@ -29,7 +39,9 @@
     "%@M" : {
       "comment" : "Megabytes per second, as short as possible."
     },
-    "%lld downloading" : {},
+    "%lld downloading" : {
+
+    },
     "%lld peers" : {
       "localizations" : {
         "en" : {
@@ -52,7 +64,9 @@
         }
       }
     },
-    "%lld seeding" : {},
+    "%lld seeding" : {
+
+    },
     "%lldh %lldm" : {
       "comment" : "Hours and minutes, as short as possible.",
       "localizations" : {
@@ -78,46 +92,117 @@
     "%llds" : {
       "comment" : "Seconds, as short as possible."
     },
-    "0 B/s" : {},
-    "0 KB" : {},
-    "0s" : {},
-    "Add a magnet link or torrent file to get started." : {},
-    "All paused" : {},
-    "Finished" : {},
+    "0 B/s" : {
+
+    },
+    "0 KB" : {
+
+    },
+    "0s" : {
+
+    },
+    "Add a magnet link or torrent file to get started." : {
+
+    },
+    "All paused" : {
+
+    },
+    "Finished" : {
+
+    },
     "N/A" : {
       "comment" : "Shown instead of a ratio when there is none."
     },
-    "No transfers" : {},
-    "Off" : {},
-    "On" : {},
-    "Open Transmission and try again." : {},
-    "Open Transmission to see your transfers here." : {},
-    "Pause" : {},
-    "Pause All" : {},
-    "Pause All Transfers" : {},
-    "Pause every transfer in Transmission." : {},
-    "Pause This Transfer" : {},
-    "Pause Transfers" : {},
-    "Paused" : {},
-    "Paused, open to continue" : {},
-    "Pauses every download and stops seeding." : {},
-    "Progress" : {},
-    "Removed" : {},
-    "See how your downloads are coming along." : {},
-    "Set Speed Limit Mode" : {},
-    "Set Speed Limit Mode to ${value}" : {},
-    "Slow Transmission down to your alternative speed limits." : {},
-    "Speed Limit" : {},
-    "Speed Limit Mode" : {},
-    "That transfer is no longer in Transmission." : {},
-    "Transfer" : {},
-    "Transfers" : {},
+    "No transfers" : {
+
+    },
+    "Off" : {
+
+    },
+    "On" : {
+
+    },
+    "Open Transmission and try again." : {
+
+    },
+    "Open Transmission to see your transfers here." : {
+
+    },
+    "Pause" : {
+
+    },
+    "Pause All" : {
+
+    },
+    "Pause All Transfers" : {
+
+    },
+    "Pause every transfer in Transmission." : {
+
+    },
+    "Pause This Transfer" : {
+
+    },
+    "Pause Transfers" : {
+
+    },
+    "Paused" : {
+
+    },
+    "Paused, open to continue" : {
+
+    },
+    "Pauses every download and stops seeding." : {
+
+    },
+    "Progress" : {
+
+    },
+    "Removed" : {
+
+    },
+    "See how your downloads are coming along." : {
+
+    },
+    "Set Speed Limit Mode" : {
+
+    },
+    "Set Speed Limit Mode to ${value}" : {
+
+    },
+    "Slow Transmission down to your alternative speed limits." : {
+
+    },
+    "Speed Limit" : {
+
+    },
+    "Speed Limit Mode" : {
+
+    },
+    "That transfer is no longer in Transmission." : {
+
+    },
+    "Transfer" : {
+
+    },
+    "Transfers" : {
+
+    },
     "Transmission" : {
       "shouldTranslate" : false
     },
-    "Transmission can open magnet links and web addresses of torrent files." : {},
-    "Turns the slower speed limits from Transmission's settings on or off." : {},
-    "Unknown" : {}
+    "Transmission can open magnet links and web addresses of torrent files." : {
+
+    },
+    "Turns the slower speed limits from Transmission's settings on or off." : {
+
+    },
+    "Unknown" : {
+
+    },
+    "Updated %@" : {
+      "comment" : "When a widget last had news from the app."
+    }
   },
   "version" : "1.0"
 }

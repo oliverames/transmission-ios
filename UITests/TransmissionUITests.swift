@@ -13,7 +13,7 @@ final class TransmissionUITests: XCTestCase {
 
         // Main Transfers screen
         XCTAssertTrue(app.navigationBars["Transfers"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Ubuntu 26.04.1 LTS Desktop (ARM64)"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Ubuntu 26.04.1 LTS Desktop (ARM64)"].waitForExistence(timeout: 5))
 
         // Open Add Magnet sheet
         app.buttons["Add Transfer"].tap()
@@ -24,15 +24,18 @@ final class TransmissionUITests: XCTestCase {
         app.buttons["Cancel"].tap()
 
         // Navigate into Torrent Inspector
-        app.staticTexts["Ubuntu 26.04.1 LTS Desktop (ARM64)"].tap()
+        app.buttons["Ubuntu 26.04.1 LTS Desktop (ARM64)"].tap()
         XCTAssertTrue(app.buttons["Pieces Map"].waitForExistence(timeout: 5))
 
-        // Verify all Inspector tabs render
-        for tabTitle in ["Files", "Peers", "Trackers", "Options"] {
-            let tabButton = app.buttons[tabTitle]
-            if tabButton.waitForExistence(timeout: 2) {
-                tabButton.tap()
-            }
+        // Every page of the inspector shows its own content
+        for (page, content) in [
+            ("Files", app.buttons["Check All"]),
+            ("Peers", app.staticTexts["Peer Discovery Sources"]),
+            ("Trackers", app.staticTexts["Tier 1"]),
+            ("Options", app.switches["Stay within global bandwidth limits"])
+        ] {
+            app.buttons[page].firstMatch.tap()
+            XCTAssertTrue(content.waitForExistence(timeout: 3), page)
         }
 
         // Back returns to the list and clears the open transfer

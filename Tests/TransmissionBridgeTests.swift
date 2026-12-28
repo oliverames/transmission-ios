@@ -259,7 +259,7 @@ final class TransmissionBridgeTests: XCTestCase {
         )
         XCTAssertGreaterThan(id, 0)
 
-        let files = bridge.files(forTorrentId: id).map { TorrentFileItem(snapshot: $0) }
+        let files = bridge.files(forTorrentId: id, limit: .max).map { TorrentFileItem(snapshot: $0) }
         XCTAssertEqual(files.count, 2)
 
         let tree = FileTreeNode.buildTree(from: files)
@@ -468,6 +468,14 @@ final class TransmissionBridgeTests: XCTestCase {
 
         await fulfillment(of: [finished], timeout: 60)
         XCTAssertEqual(bridge.allTorrents().first?.leftUntilDone, 0)
+
+        // iOS ends the app without closing the engine, which has to have saved the totals by then.
+        bridge.saveTransfers()
+        try reopenFromWhatIsOnDisk()
+        XCTAssertEqual(bridge.cumulativeStats().downloadedBytes, 65_536)
+        bridge.resetStats()
+        try reopenFromWhatIsOnDisk()
+        XCTAssertEqual(bridge.cumulativeStats().downloadedBytes, 0)
     }
 
     func testRulesPauseOnlyWhatRunsAndResumeOnlyThat() {
@@ -544,10 +552,42 @@ final class TransmissionBridgeTests: XCTestCase {
         try SharedLinks.save(.torrent(Data("d4:infoe".utf8)), in: folder)
         XCTAssertEqual(SharedLinks.take(from: folder), [magnet, .torrent(Data("d4:infoe".utf8))])
         XCTAssertEqual(SharedLinks.take(from: folder), [])
+
+        // What build 6 saved still arrives after an update.
+        try JSONEncoder().encode(magnet).write(to: folder.appending(path: "1.json"))
+        XCTAssertEqual(SharedLinks.take(from: folder), [magnet])
+    }
+
+    func testOnlyFilesSmallEnoughToBeATorrentAreShared() async throws {
+        let folder = tempRoot.appending(path: "Shared", directoryHint: .isDirectory)
+        let file = tempRoot.appending(path: "movie.torrent")
+        try Data("d4:infoe".utf8).write(to: file)
+        try SharedLinks.save(torrentFile: file, in: folder)
+        XCTAssertEqual(SharedLinks.take(from: folder), [.torrent(Data("d4:infoe".utf8))])
+
+        let handle = try FileHandle(forWritingTo: file)
+        try handle.truncate(atOffset: UInt64(SharedLinks.largestTorrentFile) + 1)
+        try handle.close()
+        // A URL remembers the size it was asked for before.
+        let largeFile = URL(filePath: file.path)
+        XCTAssertThrowsError(try SharedLinks.save(torrentFile: largeFile, in: folder))
+        XCTAssertEqual(SharedLinks.take(from: folder), [])
+        do {
+            _ = try await PendingTorrentAdd.read(largeFile)
+            XCTFail("Too large to be a torrent")
+        } catch {}
+    }
+
+    func testAMagnetLinkIsFoundInSharedText() {
+        let magnet = "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=A"
+        XCTAssertEqual(SharedLinks.link(in: "Look at this:\n<\(magnet)> nice")?.absoluteString, magnet)
+        XCTAssertEqual(SharedLinks.link(in: " https://example.org/a.torrent\n")?.absoluteString, "https://example.org/a.torrent")
+        XCTAssertNil(SharedLinks.link(in: "See https://example.org for more"))
+        XCTAssertNil(SharedLinks.link(in: "Hello"))
     }
 
     @MainActor
-    func testOpenedFileCopiesAreNotLeftInTheInbox() throws {
+    func testOpenedFileCopiesAreNotLeftInTheInbox() async throws {
         let inbox = URL.documentsDirectory.appending(path: "Inbox", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: inbox, withIntermediateDirectories: true)
         let copy = inbox.appending(path: "\(UUID().uuidString).torrent")
@@ -556,13 +596,13 @@ final class TransmissionBridgeTests: XCTestCase {
 
         let store = TransmissionStore(demoMode: true)
         store.showAddOptionsSheet = true
-        store.handleIncomingURL(copy)
+        await store.openTorrentFile(copy)
         XCTAssertEqual(store.pendingAdd?.name, "note.txt")
         XCTAssertFalse(FileManager.default.fileExists(atPath: copy.path))
     }
 
     @MainActor
-    func testOpeningATorrentOnlyDeletesAcceptedInboxCopies() throws {
+    func testOpeningATorrentOnlyDeletesAcceptedInboxCopies() async throws {
         let documents = URL.documentsDirectory
         let folder = documents.appending(path: "Downloads/\(UUID().uuidString)", directoryHint: .isDirectory)
         let inboxes = [folder.appending(path: "Inbox"), documents.appending(path: "Inbox")]
@@ -579,9 +619,9 @@ final class TransmissionBridgeTests: XCTestCase {
 
         let store = TransmissionStore(demoMode: true)
         store.showAddOptionsSheet = true
-        store.handleIncomingURL(download)
+        await store.openTorrentFile(download)
         XCTAssertEqual(store.pendingAdd?.name, "note.txt")
-        store.handleIncomingURL(unreadable)
+        await store.openTorrentFile(unreadable)
         XCTAssertTrue(FileManager.default.fileExists(atPath: download.path))
         XCTAssertTrue(FileManager.default.fileExists(atPath: unreadable.path))
     }
@@ -589,6 +629,45 @@ final class TransmissionBridgeTests: XCTestCase {
     private func downloading(_ id: Int, left: UInt64, peers: Int = 0) -> TorrentItem {
         TorrentItem(id: id, hashString: "\(id)", name: "File \(id)", status: .downloading, totalSize: 100, sizeWhenDone: 100, leftUntilDone: left,
                     percentComplete: 0, percentDone: 0, peersConnected: peers)
+    }
+
+    @MainActor
+    func testOnlyADownloadThatJustRanCountsAsFailed() {
+        func item(_ id: Int, status: TorrentStatusKind, errorType: Int = 0, left: UInt64 = 50) -> TorrentItem {
+            TorrentItem(id: id, hashString: "\(id)", name: "File \(id)", errorString: errorType == 0 ? "" : "No space left on device",
+                        status: status, errorType: errorType, totalSize: 100, sizeWhenDone: 100, leftUntilDone: left,
+                        percentComplete: left == 0 ? 1 : 0.5, percentDone: left == 0 ? 1 : 0.5)
+        }
+        let before = [item(1, status: .downloading), item(2, status: .stopped, errorType: 3), item(3, status: .downloading), item(4, status: .seeding, left: 0)]
+        let after = [
+            item(1, status: .stopped, errorType: 3), item(2, status: .stopped, errorType: 3),
+            item(3, status: .downloading, errorType: 2), item(4, status: .stopped, errorType: 3, left: 0),
+        ]
+        XCTAssertEqual(TransmissionStore.failedDownloads(in: after, since: before).map(\.id), [1])
+        XCTAssertEqual(TransmissionStore.failedDownloads(in: after, since: after).map(\.id), [])
+    }
+
+    func testAClosedFolderHidesEverythingInIt() {
+        func file(_ id: Int, _ name: String) -> TorrentFileItem {
+            TorrentFileItem(id: id, name: name, length: 1, have: 0, progress: 0, priority: .normal, wanted: true)
+        }
+        let tree = FileTreeNode.buildTree(from: [file(0, "a/b/one"), file(1, "a/two"), file(2, "three")])
+        XCTAssertEqual(tree.rows(collapsed: []).map(\.node.name), ["a", "b", "one", "two", "three"])
+        XCTAssertEqual(tree.rows(collapsed: []).map(\.depth), [0, 1, 2, 1, 0])
+        XCTAssertEqual(tree.rows(collapsed: ["dir-a"]).map(\.node.name), ["a", "three"])
+    }
+
+    /// An address can lead to the download itself instead of its torrent file.
+    func testAnAddressIsNotReadPastTheSizeOfATorrentFile() async throws {
+        let server = try RangeServer(contents: Data(count: PendingTorrentAdd.largestTorrentFile + 1))
+        let port = try await server.start()
+        defer { server.stop() }
+        do {
+            _ = try await PendingTorrentAdd(address: "http://127.0.0.1:\(port)/file.bin")
+            XCTFail("A file this large is not a torrent file")
+        } catch {
+            XCTAssertEqual(error.localizedDescription, AddProblem.notATorrent.localizedDescription)
+        }
     }
 
     func testStalledDownloadsDoNotCountAsMoving() {
@@ -612,6 +691,16 @@ final class TransmissionBridgeTests: XCTestCase {
         var results: [Bool] = []
         func updateTitle(_ title: String, subtitle: String) { titles.append(title) }
         func setTaskCompleted(success: Bool) { results.append(success) }
+    }
+
+    @MainActor
+    func testABackgroundDownloadStoppedByAnErrorIsReportedAsFailed() {
+        let task = FakeTask()
+        let download = BackgroundDownload(task: task)
+        let item = downloading(1, left: 40)
+        download.update(downloads: [item], all: [item], speed: 5)
+        download.end(failed: true)
+        XCTAssertEqual(task.results, [false])
     }
 
     @MainActor
@@ -811,7 +900,7 @@ final class TransmissionBridgeTests: XCTestCase {
         XCTAssertTrue(created)
         let (id, percent) = try await addUsingFiles(Data(contentsOf: torrent), in: folder)
         XCTAssertEqual(percent, 100)
-        func fileNames() -> [String] { bridge.files(forTorrentId: id).map { TorrentFileItem(snapshot: $0).name } }
+        func fileNames() -> [String] { bridge.files(forTorrentId: id, limit: .max).map { TorrentFileItem(snapshot: $0).name } }
 
         let clash = await bridge.rename(id, oldPath: "mine.txt", newName: "other.txt")
         XCTAssertNotNil(clash)
@@ -1068,20 +1157,14 @@ final class TransmissionBridgeTests: XCTestCase {
         XCTAssertTrue(TorrentItem(snapshot: transfer).isComplete)
     }
 
-    /// Remote Access asks nobody, and can check or start a transfer that waits for an answer in the app.
+    /// Talks to the engine as a browser or another app does.
     @MainActor
-    func testRemoteAccessCannotReachFilesThatWereThereBefore() async throws {
-        let downloads = tempRoot.appending(path: "downloads", directoryHint: .isDirectory)
-        let file = downloads.appending(path: "a.bin")
-        let mine = Data("mine".utf8)
-        try mine.write(to: file)
-        let settings = bridge.sessionSettings()
-        settings.rpcEnabled = true
-        settings.rpcPort = UInt16.random(in: 20_000...40_000)
-        bridge.applySessionSettings(settings)
+    private final class RemoteAccess {
+        private let url: URL
+        private var session = ""
 
-        let url = try XCTUnwrap(URL(string: "http://127.0.0.1:\(settings.rpcPort)/transmission/rpc"))
-        var session = ""
+        init(url: URL) { self.url = url }
+
         func call(_ method: String, _ arguments: [String: Any], succeeds: Bool = true) async throws {
             var request = URLRequest(url: url)
             request.httpMethod = "POST"
@@ -1100,23 +1183,60 @@ final class TransmissionBridgeTests: XCTestCase {
             }
             XCTFail("Remote Access refused \(method)")
         }
+    }
+
+    /// The add screen applies these, and Remote Access doesn't show it.
+    @MainActor
+    func testTransfersAddedRemotelyGetTheUsualSettings() async throws {
+        let store = try realStore()
+        store.editableSettings.rpcEnabled = true
+        store.editableSettings.rpcPort = Int.random(in: 20_000...40_000)
+        await store.waitForSettings()
+        let copies = tempRoot.appending(path: "Copies", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: copies, withIntermediateDirectories: true)
+        store.defaultCopyFolder = try CopyFolder(url: copies)
+        store.removeWhenFinishedSeedingDefault = true
+
+        let remote = RemoteAccess(url: try XCTUnwrap(URL(string: "http://127.0.0.1:\(store.settings.rpcPort)/transmission/rpc")))
+        let added = torrent(name: "a.bin", contents: sample(seed: 0))
+        try await remote.call("torrent-add", ["metainfo": added.base64EncodedString(), "paused": true])
+        try await waitUntil { !store.torrents.isEmpty }
+        let item = try XCTUnwrap(store.torrents.first)
+        try await waitUntil { store.finishedCopies.folder(for: item.hashString) != nil }
+        XCTAssertTrue(store.shouldRemoveWhenFinishedSeeding(for: item))
+    }
+
+    /// Remote Access asks nobody, and can check or start a transfer that waits for an answer in the app.
+    @MainActor
+    func testRemoteAccessCannotReachFilesThatWereThereBefore() async throws {
+        let downloads = tempRoot.appending(path: "downloads", directoryHint: .isDirectory)
+        let file = downloads.appending(path: "a.bin")
+        let mine = Data("mine".utf8)
+        try mine.write(to: file)
+        let settings = bridge.sessionSettings()
+        settings.rpcEnabled = true
+        settings.rpcPort = UInt16.random(in: 20_000...40_000)
+        bridge.applySessionSettings(settings)
+
+        let url = try XCTUnwrap(URL(string: "http://127.0.0.1:\(settings.rpcPort)/transmission/rpc"))
+        let remote = RemoteAccess(url: url)
 
         let magnet = String(repeating: "ab", count: 20)
-        try await call("torrent-add", ["filename": "magnet:?xt=urn:btih:\(magnet)", "paused": true])
+        try await remote.call("torrent-add", ["filename": "magnet:?xt=urn:btih:\(magnet)", "paused": true])
         XCTAssertEqual(magnetMarks(), [magnet])
-        try await call("torrent-remove", ["ids": [magnet]])
+        try await remote.call("torrent-remove", ["ids": [magnet]])
         XCTAssertEqual(magnetMarks(), [])
         try await waitUntil { self.bridge.allTorrents().isEmpty }
 
         let added = torrent(name: "a.bin", contents: sample(seed: 0))
-        try await call("torrent-add", ["metainfo": added.base64EncodedString(), "download-dir": downloads.path, "paused": false])
+        try await remote.call("torrent-add", ["metainfo": added.base64EncodedString(), "download-dir": downloads.path, "paused": false])
         let id = try XCTUnwrap(bridge.allTorrents().first).torrentId
         XCTAssertEqual(bridge.torrent(withId: id)?.downloadDir, downloads.appending(path: "a 2").path)
 
         let percent = try await check(id, in: downloads)
         XCTAssertLessThan(percent, 100)
-        try await call("torrent-verify", ["ids": [id]])
-        try await call("torrent-start-now", ["ids": [id]])
+        try await remote.call("torrent-verify", ["ids": [id]])
+        try await remote.call("torrent-start-now", ["ids": [id]])
         try await waitUntil { self.bridge.torrent(withId: id).map { TorrentItem(snapshot: $0).status == .downloading } == true }
         XCTAssertEqual(try Data(contentsOf: file), mine)
         XCTAssertFalse(FileManager.default.fileExists(atPath: file.path + ".part"))
@@ -1125,7 +1245,7 @@ final class TransmissionBridgeTests: XCTestCase {
         let taken = downloads.appending(path: "a 2/taken.bin")
         try FileManager.default.createDirectory(at: taken.deletingLastPathComponent(), withIntermediateDirectories: true)
         try mine.write(to: taken)
-        try await call("torrent-rename-path", ["ids": [id], "path": "a.bin", "name": "taken.bin"], succeeds: false)
+        try await remote.call("torrent-rename-path", ["ids": [id], "path": "a.bin", "name": "taken.bin"], succeeds: false)
         XCTAssertEqual(bridge.torrent(withId: id)?.name, "a.bin")
         XCTAssertEqual(try Data(contentsOf: taken), mine)
     }
@@ -1333,6 +1453,161 @@ final class TransmissionBridgeTests: XCTestCase {
         XCTAssertFalse(copies.isWaiting("a"), "A finished copy must not be made twice")
     }
 
+    /// A store with an engine and settings of its own.
+    @MainActor
+    private func realStore() throws -> TransmissionStore {
+        let suite = "store-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let folder = tempRoot.appending(path: suite, directoryHint: .isDirectory)
+        for name in ["Transmission", "Downloads"] {
+            try FileManager.default.createDirectory(at: folder.appending(path: name), withIntermediateDirectories: true)
+        }
+        let store = TransmissionStore(demoMode: false, testFolder: folder, defaults: defaults)
+        addTeardownBlock { @MainActor in
+            store.shutdownEngine()
+            defaults.removePersistentDomain(forName: suite)
+        }
+        store.editableSettings.portForwardingEnabled = false
+        return store
+    }
+
+    /// Adds a transfer without the options sheet and returns its hash.
+    @MainActor
+    private func add(_ name: String, _ contents: Data, to store: TransmissionStore, starts: Bool, copyTo folder: URL? = nil, byHand: Bool = false) throws -> String {
+        let pending = try PendingTorrentAdd(torrent: torrent(name: name, contents: contents), sourceFileURL: nil)
+        XCTAssertTrue(store.confirmAdd(
+            pending, unwantedFileIndexes: [], groupID: nil, priority: .normal, startImmediately: starts,
+            copyFolder: try folder.map { try CopyFolder(url: $0) }, trashSourceFile: false, byHand: byHand
+        ))
+        return pending.hashString
+    }
+
+    @MainActor
+    func testPauseAllAndStartAllReachEveryTransfer() async throws {
+        let store = try realStore()
+        for seed in 1...3 { _ = try add("\(seed).bin", sample(seed: seed), to: store, starts: false) }
+        store.refreshSnapshot()
+        XCTAssertEqual(store.torrents.count, 3)
+        store.startAll()
+        try await waitUntil { store.refreshSnapshot(); return store.torrents.allSatisfy { $0.status.isActive } }
+        store.pauseAll()
+        try await waitUntil { store.refreshSnapshot(); return store.torrents.allSatisfy { $0.status == .stopped } }
+    }
+
+    @MainActor
+    func testARuleOnlyResumesWhatItPaused() async throws {
+        let store = try realStore()
+        store.usageRules[.cellular] = .pause
+        let running = try add("running.bin", sample(seed: 1), to: store, starts: true)
+        let paused = try add("paused.bin", sample(seed: 2), to: store, starts: false)
+        func isActive(_ hash: String) -> Bool {
+            store.refreshSnapshot()
+            return store.torrents.first { $0.hashString == hash }?.status.isActive ?? false
+        }
+        store.connectionChanged(isOnline: true, conditions: [])
+        try await waitUntil { isActive(running) }
+
+        store.connectionChanged(isOnline: true, conditions: [.cellular])
+        try await waitUntil { !isActive(running) }
+        XCTAssertEqual(store.torrents.first { $0.hashString == running }?.heldBy, .cellular)
+        XCTAssertNil(store.torrents.first { $0.hashString == paused }?.heldBy)
+
+        store.connectionChanged(isOnline: true, conditions: [])
+        try await waitUntil { isActive(running) }
+        XCTAssertFalse(isActive(paused), "Someone paused this one")
+    }
+
+    /// At launch the app doesn't know the connection for a moment.
+    @MainActor
+    func testLowPowerModePausesBeforeTheConnectionIsKnown() async throws {
+        let store = try realStore()
+        store.usageRules[.lowPowerMode] = .pause
+        let hash = try add("a.bin", sample(seed: 1), to: store, starts: true)
+        func item() -> TorrentItem? {
+            store.refreshSnapshot()
+            return store.torrents.first { $0.hashString == hash }
+        }
+        try await waitUntil { item()?.status.isActive == true }
+        store.testLowPowerMode = true
+        try await waitUntil { item()?.status == .stopped }
+        XCTAssertEqual(item()?.heldBy, .lowPowerMode)
+
+        store.testLowPowerMode = false
+        XCTAssertEqual(item()?.status, .stopped, "The connection could be cellular")
+        store.connectionChanged(isOnline: true, conditions: [])
+        try await waitUntil { item()?.status.isActive == true }
+    }
+
+    @MainActor
+    func testATransferStartedByHandIgnoresTheRuleThatPausesTheOthers() async throws {
+        let store = try realStore()
+        store.usageRules[.cellular] = .pause
+        store.connectionChanged(isOnline: true, conditions: [.cellular])
+        let automatic = try add("automatic.bin", sample(seed: 1), to: store, starts: true)
+        let chosen = try add("chosen.bin", sample(seed: 2), to: store, starts: true, byHand: true)
+        func status(_ hash: String) -> TorrentStatusKind? {
+            store.refreshSnapshot()
+            return store.torrents.first { $0.hashString == hash }?.status
+        }
+        try await waitUntil { status(automatic) == .stopped && status(chosen)?.isActive == true }
+    }
+
+    /// Settings reach the engine a moment later, and the last value has to win.
+    @MainActor
+    func testTheLastOfSeveralQuickSettingsWins() async throws {
+        let store = try realStore()
+        for limit in 101...120 { store.editableSettings.altSpeedDownKBps = limit }
+        XCTAssertEqual(store.settings.altSpeedDownKBps, 120)
+        await store.waitForSettings()
+        XCTAssertEqual(store.settings.altSpeedDownKBps, 120)
+        XCTAssertEqual(store.engineSettings?.altSpeedDownKBps, 120)
+    }
+
+    /// Removing a transfer gives up a copy that isn't finished.
+    @MainActor
+    func testATransferIsOnlyRemovedOnceItIsCopied() async throws {
+        let store = try realStore()
+        let contents = sample(seed: 1)
+        let target = tempRoot.appending(path: "Copies", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
+        store.removeWhenFinishedSeedingDefault = true
+        let hash = try add("song.bin", contents, to: store, starts: false, copyTo: target)
+        let id = try XCTUnwrap(store.addedTorrentID)
+        try contents.write(to: store.defaultDownloadDirectoryURL.appending(path: "song.bin"))
+        store.verifyTorrent(id)
+        try await waitUntil { store.refreshSnapshot(); return store.torrents.first?.isComplete ?? false }
+        store.startTorrent(id)
+        try await waitUntil { store.refreshSnapshot(); return store.torrents.first?.status == .seeding }
+        // Starting a transfer that is past its ratio turns the ratio off, so the limit comes later.
+        store.editableSettings.ratioLimited = true
+        store.editableSettings.ratioLimit = 0
+        try await waitUntil { store.refreshSnapshot(); return store.torrents.isEmpty }
+        XCTAssertNil(store.finishedCopies.folder(for: hash))
+        XCTAssertEqual(try Data(contentsOf: target.appending(path: "song.bin")), contents)
+    }
+
+    @MainActor
+    func testADownloadThatSkippedTheSheetWarnsOnceWhenItDoesNotFit() throws {
+        let store = try realStore()
+        store.showAddOptionsSheet = false
+        store.editableSettings.startAddedTorrents = false
+        // Leaves half a file of room.
+        store.testFreeSpace = 20_000
+
+        store.offer(try PendingTorrentAdd(torrent: torrent(name: "small.bin", contents: sample(seed: 1).prefix(16_384))))
+        XCTAssertNil(store.activeAlertMessage)
+        store.offer(try PendingTorrentAdd(torrent: torrent(name: "large.bin", contents: sample(seed: 2))))
+        XCTAssertTrue(store.activeAlertMessage?.contains("large.bin") ?? false)
+        store.activeAlertMessage = nil
+        store.refreshSnapshot()
+        XCTAssertNil(store.activeAlertMessage)
+
+        // The options sheet has already said so.
+        _ = try add("chosen.bin", sample(seed: 3), to: store, starts: false)
+        store.refreshSnapshot()
+        XCTAssertNil(store.activeAlertMessage)
+    }
+
     @MainActor
     func testACopyIsRememberedAndOnlyCountsWhileItIsComplete() async throws {
         let suite = "copies-\(UUID().uuidString)"
@@ -1468,7 +1743,6 @@ final class TransmissionBridgeTests: XCTestCase {
         for enabled in [false, true, false] {
             let settings = bridge.sessionSettings()
             settings.dhtEnabled = enabled
-            settings.lpdEnabled = enabled
             settings.portForwardingEnabled = enabled
             settings.peerPort = enabled ? 51413 : 51414
             settings.downloadQueueSize = enabled ? 3 : 4
@@ -1476,7 +1750,6 @@ final class TransmissionBridgeTests: XCTestCase {
 
             let reloaded = bridge.sessionSettings()
             XCTAssertEqual(reloaded.dhtEnabled, enabled)
-            XCTAssertEqual(reloaded.lpdEnabled, enabled)
             XCTAssertEqual(reloaded.portForwardingEnabled, enabled)
             XCTAssertEqual(reloaded.peerPort, enabled ? 51413 : 51414)
             XCTAssertEqual(reloaded.downloadQueueSize, enabled ? 3 : 4)
@@ -1596,6 +1869,11 @@ private final class RangeServer: Sendable {
             let request = received + String(decoding: data ?? Data(), as: UTF8.self)
             guard request.hasSuffix("\r\n\r\n") else {
                 if isDone || error != nil { connection.cancel() } else { answer(connection, received: request) }
+                return
+            }
+            guard request.localizedCaseInsensitiveContains("range:") else {
+                let head = "HTTP/1.1 200 OK\r\nContent-Length: \(contents.count)\r\n\r\n"
+                connection.send(content: Data(head.utf8) + contents, completion: .idempotent)
                 return
             }
             guard let match = request.firstMatch(of: /bytes=(\d+)-(\d+)/),

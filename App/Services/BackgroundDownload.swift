@@ -167,12 +167,15 @@ final class BackgroundDownload {
     }
 
     /// iOS shows an unsuccessful task as failed. Nothing has failed when a download only pauses.
-    func end(pausedBecause pause: BackgroundPause? = nil) {
+    /// - Parameter failed: Whether an error on this device, such as a full disk, stopped a download.
+    func end(pausedBecause pause: BackgroundPause? = nil, failed: Bool = false) {
         guard !isEnded else { return }
         isEnded = true
         if pause != nil {
             task.updateTitle(String(localized: "Paused in the background"), subtitle: String(localized: "Open Transmission to continue"))
+        } else if failed {
+            task.updateTitle(String(localized: "Download Stopped"), subtitle: String(localized: "Open Transmission to see why"))
         }
-        task.setTaskCompleted(success: true)
+        task.setTaskCompleted(success: !failed)
     }
 }

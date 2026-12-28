@@ -2,6 +2,7 @@ import SwiftUI
 
 struct GroupsSettingsView: View {
     @Environment(TransmissionStore.self) private var store
+    @State private var pendingDeletion: TransferGroup?
     @State private var editingGroup: TransferGroup? = nil
 
     var body: some View {
@@ -26,7 +27,7 @@ struct GroupsSettingsView: View {
                             }
                         }
                         Spacer()
-                        Image(systemName: "chevron.right")
+                        Image(systemName: "chevron.forward")
                             .font(.caption)
                             .foregroundStyle(.tertiary)
                     }
@@ -35,7 +36,7 @@ struct GroupsSettingsView: View {
                 .buttonStyle(.plain)
             }
             .onDelete { offsets in
-                store.groups.remove(atOffsets: offsets)
+                pendingDeletion = offsets.first.map { store.groups[$0] }
             }
             .onMove { from, to in
                 store.groups.move(fromOffsets: from, toOffset: to)
@@ -44,7 +45,7 @@ struct GroupsSettingsView: View {
         .overlay {
             if store.groups.isEmpty {
                 ContentUnavailableView {
-                    Label("No Groups", systemImage: "pin")
+                    Label("No Groups", systemImage: "tag")
                 } description: {
                     Text("Groups sort transfers by color. A group can have its own download folder and pick its transfers by itself.")
                 } actions: {
@@ -54,6 +55,12 @@ struct GroupsSettingsView: View {
             }
         }
         .settingsPageTitle(.groups)
+        .alert("Delete This Group?", item: $pendingDeletion) { group in
+            Button("Delete", role: .destructive) { withAnimation { store.groups.removeAll { $0.id == group.id } } }
+            Button("Cancel", role: .cancel) {}
+        } message: { group in
+            Text("“\(group.name)” and its rules are deleted. Its transfers and their files stay.")
+        }
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 if !store.groups.isEmpty { EditButton() }

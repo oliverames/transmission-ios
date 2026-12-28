@@ -64,11 +64,11 @@ struct NetworkSettingsView: View {
                 Text("Checking…")
             }
         case .open:
-            portResult("Port Open", icon: "checkmark.circle.fill", color: TransmissionTheme.seedingGreen)
+            portResult("Port Open", icon: "checkmark.circle.fill", color: TransmissionTheme.seedingText)
         case .closed:
-            portResult("Port Closed", icon: "xmark.circle.fill", color: TransmissionTheme.errorRed)
+            portResult("Port Closed", icon: "xmark.circle.fill", color: TransmissionTheme.errorText)
         case .error:
-            portResult("Check Failed", icon: "exclamationmark.triangle.fill", color: TransmissionTheme.checkingYellow)
+            portResult("Check Failed", icon: "exclamationmark.triangle.fill", color: TransmissionTheme.checkingText)
         case .unknown:
             EmptyView()
         }

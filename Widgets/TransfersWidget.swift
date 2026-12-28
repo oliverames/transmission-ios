@@ -5,6 +5,14 @@ import WidgetKit
 private struct TransfersEntry: TimelineEntry {
     let date: Date
     let snapshot: TransfersSnapshot?
+
+    /// The app updates the widget at least every 30 minutes while something moves. Later than this, iOS has closed it.
+    static let freshFor: TimeInterval = 45 * 60
+
+    var isOutdated: Bool {
+        guard let snapshot, snapshot.downloadingCount + snapshot.seedingCount > 0 else { return false }
+        return date >= snapshot.updatedAt.addingTimeInterval(Self.freshFor)
+    }
 }
 
 private struct TransfersProvider: TimelineProvider {
@@ -16,9 +24,14 @@ private struct TransfersProvider: TimelineProvider {
         completion(TransfersEntry(date: .now, snapshot: context.isPreview ? .sample : .load()))
     }
 
-    /// The app reloads the widget when something changes, so there is nothing to schedule.
+    /// The app reloads the widget when something changes. The second entry is for when it no longer can.
     func getTimeline(in context: Context, completion: @escaping (Timeline<TransfersEntry>) -> Void) {
-        completion(Timeline(entries: [TransfersEntry(date: .now, snapshot: .load())], policy: .never))
+        let now = TransfersEntry(date: .now, snapshot: .load())
+        var entries = [now]
+        if let snapshot = now.snapshot, !now.isOutdated {
+            entries.append(TransfersEntry(date: snapshot.updatedAt.addingTimeInterval(TransfersEntry.freshFor), snapshot: snapshot))
+        }
+        completion(Timeline(entries: entries, policy: .never))
     }
 }
 
@@ -27,7 +40,7 @@ struct TransfersWidget: Widget {
 
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: Self.kind, provider: TransfersProvider()) { entry in
-            TransfersWidgetView(snapshot: entry.snapshot ?? TransfersSnapshot(), isAvailable: entry.snapshot != nil)
+            TransfersWidgetView(snapshot: entry.snapshot ?? TransfersSnapshot(), isAvailable: entry.snapshot != nil, isOutdated: entry.isOutdated)
                 .containerBackground(.background, for: .widget)
         }
         .configurationDisplayName("Transfers")
@@ -39,12 +52,17 @@ struct TransfersWidget: Widget {
 private struct TransfersWidgetView: View {
     let snapshot: TransfersSnapshot
     let isAvailable: Bool
+    let isOutdated: Bool
     @Environment(\.widgetFamily) private var family
 
     private var lead: TransfersSnapshot.Transfer? { snapshot.transfers.first }
 
     private var summary: String {
         guard isAvailable else { return "Transmission" }
+        if isOutdated {
+            let time = snapshot.updatedAt.formatted(date: .omitted, time: .shortened)
+            return String(localized: "Updated \(time)", comment: "When a widget last had news from the app.")
+        }
         if snapshot.downloadingCount > 0 { return String(localized: "\(snapshot.downloadingCount) downloading") }
         if snapshot.seedingCount > 0 { return String(localized: "\(snapshot.seedingCount) seeding") }
         return snapshot.totalCount == 0 ? String(localized: "No transfers") : String(localized: "All paused")
@@ -54,7 +72,7 @@ private struct TransfersWidgetView: View {
         switch family {
         case .accessoryInline:
             Label(
-                snapshot.downloadingCount > 0 ? "\(summary) • \(wholePercent(snapshot.overallProgress))" : summary,
+                snapshot.downloadingCount > 0 && !isOutdated ? "\(summary) • \(wholePercent(snapshot.overallProgress))" : summary,
                 systemImage: "arrow.up.arrow.down"
             )
         case .accessoryCircular:
@@ -81,13 +99,18 @@ private struct TransfersWidgetView: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            .widgetURL(TransferLink.url(for: lead?.id))
         case .systemMedium:
             VStack(alignment: .leading, spacing: 8) {
                 header
                 if snapshot.transfers.isEmpty {
                     emptyMessage
                 } else {
-                    ForEach(snapshot.transfers.prefix(3)) { TransferLine(transfer: $0) }
+                    ForEach(snapshot.transfers.prefix(3)) { transfer in
+                        if let url = TransferLink.url(for: transfer.id) {
+                            Link(destination: url) { TransferLine(transfer: transfer) }
+                        }
+                    }
                 }
                 Spacer(minLength: 0)
             }
@@ -104,6 +127,7 @@ private struct TransfersWidgetView: View {
                     emptyMessage
                 }
             }
+            .widgetURL(TransferLink.url(for: lead?.id))
         }
     }
 
@@ -209,6 +233,7 @@ struct PauseAllControl: ControlWidget {
 #Preview("Small", as: .systemSmall) { TransfersWidget() } timeline: {
     TransfersEntry(date: .now, snapshot: .sample)
     TransfersEntry(date: .now, snapshot: .init())
+    TransfersEntry(date: .now.addingTimeInterval(3600), snapshot: .sample)
 }
 
 #Preview("Medium", as: .systemMedium) { TransfersWidget() } timeline: {

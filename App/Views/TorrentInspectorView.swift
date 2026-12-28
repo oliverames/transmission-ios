@@ -44,11 +44,32 @@ struct TorrentInspectorView: View {
     @State private var newTrackerURL = ""
     @State private var isShowingEditTrackers = false
     @State private var editableTrackerText = ""
+    @State private var trackerListWasRefused = false
     @State private var pendingRename: RenameRequest? = nil
     @State private var fileFilter = ""
+    @State private var collapsedFolders: Set<String> = []
     @State private var previewedFile: PreviewedFile?
     @State private var unshownFile: PreviewedFile?
     @State private var sharedFile: PreviewedFile?
+    @State private var details = TransferDetails()
+    @Environment(\.scenePhase) private var scenePhase
+
+    private var request: TransferDetails.Request {
+        .init(
+            transferID: torrentID, tab: store.inspectorTab, pieces: showsPiecesMap ? piecesMode : nil,
+            fileFilter: fileFilter, changeCount: store.changeCount, isOnScreen: scenePhase != .background
+        )
+    }
+
+    /// Reads the open section now, after every command, and then as often as it can change.
+    private func readDetails() async {
+        while request.isOnScreen, !Task.isCancelled {
+            let new = await store.details(request)
+            guard !Task.isCancelled else { return }
+            if new != details { details = new }
+            try? await Task.sleep(for: .seconds(item?.status.isActive == true ? 1 : 5))
+        }
+    }
 
     private var item: TorrentItem? {
         store.torrents.first { $0.id == torrentID }
@@ -118,10 +139,12 @@ struct TorrentInspectorView: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                 Button("Add") {
-                    if !store.addTracker(newTrackerURL, for: item.id) {
+                    if store.addTracker(newTrackerURL, for: item.id) {
+                        newTrackerURL = ""
+                    } else {
+                        // The address stays for the next try.
                         store.activeAlertMessage = String(localized: "That tracker was not added. Its address must start with http, https or udp.")
                     }
-                    newTrackerURL = ""
                 }
                 Button("Cancel", role: .cancel) { newTrackerURL = "" }
             } message: {
@@ -134,6 +157,12 @@ struct TorrentInspectorView: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .padding(.horizontal)
+                        if trackerListWasRefused {
+                            Text("The trackers were not changed. Every address must be complete and start with http, https or udp.")
+                                .font(.caption)
+                                .foregroundStyle(TransmissionTheme.errorText)
+                                .padding(.horizontal)
+                        }
                         TextEditor(text: $editableTrackerText)
                             .font(.system(.callout, design: .monospaced))
                             .textInputAutocapitalization(.never)
@@ -148,16 +177,17 @@ struct TorrentInspectorView: View {
                         }
                         ToolbarItem(placement: .confirmationAction) {
                             Button("Save") {
-                                store.setTrackerList(editableTrackerText, for: item.id)
-                                isShowingEditTrackers = false
+                                trackerListWasRefused = !store.setTrackerList(editableTrackerText, for: item.id)
+                                if !trackerListWasRefused { isShowingEditTrackers = false }
                             }
                             .fontWeight(.semibold)
                         }
                     }
                 }
             }
+            .task(id: request) { await readDetails() }
             .modifier(RenameAlert(request: $pendingRename))
-            .fullScreenCover(item: $previewedFile) { file in
+            .fullScreenCover(item: $previewedFile, onDismiss: FilePreview.removeTextCopies) { file in
                 FilePreview(url: file.url).ignoresSafeArea()
             }
             .alert("iOS Can't Show This File", item: $unshownFile) { file in
@@ -209,7 +239,7 @@ struct TorrentInspectorView: View {
             if item.hasFileError {
                 Text(item.statusLine)
                     .font(.subheadline)
-                    .foregroundStyle(TransmissionTheme.errorRed)
+                    .foregroundStyle(TransmissionTheme.errorText)
             } else {
                 searchNote(item)
             }
@@ -296,7 +326,7 @@ struct TorrentInspectorView: View {
             Label(TRFormat.compactSpeed(speed), systemImage: item.isComplete ? "arrow.up" : "arrow.down")
                 .labelStyle(CompactSpeedLabelStyle())
                 .font(.headline.monospacedDigit())
-                .foregroundStyle(item.isComplete ? TransmissionTheme.seedingGreen : TransmissionTheme.downloadingBlue)
+                .foregroundStyle(item.isComplete ? TransmissionTheme.seedingText : TransmissionTheme.downloadingText)
                 .accessibilityLabel(item.isComplete
                     ? "Upload speed \(TRFormat.compactSpeed(speed))"
                     : "Download speed \(TRFormat.compactSpeed(speed))")
@@ -389,9 +419,7 @@ struct TorrentInspectorView: View {
     }
 
     private func filesSummary(_ item: TorrentItem) -> some View {
-        let files = store.files(for: item.id)
-
-        return VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 12) {
             Button {
                 store.inspectorTab = .files
             } label: {
@@ -399,7 +427,7 @@ struct TorrentInspectorView: View {
                     Text("Files")
                         .font(.subheadline.weight(.semibold))
                     Spacer()
-                    Text("\(files.count) files")
+                    Text("\(item.fileCount) files")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     Image(systemName: "chevron.forward")
@@ -412,7 +440,7 @@ struct TorrentInspectorView: View {
             .buttonStyle(.plain)
             .accessibilityLabel("All Files")
 
-            ForEach(files.prefix(3)) { file in
+            ForEach(details.firstFiles ?? []) { file in
                 VStack(alignment: .leading, spacing: 5) {
                     HStack(alignment: .firstTextBaseline) {
                         Text(file.displayName)
@@ -458,7 +486,7 @@ struct TorrentInspectorView: View {
                     }
                     if !showsPiecesMap {
                         MiniPiecesBarView(
-                            completeness: store.pieceCompleteness(for: item.id, cellCount: 90),
+                            completeness: details.completeness,
                             tintColor: item.barColor
                         )
                         .frame(height: 16)
@@ -475,8 +503,8 @@ struct TorrentInspectorView: View {
                 PiecesMapView(
                     torrentID: item.id,
                     pieceCount: Int(item.pieceCount),
-                    completeness: store.pieceCompleteness(for: item.id, cellCount: 324),
-                    availability: store.pieceAvailability(for: item.id, cellCount: 324),
+                    completeness: details.completeness,
+                    availability: details.availability,
                     mode: $piecesMode
                 )
             }
@@ -498,81 +526,13 @@ struct TorrentInspectorView: View {
 
             let samples = store.torrentSpeedHistory[item.id] ?? []
             VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Text("Transfer Speed")
-                        .font(.subheadline.weight(.semibold))
-                    Spacer()
-                    HStack(spacing: 12) {
-                        HStack(spacing: 4) {
-                            Circle().fill(TransmissionTheme.downloadingBlue).frame(width: 7, height: 7)
-                            Text("Down")
-                        }
-                        HStack(spacing: 4) {
-                            Circle().fill(TransmissionTheme.seedingGreen).frame(width: 7, height: 7)
-                            Text("Up")
-                        }
-                    }
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                }
+                SpeedChartHeader(title: "Transfer Speed")
 
                 if samples.count >= 2 {
-                    Chart {
-                        ForEach(samples) { s in
-                            AreaMark(
-                                x: .value("Time", s.timestamp),
-                                y: .value("Download", Double(s.downloadBytesPerSec) / 1_000_000.0),
-                                series: .value("Series", "DownloadArea"),
-                                stacking: .unstacked
-                            )
-                            .foregroundStyle(
-                                LinearGradient(
-                                    colors: [TransmissionTheme.downloadingBlue.opacity(0.24), TransmissionTheme.downloadingBlue.opacity(0.02)],
-                                    startPoint: .top,
-                                    endPoint: .bottom
-                                )
-                            )
-                            .interpolationMethod(.monotone)
-
-                            LineMark(
-                                x: .value("Time", s.timestamp),
-                                y: .value("Download", Double(s.downloadBytesPerSec) / 1_000_000.0),
-                                series: .value("Series", "Download")
-                            )
-                            .foregroundStyle(TransmissionTheme.downloadingBlue)
-                            .lineStyle(StrokeStyle(lineWidth: 2.2, lineCap: .round))
-                            .interpolationMethod(.monotone)
-
-                            AreaMark(
-                                x: .value("Time", s.timestamp),
-                                y: .value("Upload", Double(s.uploadBytesPerSec) / 1_000_000.0),
-                                series: .value("Series", "UploadArea"),
-                                stacking: .unstacked
-                            )
-                            .foregroundStyle(
-                                LinearGradient(
-                                    colors: [TransmissionTheme.seedingGreen.opacity(0.20), TransmissionTheme.seedingGreen.opacity(0.02)],
-                                    startPoint: .top,
-                                    endPoint: .bottom
-                                )
-                            )
-                            .interpolationMethod(.monotone)
-
-                            LineMark(
-                                x: .value("Time", s.timestamp),
-                                y: .value("Upload", Double(s.uploadBytesPerSec) / 1_000_000.0),
-                                series: .value("Series", "Upload")
-                            )
-                            .foregroundStyle(TransmissionTheme.seedingGreen)
-                            .lineStyle(StrokeStyle(lineWidth: 2.0, lineCap: .round))
-                            .interpolationMethod(.monotone)
-                        }
-                    }
-                    .chartYAxisLabel("MB/s")
-                    .chartXAxis(.hidden)
-                    .frame(height: 150)
+                    SpeedChart(samples: samples)
+                        .frame(height: 150)
                 } else {
-                    Text("Collecting live speed telemetry…")
+                    Text("The graph starts when data moves.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, minHeight: 80)
@@ -582,50 +542,50 @@ struct TorrentInspectorView: View {
             .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
 
             infoCard(title: "Progress & Integrity") {
-                infoRow("State", item.status.label)
+                InfoRow("State", item.status.label)
                 Divider()
-                infoRow("Have", String(localized: "\(TRFormat.bytes(item.haveValid)) verified"))
+                InfoRow("Have", String(localized: "\(TRFormat.bytes(item.haveValid)) verified"))
                 Divider()
-                infoRow("Remaining", TRFormat.bytes(item.leftUntilDone))
+                InfoRow("Remaining", TRFormat.bytes(item.leftUntilDone))
                 Divider()
-                infoRow("Downloaded", TRFormat.bytes(item.downloadedEver))
+                InfoRow("Downloaded", TRFormat.bytes(item.downloadedEver))
                 Divider()
-                infoRow("Uploaded", TRFormat.bytes(item.uploadedEver))
+                InfoRow("Uploaded", TRFormat.bytes(item.uploadedEver))
                 Divider()
-                infoRow("Failed Hash", TRFormat.bytes(item.corruptEver))
+                InfoRow("Failed Hash", TRFormat.bytes(item.corruptEver))
             }
 
             infoCard(title: "Dates & Duration") {
-                infoRow("Added", item.addedDate?.formatted(date: .abbreviated, time: .shortened) ?? "-")
+                InfoRow("Added", item.addedDate?.formatted(date: .abbreviated, time: .shortened) ?? "-")
                 Divider()
-                infoRow("Completed", item.doneDate?.formatted(date: .abbreviated, time: .shortened) ?? "-")
+                InfoRow("Completed", item.doneDate?.formatted(date: .abbreviated, time: .shortened) ?? "-")
                 Divider()
-                infoRow("Last Activity", item.activityDate?.formatted(date: .abbreviated, time: .shortened) ?? "-")
+                InfoRow("Last Activity", item.activityDate?.formatted(date: .abbreviated, time: .shortened) ?? "-")
                 Divider()
-                infoRow("Downloading Time", TRFormat.duration(item.secondsDownloading))
+                InfoRow("Downloading Time", TRFormat.duration(item.secondsDownloading))
                 Divider()
-                infoRow("Seeding Time", TRFormat.duration(item.secondsSeeding))
+                InfoRow("Seeding Time", TRFormat.duration(item.secondsSeeding))
             }
 
             infoCard(title: "Torrent Info") {
-                infoRow("Pieces", item.hasMetadata ? "\(item.pieceCount.formatted()) × \(TRFormat.pieceSize(item.pieceSize))" : String(localized: "Pending metadata"))
+                InfoRow("Pieces", item.hasMetadata ? "\(item.pieceCount.formatted()) × \(TRFormat.pieceSize(item.pieceSize))" : String(localized: "Pending metadata"))
                 Divider()
-                infoRow("Total Size", TRFormat.bytes(item.totalSize))
+                InfoRow("Total Size", TRFormat.bytes(item.totalSize))
                 Divider()
-                infoRow("Selected Size", TRFormat.bytes(item.sizeWhenDone))
+                InfoRow("Selected Size", TRFormat.bytes(item.sizeWhenDone))
                 Divider()
-                infoRow("Privacy", item.isPrivate ? String(localized: "Private (DHT/PEX disabled)") : String(localized: "Public torrent"))
+                InfoRow("Privacy", item.isPrivate ? String(localized: "Private (DHT/PEX disabled)") : String(localized: "Public torrent"))
                 if !item.creator.isEmpty {
                     Divider()
-                    infoRow("Creator", item.creator)
+                    InfoRow("Creator", item.creator)
                 }
                 if let created = item.dateCreated {
                     Divider()
-                    infoRow("Created On", created.formatted(date: .abbreviated, time: .shortened))
+                    InfoRow("Created On", created.formatted(date: .abbreviated, time: .shortened))
                 }
                 if !item.source.isEmpty {
                     Divider()
-                    infoRow("Source", item.source)
+                    InfoRow("Source", item.source)
                 }
             }
 
@@ -709,10 +669,14 @@ struct TorrentInspectorView: View {
         .font(.caption.weight(.semibold))
     }
 
+    @ViewBuilder
     private func filesSection(_ item: TorrentItem) -> some View {
-        let files = store.files(for: item.id)
-        let shown = files.filter { $0.name.matchesFilter(fileFilter) }
-        let nodes = FileTreeNode.buildTree(from: shown)
+        if let files = details.files { filesList(item, files) }
+    }
+
+    private func filesList(_ item: TorrentItem, _ details: TransferDetails.Files) -> some View {
+        let (files, shown) = (details.all, details.shown)
+        let rows = details.tree.rows(collapsed: collapsedFolders)
         let size = shown.count == files.count ? item.totalSize : shown.reduce(0) { $0 + $1.length }
 
         return VStack(spacing: 12) {
@@ -746,14 +710,21 @@ struct TorrentInspectorView: View {
                 .padding(.horizontal, 4)
 
                 LazyVStack(spacing: 8) {
-                    ForEach(nodes) { node in
+                    ForEach(rows) { row in
                         FileNodeRow(
                             torrentID: item.id,
-                            node: node,
+                            node: row.node,
                             isOnlyFile: files.count == 1,
-                            depth: 0,
+                            depth: row.depth,
+                            isExpanded: !collapsedFolders.contains(row.id),
+                            onToggle: { collapsedFolders.formSymmetricDifference([row.id]) },
                             onPreview: { fileIndex in
-                                preview(fileIndex, of: item, files: files)
+                                Task { await preview(fileIndex, of: item, files: files) }
+                            },
+                            onShare: { fileIndex in
+                                if let file = files.first(where: { $0.id == fileIndex }), let url = url(of: file, in: item) {
+                                    sharedFile = PreviewedFile(url: url)
+                                }
                             },
                             onCheckOnly: { indexes in
                                 let others = Set(files.map(\.id)).subtracting(indexes)
@@ -770,19 +741,22 @@ struct TorrentInspectorView: View {
         }
     }
 
-    private func preview(_ index: Int, of item: TorrentItem, files: [TorrentFileItem]) {
-        guard let file = files.first(where: { $0.id == index }) else { return }
-        guard let url = store.fileURL(for: item.id, fileIndex: index) else {
-            store.activeAlertMessage = file.progress >= 1
-                ? String(localized: "\"\(file.displayName)\" was renamed, moved or deleted outside Transmission.")
-                : String(localized: "Nothing of this file has arrived yet.")
-            return
-        }
+    /// Where a file is now, or `nil` after saying why it is nowhere.
+    private func url(of file: TorrentFileItem, in item: TorrentItem) -> URL? {
+        if let url = store.fileURL(for: item.id, fileIndex: file.id) { return url }
+        store.activeAlertMessage = file.progress >= 1
+            ? String(localized: "\"\(file.displayName)\" was renamed, moved or deleted outside Transmission.")
+            : String(localized: "Nothing of this file has arrived yet.")
+        return nil
+    }
+
+    private func preview(_ index: Int, of item: TorrentItem, files: [TorrentFileItem]) async {
+        guard let file = files.first(where: { $0.id == index }), let url = url(of: file, in: item) else { return }
         if QLPreviewController.canPreview(url as NSURL) {
             previewedFile = PreviewedFile(url: url)
         } else if file.progress < 1 {
             store.activeAlertMessage = String(localized: "This file can be opened when it has finished downloading.")
-        } else if let text = FilePreview.textCopy(of: url) {
+        } else if let text = await FilePreview.textCopy(of: url) {
             previewedFile = PreviewedFile(url: text)
         } else {
             unshownFile = PreviewedFile(url: url)
@@ -792,8 +766,7 @@ struct TorrentInspectorView: View {
     // MARK: - 3. Peers Tab
 
     private func peersSection(_ item: TorrentItem) -> some View {
-        let peers = store.peers(for: item.id)
-        let webSeeds = store.webSeeds(for: item.id)
+        let webSeeds = details.webSeeds
 
         return VStack(spacing: 14) {
             infoCard(title: "Peer Discovery Sources") {
@@ -802,7 +775,6 @@ struct TorrentInspectorView: View {
                     peerSourceChip("PEX", count: item.peersFromPEX)
                     peerSourceChip("DHT", count: item.peersFromDHT)
                     peerSourceChip("Incoming", count: item.peersFromIncoming)
-                    peerSourceChip("Local (LPD)", count: item.peersFromLPD)
                     peerSourceChip("Cache", count: item.peersFromResume)
                 }
             }
@@ -818,14 +790,14 @@ struct TorrentInspectorView: View {
                             if ws.downloadBytesPerSec > 0 {
                                 Text(TRFormat.compactSpeed(ws.downloadBytesPerSec))
                                     .font(.caption.monospacedDigit().weight(.semibold))
-                                    .foregroundStyle(TransmissionTheme.downloadingBlue)
+                                    .foregroundStyle(TransmissionTheme.downloadingText)
                             }
                         }
                     }
                 }
             }
 
-            infoCard(title: "Connected Peers (\(peers.count))") {
+            if let peers = details.peers { infoCard(title: "Connected Peers (\(peers.count))") {
                 if peers.isEmpty {
                     Text("No connected peers right now.")
                         .font(.callout)
@@ -868,12 +840,12 @@ struct TorrentInspectorView: View {
                                 if peer.rateToClient > 0 {
                                     Text(verbatim: "↓ \(TRFormat.compactSpeed(peer.rateToClient))")
                                         .font(.caption2.monospacedDigit().weight(.semibold))
-                                        .foregroundStyle(TransmissionTheme.downloadingBlue)
+                                        .foregroundStyle(TransmissionTheme.downloadingText)
                                 }
                                 if peer.rateToPeer > 0 {
                                     Text(verbatim: "↑ \(TRFormat.compactSpeed(peer.rateToPeer))")
                                         .font(.caption2.monospacedDigit().weight(.semibold))
-                                        .foregroundStyle(TransmissionTheme.seedingGreen)
+                                        .foregroundStyle(TransmissionTheme.seedingText)
                                 }
                             }
 
@@ -889,7 +861,7 @@ struct TorrentInspectorView: View {
                         }
                     }
                 }
-            }
+            } }
         }
     }
 
@@ -909,8 +881,7 @@ struct TorrentInspectorView: View {
     // MARK: - 4. Trackers Tab
 
     private func trackersSection(_ item: TorrentItem) -> some View {
-        let trackers = store.trackers(for: item.id)
-        let grouped = Dictionary(grouping: trackers, by: \.tier)
+        let grouped = Dictionary(grouping: details.trackers ?? [], by: \.tier)
         let sortedTiers = grouped.keys.sorted()
 
         return VStack(spacing: 12) {
@@ -931,6 +902,7 @@ struct TorrentInspectorView: View {
 
                     Button {
                         editableTrackerText = store.trackerListString(for: item.id)
+                        trackerListWasRefused = false
                         isShowingEditTrackers = true
                     } label: {
                         Label("Edit", systemImage: "pencil")
@@ -953,7 +925,7 @@ struct TorrentInspectorView: View {
                 }
             }
 
-            if trackers.isEmpty {
+            if details.trackers?.isEmpty == true {
                 ContentUnavailableView("No Trackers", systemImage: "antenna.radiowaves.left.and.right.slash")
             } else {
                 ForEach(sortedTiers, id: \.self) { tier in
@@ -976,7 +948,7 @@ struct TorrentInspectorView: View {
 
                                 Text(tracker.statusText)
                                     .font(.caption)
-                                    .foregroundStyle(tracker.hasAnnounced && !tracker.lastAnnounceSucceeded ? TransmissionTheme.errorRed : .secondary)
+                                    .foregroundStyle(tracker.hasAnnounced && !tracker.lastAnnounceSucceeded ? TransmissionTheme.errorText : .secondary)
 
                                 HStack(spacing: 14) {
                                     if tracker.seederCount >= 0 {
@@ -1021,79 +993,53 @@ struct TorrentInspectorView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
-
-    private func infoRow(_ label: LocalizedStringKey, _ value: String) -> some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text(label)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-            Spacer(minLength: 12)
-            Text(value)
-                .font(.subheadline.monospacedDigit())
-                .multilineTextAlignment(.trailing)
-        }
-    }
 }
 
-// MARK: - Recursive File Tree Row
+// MARK: - File Row
 
 private struct FileNodeRow: View {
     let torrentID: Int
     let node: FileTreeNode
     let isOnlyFile: Bool
     let depth: Int
+    let isExpanded: Bool
+    let onToggle: () -> Void
     let onPreview: (Int) -> Void
+    let onShare: (Int) -> Void
     let onCheckOnly: ([Int]) -> Void
     let onRename: (String, Bool) -> Void
 
     @Environment(TransmissionStore.self) private var store
     @Environment(\.openURL) private var openURL
     @Environment(\.dynamicTypeSize) private var typeSize
-    @State private var isExpanded = true
     @ScaledMetric(relativeTo: .caption2) private var arrowWidth = 10.0
     @ScaledMetric(relativeTo: .body) private var iconWidth = 22.0
 
     var body: some View {
-        VStack(spacing: 6) {
-            Group {
-                if typeSize.isAccessibilitySize {
-                    // Beside the controls, the largest text has no room for a whole word.
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack(spacing: 10) {
-                            controls
-                            Spacer(minLength: 4)
-                            FileMenu(commands: commands).equatable()
-                        }
-                        details
-                    }
-                } else {
+        Group {
+            if typeSize.isAccessibilitySize {
+                // Beside the controls, the largest text has no room for a whole word.
+                VStack(alignment: .leading, spacing: 10) {
                     HStack(spacing: 10) {
                         controls
-                        details
                         Spacer(minLength: 4)
                         FileMenu(commands: commands).equatable()
                     }
+                    details
                 }
-            }
-            .padding(12)
-            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .contentShape(.contextMenuPreview, .rect(cornerRadius: 14))
-            .contextMenu { commands.equatable() }
-
-            if node.isFolder && isExpanded {
-                ForEach(node.children) { child in
-                    FileNodeRow(
-                        torrentID: torrentID,
-                        node: child,
-                        isOnlyFile: isOnlyFile,
-                        depth: depth + 1,
-                        onPreview: onPreview,
-                        onCheckOnly: onCheckOnly,
-                        onRename: onRename
-                    )
+            } else {
+                HStack(spacing: 10) {
+                    controls
+                    details
+                    Spacer(minLength: 4)
+                    FileMenu(commands: commands).equatable()
                 }
             }
         }
+        .padding(12)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .contentShape(.contextMenuPreview, .rect(cornerRadius: 14))
+        .contextMenu { commands.equatable() }
     }
 
     /// As on the Mac, there is nothing to choose for a finished file or the only one.
@@ -1121,10 +1067,10 @@ private struct FileNodeRow: View {
 
         if node.isFolder {
             Button {
-                withAnimation(.snappy) { isExpanded.toggle() }
+                withAnimation(.snappy, onToggle)
             } label: {
                 HStack(spacing: 5) {
-                    Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
+                    Image(systemName: isExpanded ? "chevron.down" : "chevron.forward")
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(.tertiary)
                         .frame(width: arrowWidth)
@@ -1166,7 +1112,7 @@ private struct FileNodeRow: View {
             if let index = node.fileIndex {
                 onPreview(index)
             } else {
-                withAnimation(.snappy) { isExpanded.toggle() }
+                withAnimation(.snappy, onToggle)
             }
         }
         .accessibilityElement(children: .combine)
@@ -1179,8 +1125,9 @@ private struct FileNodeRow: View {
             path: node.fullPath,
             canChoose: canChoose,
             priority: node.priority,
-            finishedFile: node.fileIndex.flatMap { node.progress >= 1 ? store.fileURL(for: torrentID, fileIndex: $0) : nil },
+            isFinished: node.progress >= 1,
             preview: node.fileIndex.map { index in { onPreview(index) } },
+            share: { if let index = node.fileIndex { onShare(index) } },
             showInFiles: {
                 if let url = store.filesAppURL(forFile: node.fileIndexes.first, inTorrent: torrentID) { openURL(url) }
             },
@@ -1231,27 +1178,24 @@ private struct FileCommands: View, Equatable {
     let path: String
     let canChoose: Bool
     let priority: TorrentPriorityLevel?
-    let finishedFile: URL?
+    let isFinished: Bool
     /// `nil` for a folder.
     let preview: (() -> Void)?
+    let share: () -> Void
     let showInFiles: () -> Void
     let checkOnly: () -> Void
     let rename: () -> Void
     let setPriority: (TorrentPriorityLevel) -> Void
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.path == rhs.path && lhs.canChoose == rhs.canChoose && lhs.priority == rhs.priority && lhs.finishedFile == rhs.finishedFile
+        lhs.path == rhs.path && lhs.canChoose == rhs.canChoose && lhs.priority == rhs.priority && lhs.isFinished == rhs.isFinished
     }
 
     var body: some View {
         if let preview {
             Button("Quick Look", systemImage: "eye", action: preview)
-            if let finishedFile {
-                ShareLink(item: finishedFile) { Label("Share…", systemImage: "square.and.arrow.up") }
-            } else {
-                Button("Share…", systemImage: "square.and.arrow.up") {}
-                    .disabled(true)
-            }
+            Button("Share…", systemImage: "square.and.arrow.up", action: share)
+                .disabled(!isFinished)
         }
         Divider()
         Button("Only Check This", systemImage: "checkmark.circle", action: checkOnly)
@@ -1275,115 +1219,118 @@ private struct InspectorOptionsSection: View {
     let item: TorrentItem
     @Environment(TransmissionStore.self) private var store
 
-    @State private var usesDownloadLimit: Bool
-    @State private var downloadLimitKBps: Int
-    @State private var usesUploadLimit: Bool
-    @State private var uploadLimitKBps: Int
-    @State private var usesSessionLimits: Bool
-    @State private var ratioMode: Int
-    @State private var ratioLimit: Double
-    @State private var idleMode: Int
-    @State private var idleMinutes: Int
-    @State private var priority: TorrentPriorityLevel
-    @State private var sequentialDownload: Bool
-    @State private var peerLimit: Int
+    /// What the engine has now. A change made elsewhere, such as through Remote Access, replaces what is shown.
+    private struct Options: Equatable {
+        var usesDownloadLimit: Bool
+        var downloadLimitKBps: Int
+        var usesUploadLimit: Bool
+        var uploadLimitKBps: Int
+        var usesSessionLimits: Bool
+        var ratioMode: Int
+        var ratioLimit: Double
+        var idleMode: Int
+        var idleMinutes: Int
+        var priority: TorrentPriorityLevel
+        var sequentialDownload: Bool
+        var peerLimit: Int
+
+        init(_ item: TorrentItem) {
+            usesDownloadLimit = item.usesDownloadLimit
+            downloadLimitKBps = max(1, item.downloadLimitKBps)
+            usesUploadLimit = item.usesUploadLimit
+            uploadLimitKBps = max(1, item.uploadLimitKBps)
+            usesSessionLimits = item.usesSessionLimits
+            ratioMode = item.ratioMode
+            ratioLimit = item.ratioLimit
+            idleMode = item.idleMode
+            idleMinutes = max(1, item.idleLimitMinutes)
+            priority = item.priority
+            sequentialDownload = item.isSequentialDownload
+            peerLimit = max(1, item.peerLimit)
+        }
+    }
+
+    @State private var options: Options
 
     init(item: TorrentItem) {
         self.item = item
-        _usesDownloadLimit = State(initialValue: item.usesDownloadLimit)
-        _downloadLimitKBps = State(initialValue: max(1, item.downloadLimitKBps))
-        _usesUploadLimit = State(initialValue: item.usesUploadLimit)
-        _uploadLimitKBps = State(initialValue: max(1, item.uploadLimitKBps))
-        _usesSessionLimits = State(initialValue: item.usesSessionLimits)
-        _ratioMode = State(initialValue: item.ratioMode)
-        _ratioLimit = State(initialValue: item.ratioLimit)
-        _idleMode = State(initialValue: item.idleMode)
-        _idleMinutes = State(initialValue: max(1, item.idleLimitMinutes))
-        _priority = State(initialValue: item.priority)
-        _sequentialDownload = State(initialValue: item.isSequentialDownload)
-        _peerLimit = State(initialValue: max(1, item.peerLimit))
+        _options = State(initialValue: Options(item))
+    }
+
+    /// Gives the engine only what is new to it.
+    private func apply(_ new: Options, id: Int) {
+        let old = Options(item)
+        if new.usesSessionLimits != old.usesSessionLimits { store.setUsesSessionLimits(new.usesSessionLimits, for: id) }
+        if (new.usesDownloadLimit, new.downloadLimitKBps) != (old.usesDownloadLimit, old.downloadLimitKBps) {
+            store.setDownloadLimit(kbps: new.downloadLimitKBps, enabled: new.usesDownloadLimit, for: id)
+        }
+        if (new.usesUploadLimit, new.uploadLimitKBps) != (old.usesUploadLimit, old.uploadLimitKBps) {
+            store.setUploadLimit(kbps: new.uploadLimitKBps, enabled: new.usesUploadLimit, for: id)
+        }
+        if (new.ratioMode, new.ratioLimit) != (old.ratioMode, old.ratioLimit) {
+            store.setRatioLimit(mode: new.ratioMode, limit: new.ratioLimit, for: id)
+        }
+        if (new.idleMode, new.idleMinutes) != (old.idleMode, old.idleMinutes) {
+            store.setIdleLimit(mode: new.idleMode, minutes: new.idleMinutes, for: id)
+        }
+        if new.priority != old.priority { store.setPriority(new.priority, for: id) }
+        if new.sequentialDownload != old.sequentialDownload { store.setSequentialDownload(new.sequentialDownload, for: id) }
+        if new.peerLimit != old.peerLimit { store.setPeerLimit(new.peerLimit, for: id) }
     }
 
     var body: some View {
         VStack(spacing: 14) {
             optionCard("Transfer Bandwidth") {
-                Toggle("Stay within global bandwidth limits", isOn: $usesSessionLimits)
-                    .onChange(of: usesSessionLimits) { _, val in
-                        store.setUsesSessionLimits(val, for: item.id)
-                    }
+                Toggle("Stay within global bandwidth limits", isOn: $options.usesSessionLimits)
 
                 Divider()
 
-                Toggle("Limit Download", isOn: $usesDownloadLimit)
-                    .onChange(of: usesDownloadLimit) { _, val in
-                        store.setDownloadLimit(kbps: downloadLimitKBps, enabled: val, for: item.id)
-                    }
-                if usesDownloadLimit {
-                    SpeedField("Download", speed: $downloadLimitKBps, in: 10...500_000, step: 100)
-                        .onChange(of: downloadLimitKBps) { _, val in
-                            store.setDownloadLimit(kbps: val, enabled: usesDownloadLimit, for: item.id)
-                        }
+                Toggle("Limit Download", isOn: $options.usesDownloadLimit)
+                if options.usesDownloadLimit {
+                    SpeedField("Download", speed: $options.downloadLimitKBps, in: 10...500_000, step: 100)
                 }
 
                 Divider()
 
-                Toggle("Limit Upload", isOn: $usesUploadLimit)
-                    .onChange(of: usesUploadLimit) { _, val in
-                        store.setUploadLimit(kbps: uploadLimitKBps, enabled: val, for: item.id)
-                    }
-                if usesUploadLimit {
-                    SpeedField("Upload", speed: $uploadLimitKBps, in: 10...500_000, step: 50)
-                        .onChange(of: uploadLimitKBps) { _, val in
-                            store.setUploadLimit(kbps: val, enabled: usesUploadLimit, for: item.id)
-                        }
+                Toggle("Limit Upload", isOn: $options.usesUploadLimit)
+                if options.usesUploadLimit {
+                    SpeedField("Upload", speed: $options.uploadLimitKBps, in: 10...500_000, step: 50)
                 }
             }
 
             optionCard("Seeding Limits") {
                 LabeledContent {
-                    Picker("Seed Ratio Limit", selection: $ratioMode) {
+                    Picker("Seed Ratio Limit", selection: $options.ratioMode) {
                         Text("Global Setting").tag(0)
                         Text("Stop at Ratio").tag(1)
                         Text("Unlimited").tag(2)
                     }
                     .labelsHidden()
-                    .onChange(of: ratioMode) { _, val in
-                        store.setRatioLimit(mode: val, limit: ratioLimit, for: item.id)
-                    }
                 } label: {
                     // VoiceOver reads the picker's own title.
                     Text("Seed Ratio Limit").accessibilityHidden(true)
                 }
 
-                if ratioMode == 1 {
-                    Stepper("Ratio: \(TRFormat.ratio(ratioLimit))", value: $ratioLimit, in: 0.1...50.0, step: 0.25)
-                        .onChange(of: ratioLimit) { _, val in
-                            store.setRatioLimit(mode: ratioMode, limit: val, for: item.id)
-                        }
+                if options.ratioMode == 1 {
+                    Stepper("Ratio: \(TRFormat.ratio(options.ratioLimit))", value: $options.ratioLimit, in: 0.1...50.0, step: 0.25)
                 }
 
                 Divider()
 
                 LabeledContent {
-                    Picker("Inactivity Limit", selection: $idleMode) {
+                    Picker("Inactivity Limit", selection: $options.idleMode) {
                         Text("Global Setting").tag(0)
                         Text("Stop if Idle").tag(1)
                         Text("Unlimited").tag(2)
                     }
                     .labelsHidden()
-                    .onChange(of: idleMode) { _, val in
-                        store.setIdleLimit(mode: val, minutes: idleMinutes, for: item.id)
-                    }
                 } label: {
                     // VoiceOver reads the picker's own title.
                     Text("Inactivity Limit").accessibilityHidden(true)
                 }
 
-                if idleMode == 1 {
-                    Stepper("\(idleMinutes) minutes", value: $idleMinutes, in: 1...10_080, step: 5)
-                        .onChange(of: idleMinutes) { _, val in
-                            store.setIdleLimit(mode: idleMode, minutes: val, for: item.id)
-                        }
+                if options.idleMode == 1 {
+                    Stepper("\(options.idleMinutes) minutes", value: $options.idleMinutes, in: 1...10_080, step: 5)
                 }
 
                 Divider()
@@ -1395,29 +1342,20 @@ private struct InspectorOptionsSection: View {
             }
 
             optionCard("Priority, Queue & Peers") {
-                Picker("Transfer Priority", selection: $priority) {
+                Picker("Transfer Priority", selection: $options.priority) {
                     ForEach(TorrentPriorityLevel.allCases) { p in
                         Text(p.label).tag(p)
                     }
                 }
                 .pickerStyle(.segmented)
-                .onChange(of: priority) { _, val in
-                    store.setPriority(val, for: item.id)
-                }
 
                 Divider()
 
-                Toggle("Download Pieces Sequentially", isOn: $sequentialDownload)
-                    .onChange(of: sequentialDownload) { _, val in
-                        store.setSequentialDownload(val, for: item.id)
-                    }
+                Toggle("Download Pieces Sequentially", isOn: $options.sequentialDownload)
 
                 Divider()
 
-                Stepper("Max Peers: \(peerLimit)", value: $peerLimit, in: 1...500, step: 5)
-                    .onChange(of: peerLimit) { _, val in
-                        store.setPeerLimit(val, for: item.id)
-                    }
+                Stepper("Max Peers: \(options.peerLimit)", value: $options.peerLimit, in: 1...500, step: 5)
 
                 Divider()
 
@@ -1464,7 +1402,15 @@ private struct InspectorOptionsSection: View {
                     }
                 }
             }
+
+            if !item.isComplete || store.finishedCopies.folder(for: item.hashString) != nil {
+                optionCard("When Finished") {
+                    TransferCopyOptions(hash: item.hashString)
+                }
+            }
         }
+        .onChange(of: options) { _, new in apply(new, id: item.id) }
+        .onChange(of: Options(item)) { _, new in options = new }
     }
 
     private func optionCard<Content: View>(_ title: LocalizedStringKey, @ViewBuilder content: () -> Content) -> some View {

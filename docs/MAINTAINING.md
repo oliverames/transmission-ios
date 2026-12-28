@@ -22,16 +22,16 @@ What the code and the README do not say. Open work is in the [issues](https://gi
 4. Upload it for internal testing only.
 5. Answer the encryption question: standard algorithms in addition to those in iOS, because the engine encrypts peer connections itself.
 
-## State of 4.2.0 (6), December 27, 2026
+## State of 4.2.0 (7), December 27, 2026
 
 **Checked on an open iPhone Duo, with build 3:** every settings switch, magnet and URL downloads, the transfer details, and pausing a stalled download in the background. A 1.33 GB download ran in the background from 17% to 99.9% with an earlier build.
 
-**Builds 4 to 6 were checked only in the simulator.** What still needs a device, such as whether "Task failed" is gone, is in [#5](https://github.com/oliverames/transmission-ios/issues/5).
+**Builds 4 to 7 were checked only in the simulator.** What still needs a device, such as whether "Task failed" is gone, is in [#5](https://github.com/oliverames/transmission-ios/issues/5).
 
 ## Things that cost time
 
 **Limits set by iOS**
-- A share extension cannot open its app. What it receives waits in the App Group until someone opens Transmission.
+- A share extension cannot open its app. What it receives waits in the App Group until someone opens Transmission. A Darwin notification tells an app that is already on screen.
 - Local Peer Discovery needs Apple's multicast entitlement, so it is off and has no switch ([#2](https://github.com/oliverames/transmission-ios/issues/2)). Bonjour works without it.
 
 **Background downloads**
@@ -48,6 +48,7 @@ What the code and the README do not say. Open work is in the [issues](https://gi
 - Changing from a very large text size to a normal one can hide the title ([#9](https://github.com/oliverames/transmission-ios/issues/9)). Capping the title's text size and removing the toolbar title did not help.
 
 **Engine**
+- The engine can hold its lock for a while. The store's regular look at it, its settings and the details of a transfer are read off the main thread. Commands still read at once, so their effect shows, and a regular answer that is older than a command is dropped.
 - Take the bridge's `_sessionMutex` before the engine's lock. Never wait for the engine while holding its lock.
 - Save the engine's state after adding, starting, renaming, moving or removing, or a restart loses it. The engine itself saves every six minutes and at a clean stop, and iOS rarely gives it one. A new transfer without its resume file comes back in the default folder.
 - The engine accepts peers on 127.0.0.1 only when they connect to it, never from a tracker, and turns them away until the transfer has started. `MetadataPeer` in the tests works that way.

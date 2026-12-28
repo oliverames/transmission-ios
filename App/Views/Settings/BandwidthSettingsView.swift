@@ -50,15 +50,14 @@ struct BandwidthSettingsView: View {
 private struct AltSpeedScheduleView: View {
     @Binding var draft: SessionSettingsModel
 
-    private let days: [(LocalizedStringKey, Int)] = [
-        ("Sunday", 1 << 0),
-        ("Monday", 1 << 1),
-        ("Tuesday", 1 << 2),
-        ("Wednesday", 1 << 3),
-        ("Thursday", 1 << 4),
-        ("Friday", 1 << 5),
-        ("Saturday", 1 << 6)
-    ]
+    /// In the order of the calendar in use, which starts on Monday in many countries.
+    private var days: [(name: String, bit: Int)] {
+        let calendar = Calendar.current
+        return (0..<7).map { offset in
+            let day = (calendar.firstWeekday - 1 + offset) % 7
+            return (calendar.standaloneWeekdaySymbols[day], 1 << day)
+        }
+    }
 
     var body: some View {
         Form {
@@ -68,15 +67,15 @@ private struct AltSpeedScheduleView: View {
             }
 
             Section("Active Days") {
-                ForEach(days, id: \.1) { day in
-                    let isOn = (draft.altSpeedTimeDayMask & day.1) != 0
-                    Toggle(day.0, isOn: Binding(
+                ForEach(days, id: \.bit) { day in
+                    let isOn = (draft.altSpeedTimeDayMask & day.bit) != 0
+                    Toggle(day.name, isOn: Binding(
                         get: { isOn },
                         set: { enabled in
                             if enabled {
-                                draft.altSpeedTimeDayMask |= day.1
+                                draft.altSpeedTimeDayMask |= day.bit
                             } else {
-                                draft.altSpeedTimeDayMask &= ~day.1
+                                draft.altSpeedTimeDayMask &= ~day.bit
                             }
                         }
                     ))

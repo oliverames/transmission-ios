@@ -38,9 +38,9 @@ struct RemoteSettingsView: View {
                     }
                 }
 
-                if let ip = store.localLANAddress() {
-                    let address = "http://\(ip):\(store.settings.rpcPort)/transmission/web/"
-                    Section {
+                Section {
+                    if let ip = store.localLANAddress() {
+                        let address = "http://\(ip):\(store.settings.rpcPort)/transmission/web/"
                         HStack {
                             Text(address)
                                 .font(.system(.callout, design: .monospaced))
@@ -51,12 +51,15 @@ struct RemoteSettingsView: View {
                             }
                             .labelStyle(.iconOnly)
                         }
-                        Toggle("Announce With Bonjour", isOn: $store.announcesWebInterface)
-                    } header: {
-                        Text("Web Interface")
-                    } footer: {
-                        Text("Bonjour lets other devices on your network find the web interface by name.")
+                    } else {
+                        Text("Connect to Wi-Fi to see the address.")
+                            .foregroundStyle(.secondary)
                     }
+                    Toggle("Announce With Bonjour", isOn: $store.announcesWebInterface)
+                } header: {
+                    Text("Web Interface")
+                } footer: {
+                    Text("Bonjour lets other devices on your network find the web interface by name.")
                 }
 
                 Section {
@@ -76,7 +79,7 @@ struct RemoteSettingsView: View {
         .settingsPageTitle(.remote)
     }
 
-    /// The Mac app's default. It makes sense on a Mac, but on iOS there is nothing on the device to connect from.
+    /// The Mac app's default, and this app's until build 7. On iOS there is nothing on the device to connect from.
     private var allowsOnlyThisDevice: Bool {
         store.settings.rpcWhitelist
             .split { $0 == "," || $0 == ";" || $0.isWhitespace }

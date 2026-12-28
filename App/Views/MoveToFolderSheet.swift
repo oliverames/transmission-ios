@@ -223,16 +223,15 @@ struct MoveToFolderSheet: View {
                     dismiss()
                 }
             } else {
-                CopyFolderMenu(folder: Binding(
-                    get: { store.finishedCopies.folder(for: item.hashString) },
-                    set: { store.finishedCopies.setFolder($0, for: item.hashString) }
-                ))
+                TransferCopyOptions(hash: item.hashString)
             }
         } header: {
             Text("Outside Transmission")
         } footer: {
             let size = TRFormat.bytes(item.sizeWhenDone)
-            if let free = store.downloadFolders.freeSpace {
+            if store.finishedCopies.stopsSeeding(item.hashString) {
+                Text(StopAfterCopyToggle.explanation(stops: true))
+            } else if let free = store.downloadFolders.freeSpace {
                 Text("""
                     Use this for iCloud Drive or another app. The original stays where it is, so seeding continues. \
                     A copy on this device needs another \(size); \(TRFormat.bytes(free)) is free.

@@ -6,6 +6,8 @@ struct TransferActivityAttributes: ActivityAttributes {
     struct ContentState: Codable, Hashable, Sendable {
         enum Ending: String, Codable, Sendable {
             case finished, paused, removed
+            /// Stopped by an error, which `stateText` explains.
+            case failed
         }
 
         var name: String
