@@ -107,6 +107,7 @@ struct TransfersSettingsView: View {
                     }
                 }
                 .disabled(isAddingTrackers)
+                Toggle("Update Popular Trackers Weekly", isOn: $store.updatesTrackersWeekly)
             } header: {
                 Text("Default Public Trackers")
             } footer: {

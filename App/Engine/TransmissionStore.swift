@@ -129,6 +129,14 @@ final class TransmissionStore {
             nextBlocklistUpdate = .distantPast
         }
     }
+    /// Keeps the popular trackers among the default ones current.
+    var updatesTrackersWeekly: Bool = false {
+        didSet {
+            defaults.set(updatesTrackersWeekly, forKey: Keys.updatesTrackersWeekly)
+            nextTrackersUpdate = .distantPast
+        }
+    }
+    @ObservationIgnored private var nextTrackersUpdate = Date.distantPast
     var announcesWebInterface: Bool = false {
         didSet {
             defaults.set(announcesWebInterface, forKey: Keys.announcesWebInterface)
@@ -319,7 +327,9 @@ final class TransmissionStore {
     @ObservationIgnored private var commandsTogether = 0
     @ObservationIgnored private var refreshAfterRemoval: Task<Void, Never>?
     /// Finished seeding and marked for removal, but still being copied.
-    @ObservationIgnored private var removedOnceCopied: Set<String> = []
+    @ObservationIgnored private var removedOnceCopied: Set<String> = [] {
+        didSet { if removedOnceCopied != oldValue { defaults.set(Array(removedOnceCopied), forKey: Keys.removedOnceCopied) } }
+    }
     @ObservationIgnored private var heldOrder: (key: String, places: [Int: Int], since: Date)?
 
     private enum Keys {
@@ -333,6 +343,10 @@ final class TransmissionStore {
         static let keepScreenAwake = "tr.ios.keepScreenAwake"
         static let removeWhenFinishedSeedingDefault = "tr.ios.removeWhenFinishedSeedingDefault"
         static let removeWhenFinishedSeedingHashes = "tr.ios.removeWhenFinishedSeedingHashes"
+        static let removedOnceCopied = "tr.ios.removedOnceCopied"
+        static let updatesTrackersWeekly = "tr.ios.updatesTrackersWeekly"
+        static let popularTrackers = "tr.ios.popularTrackers"
+        static let trackersUpdatedAt = "tr.ios.trackersUpdatedAt"
         static let badgeIconWithActiveCount = "tr.ios.badgeIconWithActiveCount"
         static let logLevel = "tr.ios.logLevel"
         static let groups = "tr.ios.groups"
@@ -590,6 +604,8 @@ final class TransmissionStore {
         if let hashes = ud.stringArray(forKey: Keys.removeWhenFinishedSeedingHashes) {
             removeWhenFinishedSeedingHashes = Set(hashes)
         }
+        removedOnceCopied = Set(ud.stringArray(forKey: Keys.removedOnceCopied) ?? [])
+        updatesTrackersWeekly = ud.bool(forKey: Keys.updatesTrackersWeekly)
         if ud.object(forKey: Keys.logLevel) != nil, let lvl = LogSeverity(rawValue: ud.integer(forKey: Keys.logLevel)) {
             logLevel = lvl
         }
@@ -899,6 +915,7 @@ final class TransmissionStore {
         copyFinishedDownloads()
         removeOnceCopied()
         updateBlocklistIfDue()
+        updateTrackersIfDue()
         syncSystemIntegrations(changed: changed)
         updateIdleTimer()
         updateAppBadge()
@@ -1466,7 +1483,9 @@ final class TransmissionStore {
                 copyFolder: defaultCopyFolder,
                 stopsSeedingAfterCopy: stopsSeedingAfterCopy,
                 trashSourceFile: !isMagnet && trashSourceTorrentAfterAdd,
-                asks: asks
+                asks: asks,
+                // A shortcut runs without anyone looking, so a rule still holds what it adds.
+                byHand: asks
             )
         }
     }
@@ -2309,6 +2328,17 @@ final class TransmissionStore {
         refreshSnapshot()
     }
 
+    /// Gets a film or song ready to open as early as possible. The engine always fetches the first and last pieces of a file
+    /// first, where players look for what is in it, so what is left is to put the file first and to load it in order.
+    func prioritizePreview(ofFile index: Int, for torrentID: Int) {
+        guard let bridge else { return }
+        let file = IndexSet(integer: index)
+        bridge.setFileIndexes(file, wanted: true, forTorrent: torrentID)
+        bridge.setFileIndexes(file, priority: .high, forTorrent: torrentID)
+        bridge.setSequentialDownload(true, forTorrent: torrentID)
+        refreshSnapshot()
+    }
+
     func setDownloadLimit(kbps: Int, enabled: Bool, for torrentID: Int) {
         bridge?.setDownloadLimitKBps(UInt(max(0, kbps)), enabled: enabled, forTorrent: torrentID)
         refreshSnapshot()
@@ -2579,18 +2609,46 @@ final class TransmissionStore {
     func addKnownTrackers() async throws {
         let (data, response) = try await URLSession.shared.data(from: Self.knownTrackers)
         guard (response as? HTTPURLResponse)?.statusCode == 200, data.count < 100_000 else { throw URLError(.badServerResponse) }
-        editableSettings.defaultTrackers = Self.trackers(settings.defaultTrackers, adding: String(decoding: data, as: UTF8.self))
+        let list = String(decoding: data, as: UTF8.self)
+        let before = defaults.stringArray(forKey: Keys.popularTrackers) ?? []
+        editableSettings.defaultTrackers = Self.trackers(settings.defaultTrackers, adding: list, replacing: before)
+        // Only these are ever taken out again, never one that someone typed.
+        let typed = Set(settings.defaultTrackers.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) })
+            .subtracting(before)
+        defaults.set(Self.trackerLines(in: list).filter { !typed.contains($0) }, forKey: Keys.popularTrackers)
+        defaults.set(Date.now, forKey: Keys.trackersUpdatedAt)
+    }
+
+    private func updateTrackersIfDue(at now: Date = .now) {
+        guard updatesTrackersWeekly, isOnline, now >= nextTrackersUpdate,
+              now.timeIntervalSince(defaults.object(forKey: Keys.trackersUpdatedAt) as? Date ?? .distantPast) >= 7 * 24 * 3600 else { return }
+        nextTrackersUpdate = now.addingTimeInterval(3600)
+        Task {
+            do { try await addKnownTrackers() } catch { note(error.localizedDescription, about: "trackers") }
+        }
+    }
+
+    private nonisolated static func trackerLines(in list: String) -> [String] {
+        list.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter {
+            ["udp", "http", "https"].contains(URL(string: $0)?.scheme?.lowercased())
+        }
     }
 
     /// An empty line makes each new tracker a tier of its own, so the engine asks all of them.
-    nonisolated static func trackers(_ current: String, adding list: String) -> String {
+    /// - Parameter previous: Trackers that an earlier list added. Those the new list no longer has are taken out.
+    nonisolated static func trackers(_ current: String, adding list: String, replacing previous: [String] = []) -> String {
+        let listed = trackerLines(in: list)
+        let dropped = Set(previous).subtracting(listed)
+        var lines: [String] = []
+        // An empty line separates tiers, so one is enough where a tier went away.
+        for line in current.components(separatedBy: .newlines).map({ $0.trimmingCharacters(in: .whitespaces) })
+        where !dropped.contains(line) && !(line.isEmpty && lines.last?.isEmpty != false) {
+            lines.append(line)
+        }
+        let current = lines.joined(separator: "\n")
         let known = Set(current.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) })
         var added: [String] = []
-        for line in list.split(whereSeparator: \.isNewline).map({ $0.trimmingCharacters(in: .whitespaces) }) {
-            guard let scheme = URL(string: line)?.scheme?.lowercased(), ["udp", "http", "https"].contains(scheme),
-                  !known.contains(line), !added.contains(line) else { continue }
-            added.append(line)
-        }
+        for line in listed where !known.contains(line) && !added.contains(line) { added.append(line) }
         let kept = current.trimmingCharacters(in: .whitespacesAndNewlines)
         return ((kept.isEmpty ? [] : [kept]) + added).joined(separator: "\n\n")
     }

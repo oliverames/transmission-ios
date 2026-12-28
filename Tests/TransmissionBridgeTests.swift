@@ -572,6 +572,15 @@ final class TransmissionBridgeTests: XCTestCase {
             "udp://a.example:1/announce\n\nudp://b.example:2/announce"
         )
         XCTAssertEqual(TransmissionStore.trackers("", adding: "https://c.example/announce"), "https://c.example/announce")
+        // A later list takes out only what an earlier one added.
+        XCTAssertEqual(
+            TransmissionStore.trackers(
+                "udp://mine.example:1\nudp://mine.example:2\n\nudp://old.example:1\n\nudp://kept.example:1",
+                adding: "udp://kept.example:1\nudp://new.example:1",
+                replacing: ["udp://old.example:1", "udp://kept.example:1"]
+            ),
+            "udp://mine.example:1\nudp://mine.example:2\n\nudp://kept.example:1\n\nudp://new.example:1"
+        )
     }
 
     func testSharedLinksAreHandedOutOnceAndInOrder() throws {
