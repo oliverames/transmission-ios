@@ -19,16 +19,42 @@ struct FeedContent: Sendable, Equatable {
 
     /// - Returns: `nil` when this is not a feed.
     init?(_ data: Data) {
+        guard let (reader, isWhole) = Self.read(data) else { return nil }
+        var best = reader
+        if !isWhole, let repaired = Self.escapingStrayAmpersands(in: data), let (second, _) = Self.read(repaired),
+           second.items.count > best.items.count {
+            best = second
+        }
+        title = best.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        items = best.items
+    }
+
+    /// - Returns: `nil` when this is not a feed, else what was read and whether that was all.
+    private static func read(_ data: Data) -> (Reader, isWhole: Bool)? {
         let reader = Reader()
         let parser = XMLParser(data: data)
         parser.shouldProcessNamespaces = false
         parser.shouldResolveExternalEntities = false
         parser.delegate = reader
         // Some feeds break off or have a mistake near the end, and what came before is still good.
-        parser.parse()
-        guard reader.isFeed else { return nil }
-        title = reader.title.trimmingCharacters(in: .whitespacesAndNewlines)
-        items = reader.items
+        let isWhole = parser.parse()
+        return reader.isFeed ? (reader, isWhole || reader.items.count >= mostItems) : nil
+    }
+
+    /// A bare & or an entity that only HTML knows, such as &nbsp;, ends the parsing.
+    private static func escapingStrayAmpersands(in data: Data) -> Data? {
+        // This encoding keeps every byte, whichever one the feed really uses.
+        guard let text = String(data: data, encoding: .isoLatin1),
+              let pattern = try? NSRegularExpression(
+                  pattern: #"(<!\[CDATA\[.*?\]\]>)|&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[0-9A-Fa-f]+);)"#, options: .dotMatchesLineSeparators
+              )
+        else { return nil }
+        let result = NSMutableString(string: text)
+        for match in pattern.matches(in: text, range: NSRange(location: 0, length: result.length)).reversed()
+        where match.range(at: 1).location == NSNotFound {
+            result.replaceCharacters(in: match.range, with: "&amp;")
+        }
+        return (result as String).data(using: .isoLatin1)
     }
 
     private final class Reader: NSObject, XMLParserDelegate {
@@ -43,6 +69,8 @@ struct FeedContent: Sendable, Equatable {
         private var draft: Draft?
         private var path: [String] = []
         private var text = ""
+        /// An Atom entry can repeat the title, id and links of the feed it came from.
+        private var isInSource: Bool { path.dropLast().contains("source") }
 
         func parser(
             _ parser: XMLParser, didStartElement name: String, namespaceURI: String?, qualifiedName: String?,
@@ -56,6 +84,7 @@ struct FeedContent: Sendable, Equatable {
                 if name == "item" || name == "entry" { draft = Draft() }
                 return
             }
+            guard !isInSource else { return }
             // RSS has the file in an enclosure, and Atom in a link.
             let address = attributes["url"] ?? attributes["href"] ?? ""
             let isFile = attributes["type"]?.lowercased() == "application/x-bittorrent" || Self.isTorrent(address)
@@ -81,6 +110,7 @@ struct FeedContent: Sendable, Equatable {
         func parser(_ parser: XMLParser, didEndElement name: String, namespaceURI: String?, qualifiedName: String?) {
             let name = name.lowercased()
             let parent = path.dropLast().last
+            let isInSource = isInSource
             path = path.dropLast()
             let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
             text = ""
@@ -93,7 +123,7 @@ struct FeedContent: Sendable, Equatable {
                 if items.count >= FeedContent.mostItems { parser.abortParsing() }
                 return
             }
-            guard !value.isEmpty else { return }
+            guard !value.isEmpty, !isInSource else { return }
             switch name {
             case "title" where parent == "item" || parent == "entry": draft?.title = value
             case "guid", "id": draft?.id = value
@@ -144,13 +174,20 @@ extension FeedContent {
         }
         do {
             let request = URLRequest(url: url, cachePolicy: .reloadRevalidatingCacheData, timeoutInterval: 20)
-            let (data, response) = try await URLSession.shared.data(for: request)
+            let (bytes, response) = try await URLSession.shared.bytes(for: request)
+            defer { bytes.task.cancel() }
             if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
                 throw AddProblem(errorDescription: String(localized: "Server returned HTTP \(String(http.statusCode))."))
             }
-            guard data.count <= largestFeed, let content = FeedContent(data) else {
-                throw AddProblem(errorDescription: String(localized: "This address has no RSS or Atom feed."))
+            let notAFeed = AddProblem(errorDescription: String(localized: "This address has no RSS or Atom feed."))
+            // Someone can paste the address of a whole film.
+            guard response.expectedContentLength <= Int64(largestFeed) else { throw notAFeed }
+            var data = Data()
+            for try await byte in bytes {
+                data.append(byte)
+                if data.count > largestFeed { throw notAFeed }
             }
+            guard let content = FeedContent(data) else { throw notAFeed }
             return content
         } catch let error as URLError {
             throw AddProblem(errorDescription: String(localized: "Download failed: \(error.localizedDescription)"))

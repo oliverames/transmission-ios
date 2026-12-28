@@ -1418,17 +1418,19 @@ final class TransmissionStore {
 
     /// With the VPN rule on, feeds are not checked outside a VPN either, unless someone asks for it.
     func checkFeedsIfDue() async {
-        if usageRules.requiresVPN, connectionConditions == nil {
-            // At launch the connection is known a moment later.
-            try? await Task.sleep(for: .seconds(2))
-        }
-        guard !isDemoMode, !waitsForVPN else { return }
-        await feeds.checkIfDue()
+        if await mayReadFeeds() { await feeds.checkIfDue() }
+    }
+
+    private func mayReadFeeds() async -> Bool {
+        guard !isDemoMode else { return false }
+        // At launch, and after time in the background, the connection is known a moment later.
+        if usageRules.requiresVPN { try? await Task.sleep(for: .seconds(2)) }
+        return !waitsForVPN
     }
 
     /// A rule can show what it matches once the feeds were read.
     func readFeedsForSettings() async {
-        if feeds.contents.isEmpty, !waitsForVPN { await feeds.check() }
+        if feeds.contents.isEmpty, await mayReadFeeds() { await feeds.check() }
     }
 
     func handleScenePhase(_ phase: ScenePhase) {

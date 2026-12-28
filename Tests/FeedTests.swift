@@ -44,6 +44,54 @@ final class FeedTests: XCTestCase {
         XCTAssertNil(FeedContent(Data("hello".utf8)))
     }
 
+    func testReadsPastEntitiesOfHTMLAndTheOriginOfAnEntry() throws {
+        let feed = try content("""
+        <feed><title>Tom & Jerry</title>
+        <entry><id>1</id><title>One&nbsp;A</title><link href="https://a.example/1"/>
+          <source><id>origin</id><title>Origin</title><link href="https://b.example/"/></source></entry>
+        <entry><id>2</id><title><![CDATA[Two & more]]></title><link href="https://a.example/2?a=1&amp;b=2"/></entry></feed>
+        """)
+        XCTAssertEqual(feed.title, "Tom & Jerry")
+        XCTAssertEqual(feed.items.map(\.key), ["1", "2"])
+        XCTAssertEqual(feed.items.map(\.address), ["https://a.example/1", "https://a.example/2?a=1&b=2"])
+        XCTAssertEqual(feed.items[1].title, "Two & more")
+    }
+
+    private func numbered(_ numbers: Range<Int>, key: String = "") throws -> FeedContent {
+        try content("<rss><channel><title>T</title>" + numbers.map {
+            "<item><title>Item \($0)</title><guid>\(key)\($0)</guid><link>https://a.example/\($0).torrent</link></item>"
+        }.joined() + "</channel></rss>")
+    }
+
+    func testALongFeedIsNewOnlyOnce() throws {
+        let feed = FeedList.Feed(address: "https://a.example", title: "")
+        var list = FeedList()
+        list.add(feed)
+        list.save(FeedList.Rule())
+        let items = try numbered(0..<800)
+        XCTAssertEqual(list.take(items, from: feed.id).count, 800)
+        XCTAssertEqual(list.matches.count, FeedList.mostMatches)
+        XCTAssertEqual(list.take(items, from: feed.id), [])
+        list.finish(Set(list.matches.map(\.id)))
+        XCTAssertEqual(list.take(items, from: feed.id), [])
+        XCTAssertEqual(list.matches, [])
+    }
+
+    func testTheSameItemInAnotherFeedStaysDismissed() throws {
+        let (first, second) = (FeedList.Feed(address: "https://a.example/1", title: ""), FeedList.Feed(address: "https://a.example/2", title: ""))
+        var list = FeedList()
+        list.add(first)
+        list.add(second)
+        list.save(FeedList.Rule())
+        XCTAssertEqual(list.take(try numbered(0..<2), from: first.id).count, 2)
+        list.finish([list.matches[0].id])
+        XCTAssertEqual(list.take(try numbered(0..<2, key: "other"), from: second.id), [])
+
+        // Without the first feed, the second one can show what nobody dismissed.
+        list.remove(feed: first.id)
+        XCTAssertEqual(list.take(try numbered(0..<2, key: "other"), from: second.id).map(\.title), ["Item 1"])
+    }
+
     func testAddresses() {
         XCTAssertEqual(FeedContent.url(for: " feed://a.example/x ")?.absoluteString, "https://a.example/x")
         XCTAssertEqual(FeedContent.url(for: "feed:http://a.example/x")?.absoluteString, "http://a.example/x")
@@ -106,5 +154,7 @@ final class FeedTests: XCTestCase {
         await later.checkIfDue(at: .now.addingTimeInterval(Feeds.timeBetweenChecks + 1))
         XCTAssertEqual(later.list.feeds[0].problem, "Server returned HTTP 500.")
         XCTAssertEqual(later.list.matches.count, 1)
+        later.save(FeedList.Rule(words: "debian"))
+        XCTAssertNotNil(later.list.feeds[0].problem, "A new rule says nothing about the feed")
     }
 }

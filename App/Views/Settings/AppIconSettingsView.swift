@@ -56,7 +56,7 @@ struct AppIconSettingsView: View {
 
     private func label(for icon: AppIcon) -> some View {
         VStack(spacing: 8) {
-            Image(icon.previewName)
+            Image(decorative: icon.previewName)
                 .resizable()
                 .scaledToFit()
                 .frame(width: 76, height: 76)

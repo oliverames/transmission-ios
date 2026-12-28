@@ -10,11 +10,16 @@ struct FeedList: Codable, Equatable {
         var title: String
         var checkedAt: Date?
         var problem: String?
-        /// Matches that were added or dismissed, newest last.
-        var handled: [String] = []
+        /// What was a match before, whatever became of it, newest last.
+        var seen: [Seen] = []
 
         /// Without the rest of the address, which can hold a personal key.
         var host: String { FeedContent.url(for: address)?.host() ?? "" }
+    }
+
+    struct Seen: Codable, Equatable {
+        let key: String
+        let address: String
     }
 
     struct Rule: Codable, Equatable, Identifiable {
@@ -48,7 +53,8 @@ struct FeedList: Codable, Equatable {
     private(set) var rules: [Rule] = []
     private(set) var matches: [Match] = []
 
-    static let mostHandled = 2_000
+    /// How much to remember of what a feed no longer has. What it still has is always remembered.
+    static let mostSeenBefore = 500
     static let mostMatches = 500
 
     /// Adds what matches a rule and wasn't there before.
@@ -59,17 +65,27 @@ struct FeedList: Codable, Equatable {
         feeds[index].checkedAt = now
         feeds[index].problem = nil
         if !content.title.isEmpty { feeds[index].title = content.title }
-        let handled = Set(feeds[index].handled)
-        var known = Set(matches.map(\.id))
+        return match(content, from: id)
+    }
+
+    /// Adds what matches a rule and wasn't there before, without a word on when the feed was checked.
+    @discardableResult
+    mutating func match(_ content: FeedContent, from id: UUID) -> [Match] {
+        guard let index = feeds.firstIndex(where: { $0.id == id }) else { return [] }
+        var seen = Set(feeds[index].seen.map(\.key))
         // Two feeds of one website often have the same item.
-        var addresses = Set(matches.map(\.address))
+        var addresses = Set(feeds.flatMap(\.seen).map(\.address))
         var new: [Match] = []
-        for item in content.items where !handled.contains(item.key) {
+        for item in content.items where !seen.contains(item.key) {
             guard let rule = rules.first(where: { $0.matches(item.title, in: id) }) else { continue }
-            let match = Match(feedID: id, key: item.key, title: item.title, address: item.address, date: item.date, groupID: rule.groupID)
-            guard known.insert(match.id).inserted, addresses.insert(match.address).inserted else { continue }
-            new.append(match)
+            seen.insert(item.key)
+            feeds[index].seen.append(Seen(key: item.key, address: item.address))
+            guard addresses.insert(item.address).inserted else { continue }
+            new.append(Match(feedID: id, key: item.key, title: item.title, address: item.address, date: item.date, groupID: rule.groupID))
         }
+        let current = Set(content.items.map(\.key))
+        feeds[index].seen = feeds[index].seen.filter { !current.contains($0.key) }.suffix(Self.mostSeenBefore)
+            + feeds[index].seen.filter { current.contains($0.key) }
         matches = Array((new + matches).prefix(Self.mostMatches))
         return new
     }
@@ -85,7 +101,7 @@ struct FeedList: Codable, Equatable {
     mutating func remove(feed id: UUID) {
         feeds.removeAll { $0.id == id }
         rules.removeAll { $0.feedID == id }
-        matches.removeAll { $0.feedID == id }
+        forget(matches.filter { $0.feedID == id })
     }
 
     mutating func save(_ rule: Rule) {
@@ -100,10 +116,6 @@ struct FeedList: Codable, Equatable {
 
     /// Added or dismissed, so it never comes back.
     mutating func finish(_ ids: Set<String>) {
-        for match in matches where ids.contains(match.id) {
-            guard let index = feeds.firstIndex(where: { $0.id == match.feedID }) else { continue }
-            feeds[index].handled = (feeds[index].handled + [match.key]).suffix(Self.mostHandled)
-        }
         matches.removeAll { ids.contains($0.id) }
     }
 
@@ -111,13 +123,19 @@ struct FeedList: Codable, Equatable {
         for index in matches.indices where matches[index].isUnseen { matches[index].isUnseen = false }
     }
 
+    /// Nobody added or dismissed these, so another rule or feed can bring them back.
+    private mutating func forget(_ gone: [Match]) {
+        let ids = Set(gone.map(\.id))
+        let addresses = Set(gone.map(\.address))
+        matches.removeAll { ids.contains($0.id) }
+        for index in feeds.indices { feeds[index].seen.removeAll { addresses.contains($0.address) } }
+    }
+
     /// A match goes away with its rule.
     private mutating func applyRulesAgain() {
-        matches = matches.compactMap { match in
-            guard let rule = rules.first(where: { $0.matches(match.title, in: match.feedID) }) else { return nil }
-            var match = match
-            match.groupID = rule.groupID
-            return match
+        forget(matches.filter { match in !rules.contains { $0.matches(match.title, in: match.feedID) } })
+        for index in matches.indices {
+            matches[index].groupID = rules.first { $0.matches(matches[index].title, in: matches[index].feedID) }?.groupID
         }
     }
 }
@@ -179,7 +197,7 @@ final class Feeds {
     func save(_ rule: FeedList.Rule) {
         list.save(rule)
         // What the feeds had a moment ago can match the new rule.
-        for (id, content) in contents { list.take(content, from: id, at: list.feeds.first { $0.id == id }?.checkedAt ?? .now) }
+        for (id, content) in contents { list.match(content, from: id) }
     }
 
     func remove(rule id: UUID) { list.remove(rule: id) }
