@@ -568,10 +568,12 @@ final class TransmissionBridgeTests: XCTestCase {
         let handle = try FileHandle(forWritingTo: file)
         try handle.truncate(atOffset: UInt64(SharedLinks.largestTorrentFile) + 1)
         try handle.close()
-        XCTAssertThrowsError(try SharedLinks.save(torrentFile: file, in: folder))
+        // A URL remembers the size it was asked for before.
+        let largeFile = URL(filePath: file.path)
+        XCTAssertThrowsError(try SharedLinks.save(torrentFile: largeFile, in: folder))
         XCTAssertEqual(SharedLinks.take(from: folder), [])
         do {
-            _ = try await PendingTorrentAdd.read(file)
+            _ = try await PendingTorrentAdd.read(largeFile)
             XCTFail("Too large to be a torrent")
         } catch {}
     }
@@ -1568,9 +1570,6 @@ final class TransmissionBridgeTests: XCTestCase {
         let contents = sample(seed: 1)
         let target = tempRoot.appending(path: "Copies", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
-        store.editableSettings.ratioLimited = true
-        store.editableSettings.ratioLimit = 0
-        await store.waitForSettings()
         store.removeWhenFinishedSeedingDefault = true
         let hash = try add("song.bin", contents, to: store, starts: false, copyTo: target)
         let id = try XCTUnwrap(store.addedTorrentID)
@@ -1578,6 +1577,10 @@ final class TransmissionBridgeTests: XCTestCase {
         store.verifyTorrent(id)
         try await waitUntil { store.refreshSnapshot(); return store.torrents.first?.isComplete ?? false }
         store.startTorrent(id)
+        try await waitUntil { store.refreshSnapshot(); return store.torrents.first?.status == .seeding }
+        // Starting a transfer that is past its ratio turns the ratio off, so the limit comes later.
+        store.editableSettings.ratioLimited = true
+        store.editableSettings.ratioLimit = 0
         try await waitUntil { store.refreshSnapshot(); return store.torrents.isEmpty }
         XCTAssertNil(store.finishedCopies.folder(for: hash))
         XCTAssertEqual(try Data(contentsOf: target.appending(path: "song.bin")), contents)
