@@ -71,6 +71,8 @@ struct UsageRules: Codable, Equatable {
 struct UsageHold: Codable, Equatable {
     /// Transfers paused by a rule, which resume by themselves.
     private(set) var paused: Set<String> = []
+    /// Those of them that the engine has stopped by now. Not saved, because after a launch it may still have to stop them.
+    private var stopped: Set<String> = []
     /// Transfers someone resumed or paused since. The rule leaves them alone until it no longer applies.
     private(set) var exempt: Set<String> = []
     /// Whether a rule turned Speed Limit Mode on.
@@ -78,21 +80,34 @@ struct UsageHold: Codable, Equatable {
     /// Someone turned Speed Limit Mode off anyway.
     private var leavesSpeed = false
 
+    private enum CodingKeys: CodingKey {
+        case paused, exempt, isSlowing, leavesSpeed
+    }
+
     struct Changes: Equatable {
         var pause: Set<String> = []
         var resume: Set<String> = []
         var speedLimit: Bool?
     }
 
-    /// - Parameter running: The transfers that download, seed or wait to.
-    mutating func apply(_ action: UsageRules.Action, running: Set<String>, speedLimitIsOn: Bool) -> Changes {
+    /// - Parameters:
+    ///   - running: The transfers that download, seed or wait to.
+    ///   - speedLimitIsScheduled: Whether the schedule wants Speed Limit Mode on now. The engine turns it on only when
+    ///     the scheduled time begins, so it has to stay on after the rule.
+    mutating func apply(
+        _ action: UsageRules.Action, running: Set<String>, speedLimitIsOn: Bool, speedLimitIsScheduled: Bool = false
+    ) -> Changes {
         var changes = Changes()
         if action == .pause {
+            // Remote Access can resume a transfer without the app being asked.
+            resumedOrPausedByHand(stopped.intersection(running))
+            stopped = paused.subtracting(running)
             changes.pause = running.subtracting(exempt)
             paused.formUnion(changes.pause)
         } else {
             changes.resume = paused.subtracting(running)
             paused = []
+            stopped = []
             exempt = []
         }
         if action == .slowDown {
@@ -101,7 +116,7 @@ struct UsageHold: Codable, Equatable {
                 changes.speedLimit = true
             }
         } else {
-            if isSlowing && speedLimitIsOn { changes.speedLimit = false }
+            if isSlowing && speedLimitIsOn && !speedLimitIsScheduled { changes.speedLimit = false }
             isSlowing = false
             leavesSpeed = false
         }
@@ -110,6 +125,7 @@ struct UsageHold: Codable, Equatable {
 
     mutating func resumedOrPausedByHand(_ hashes: some Sequence<String>) {
         paused.subtract(hashes)
+        stopped.subtract(hashes)
         exempt.formUnion(hashes)
     }
 
@@ -120,6 +136,7 @@ struct UsageHold: Codable, Equatable {
 
     mutating func forget(_ hash: String) {
         paused.remove(hash)
+        stopped.remove(hash)
         exempt.remove(hash)
     }
 }

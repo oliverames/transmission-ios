@@ -1305,6 +1305,19 @@ struct SessionSettingsModel: Equatable, Sendable {
     var altSpeedTimeEndMinutes: Int = 1020
     var altSpeedTimeDayMask: Int = 127
 
+    /// Whether the schedule wants Speed Limit Mode on at this time. A time that ends before it begins ends the next day.
+    func speedLimitIsScheduled(at date: Date, calendar: Calendar = .current) -> Bool {
+        guard altSpeedTimeEnabled else { return false }
+        let time = calendar.dateComponents([.weekday, .hour, .minute], from: date)
+        let day = (time.weekday ?? 1) - 1
+        let minute = (time.hour ?? 0) * 60 + (time.minute ?? 0)
+        let isOn = { (day: Int) in altSpeedTimeDayMask & (1 << day) != 0 }
+        if altSpeedTimeEndMinutes > altSpeedTimeBeginMinutes {
+            return isOn(day) && (altSpeedTimeBeginMinutes..<altSpeedTimeEndMinutes).contains(minute)
+        }
+        return isOn(day) && minute >= altSpeedTimeBeginMinutes || isOn((day + 6) % 7) && minute < altSpeedTimeEndMinutes
+    }
+
     var ratioLimited: Bool = false
     var ratioLimit: Double = 2.0
     var idleLimited: Bool = false
