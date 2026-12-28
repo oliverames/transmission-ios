@@ -313,6 +313,13 @@ struct AddLinkSheet: View {
                         }
                         .buttonBorderShape(.capsule)
                         .tint(TransmissionTheme.actionTint)
+
+                        ScanCodeButton { address in
+                            text = address
+                            open()
+                        } onRefused: {
+                            problem = String(localized: "To scan codes, allow the camera for Transmission in the Settings app.")
+                        }
                     }
                 }
             }
@@ -355,6 +362,8 @@ struct AddLinkSheet: View {
     private func open() {
         guard !trimmed.isEmpty, loading == nil else { return }
         let address = trimmed
+        // A scanned code can hold the other kind of link.
+        let isMagnet = isMagnet && !address.lowercased().hasPrefix("http")
         problem = nil
         loading = Task {
             do {

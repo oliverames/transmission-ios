@@ -257,6 +257,8 @@ final class TransmissionStore {
     @ObservationIgnored private var wasInBackground = false
     @ObservationIgnored private var hasBeenActive = false
     var filesToExport: FilesToExport?
+    /// The magnet link that is shown as a QR code.
+    var shownCode: QRCode?
 
     // MARK: - Coordinators
 

@@ -84,6 +84,9 @@ struct TransferMenu: View, Equatable {
             Button("Copy Magnet Link", systemImage: "link") {
                 UIPasteboard.general.string = store.magnetLink(for: state.id)
             }
+            Button("Show QR Code…", systemImage: "qrcode") {
+                if let item { store.shownCode = QRCode(name: item.name, magnet: store.magnetLink(for: item.id)) }
+            }
         }
 
         Divider()

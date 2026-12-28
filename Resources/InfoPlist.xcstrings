@@ -49,6 +49,18 @@
         }
       }
     },
+    "NSCameraUsageDescription" : {
+      "comment" : "Shown when iOS asks for the camera.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transmission uses the camera to scan QR codes of magnet links and torrent addresses."
+          }
+        }
+      }
+    },
     "NSLocalNetworkUsageDescription" : {
       "comment" : "Shown when iOS asks for access to the local network.",
       "extractionState" : "manual",
