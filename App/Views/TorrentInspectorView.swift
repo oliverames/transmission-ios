@@ -44,7 +44,7 @@ struct TorrentInspectorView: View {
     @State private var newTrackerURL = ""
     @State private var isShowingEditTrackers = false
     @State private var editableTrackerText = ""
-    @State private var trackerListWasRefused = false
+    @State private var trackerProblem: String?
     @State private var pendingRename: RenameRequest? = nil
     @State private var fileFilter = ""
     @State private var collapsedFolders: Set<String> = []
@@ -160,8 +160,8 @@ struct TorrentInspectorView: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .padding(.horizontal)
-                        if trackerListWasRefused {
-                            Text("The trackers were not changed. Every address must be complete and start with http, https or udp.")
+                        if let trackerProblem {
+                            Text(trackerProblem)
                                 .font(.caption)
                                 .foregroundStyle(TransmissionTheme.errorText)
                                 .padding(.horizontal)
@@ -182,8 +182,14 @@ struct TorrentInspectorView: View {
                         ToolbarItem(placement: .confirmationAction) {
                             Button("Save", systemImage: "checkmark", role: .confirm) {
                                 Task {
-                                    trackerListWasRefused = await !store.setTrackerList(editableTrackerText, for: item.id)
-                                    if !trackerListWasRefused { isShowingEditTrackers = false }
+                                    if await store.setTrackerList(editableTrackerText, for: item.id) {
+                                        isShowingEditTrackers = false
+                                    } else {
+                                        // The message can't show above this sheet.
+                                        trackerProblem = store.activeAlertMessage
+                                            ?? String(localized: "The trackers were not changed. Every address must be complete and start with http, https or udp.")
+                                        store.activeAlertMessage = nil
+                                    }
                                 }
                             }
                             .tint(TransmissionTheme.glassTint)
@@ -945,12 +951,13 @@ struct TorrentInspectorView: View {
                             .frame(maxWidth: .infinity)
                     }
                     .glassButton()
+                    .disabled(!store.canEditTrackers)
 
                     Button {
                         Task {
                             guard let list = await store.trackerListString(for: item.id) else { return }
                             editableTrackerText = list
-                            trackerListWasRefused = false
+                            trackerProblem = nil
                             isShowingEditTrackers = true
                         }
                     } label: {
@@ -960,6 +967,7 @@ struct TorrentInspectorView: View {
                             .frame(maxWidth: .infinity)
                     }
                     .glassButton()
+                    .disabled(!store.canEditTrackers)
 
                     Button {
                         store.reannounceTorrent(item.id)
@@ -1417,6 +1425,7 @@ private struct InspectorOptionsSection: View {
                 Divider()
 
                 Toggle("Download Pieces Sequentially", isOn: $options.sequentialDownload)
+                    .disabled(!store.canDownloadInOrder)
 
                 Divider()
 

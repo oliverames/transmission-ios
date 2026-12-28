@@ -30,6 +30,21 @@ final class ServerTests: XCTestCase {
     }
 
     @MainActor
+    func testDraggingOneTransferTakesOneMove() {
+        func moves(_ wanted: [Int]) -> [[Int]] { QueueOrder.moves(from: [1, 2, 3, 4], to: wanted).map { [$0.id, $0.position] } }
+        XCTAssertEqual(moves([2, 3, 4, 1]), [[1, 3]])
+        XCTAssertEqual(moves([4, 1, 2, 3]), [[4, 0]])
+        XCTAssertEqual(moves([1, 2, 3, 4]), [])
+        XCTAssertEqual(moves([4, 3, 2, 1]).count, 3)
+    }
+
+    func testTheOldNameOfAnEncryptionSetting() {
+        XCTAssertEqual(SessionSettingsModel(server: RPCObject(["encryption": "tolerated"])).encryptionMode, 0)
+        XCTAssertEqual(SessionSettingsModel(server: RPCObject(["encryption": "allowed"])).encryptionMode, 0)
+        XCTAssertEqual(SessionSettingsModel(server: RPCObject(["encryption": "required"])).encryptionMode, 2)
+    }
+
+    @MainActor
     func testACurrentServer() async throws { try await runThrough(.current) }
 
     @MainActor
@@ -52,6 +67,7 @@ final class ServerTests: XCTestCase {
         }
         engine.editableSettings.portForwardingEnabled = false
         engine.editableSettings.rpcEnabled = true
+        engine.editableSettings.startAddedTorrents = false
         engine.editableSettings.rpcPort = Int.random(in: 20_000...40_000)
         await engine.waitForSettings()
 
@@ -61,7 +77,14 @@ final class ServerTests: XCTestCase {
             defaults: try XCTUnwrap(UserDefaults(suiteName: suite + "-remote")), onlyDialect: dialect
         )
         defer { store.stopWatchingServer() }
+        // Opened before the first answer, it still goes to the server's folder and waits as set there.
+        let early = "1111111111111111111111111111111111111111"
+        store.showAddOptionsForMagnets = false
+        store.offer(try PendingTorrentAdd(magnet: "magnet:?xt=urn:btih:\(early)"))
         try await wait("connected") { store.hasReachedServer }
+        try await wait("early one added") { store.torrents.contains { $0.hashString == early } }
+        XCTAssertEqual(store.torrents.first?.downloadDir, engine.settings.downloadDir)
+        XCTAssertEqual(store.torrents.first?.status, .stopped)
         XCTAssertEqual(store.settings.downloadDir, engine.settings.downloadDir)
 
         func add(_ name: String) throws -> String {
@@ -75,7 +98,7 @@ final class ServerTests: XCTestCase {
         }
         let hash = try add("first")
         let other = try add("other")
-        try await wait("both added") { store.torrents.count == 2 }
+        try await wait("both added") { store.torrents.count == 3 }
         let item = try XCTUnwrap(store.torrents.first { $0.hashString == hash })
         XCTAssertEqual(item.priority, .high)
         XCTAssertEqual(item.status, .stopped)
@@ -120,6 +143,9 @@ final class ServerTests: XCTestCase {
         XCTAssertNil(store.activeAlertMessage)
         XCTAssertEqual(engine.engineSettings?.downloadSpeedLimitKBps, 321)
         XCTAssertEqual(engine.engineSettings?.downloadSpeedLimited, true)
+        store.editableSettings.encryptionMode = 0
+        await store.waitForSettings()
+        XCTAssertEqual(engine.engineSettings?.encryptionMode, 0)
 
         store.removeTorrent(item.id, deleteLocalData: false)
         try await wait("removed") { onServer(hash) == nil }
@@ -130,7 +156,7 @@ final class ServerTests: XCTestCase {
         await engine.waitForSettings()
         store.refreshSnapshot()
         try await wait("not connected") { store.serverProblem != nil }
-        XCTAssertEqual(store.torrents.map(\.hashString), [other])
+        XCTAssertEqual(Set(store.torrents.map(\.hashString)), [other, early])
     }
 
     @MainActor

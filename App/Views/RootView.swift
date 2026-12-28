@@ -126,6 +126,9 @@ struct RootView: View {
         } message: { message in
             Text(message)
         }
+        .onChange(of: store.activeAlertMessage) { _, message in
+            if message == nil { store.presentNextQueuedAdd() }
+        }
         .alert(existingFilesQuestion.wrappedValue?.title ?? "", item: existingFilesQuestion) { question in
             switch question.kind {
             case .keptApart(_, canUseFiles: true):

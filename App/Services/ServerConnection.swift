@@ -42,12 +42,17 @@ actor ServerConnection {
         authorization = username.isEmpty && password.isEmpty
             ? nil : "Basic " + Data("\(username):\(password)".utf8).base64EncodedString()
         let configuration = URLSessionConfiguration.ephemeral
-        configuration.timeoutIntervalForRequest = 20
+        // Each request has its own, and the shorter one counts.
+        configuration.timeoutIntervalForRequest = Self.longWait
         configuration.waitsForConnectivity = false
         network = URLSession(configuration: configuration, delegate: StaysOnServer(), delegateQueue: nil)
     }
 
     deinit { network.finishTasksAndInvalidate() }
+
+    private static let longWait: TimeInterval = 300
+    /// The server answers these once the work is done.
+    private static let slowMethods: Set = ["torrent_set_location", "blocklist_update", "port_test"]
 
     /// Names are the current ones, and are translated for older servers.
     @discardableResult
@@ -57,6 +62,7 @@ actor ServerConnection {
             let used = onlyDialect ?? dialect
             var request = URLRequest(url: address)
             request.httpMethod = "POST"
+            request.timeoutInterval = Self.slowMethods.contains(method) ? Self.longWait : 20
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.setValue(sessionID, forHTTPHeaderField: "X-Transmission-Session-Id")
             request.setValue(authorization, forHTTPHeaderField: "Authorization")
@@ -111,6 +117,7 @@ actor ServerConnection {
             if method == "torrent_get", let fields = parameters["fields"] as? [String] {
                 arguments["fields"] = fields.map(LegacyName.field)
             }
+            if arguments["encryption"] as? String == "allowed" { arguments["encryption"] = "tolerated" }
             message = ["method": LegacyName.kebab(method), "arguments": arguments, "tag": lastID]
         }
         return try JSONSerialization.data(withJSONObject: message)

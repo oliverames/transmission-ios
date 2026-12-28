@@ -204,7 +204,9 @@ extension SessionSettingsModel {
         peerPort = o.int("peer_port")
         peerPortRandomOnStart = o.flag("peer_port_random_on_start")
         portForwardingEnabled = o.flag("port_forwarding_enabled")
-        encryptionMode = Self.encryptionNames.firstIndex(of: o.text("encryption")) ?? 1
+        encryptionMode = Self.encryptionNames.firstIndex(of: o.text("encryption"))
+            // The name before 4.1.
+            ?? (o.text("encryption") == "tolerated" ? 0 : 1)
         peerLimitGlobal = o.int("peer_limit_global")
         peerLimitPerTorrent = o.int("peer_limit_per_torrent")
         dhtEnabled = o.flag("dht_enabled")
@@ -237,7 +239,7 @@ extension SessionSettingsModel {
         ]
     }
 
-    /// Only what was changed here, because others can change the server's settings at the same time.
+    /// What differs, as the server names it.
     func serverChanges(from earlier: SessionSettingsModel) -> ServerConnection.Parameters {
         let before = earlier.serverValues
         return serverValues.filter { name, value in AnyHashable(value) != before[name].map { AnyHashable($0) } }
@@ -249,6 +251,7 @@ extension ServerConnection {
         var torrents: [TorrentItem]
         var settings: SessionSettingsModel
         var version: String
+        var rpcVersion: Int
         var sessionStats: SessionStatsModel
         var cumulativeStats: SessionStatsModel
         /// In the server's download folder, or `nil` when it doesn't say.
@@ -265,6 +268,7 @@ extension ServerConnection {
             torrents: list[objects: "torrents"].map { TorrentItem(server: $0, id: id(for: $0.text("hash_string")), sessionRatio: ratio) },
             settings: settings,
             version: session.text("version"),
+            rpcVersion: session.int("rpc_version"),
             sessionStats: SessionStatsModel(server: stats[object: "current_stats"] ?? RPCObject()),
             cumulativeStats: SessionStatsModel(server: stats[object: "cumulative_stats"] ?? RPCObject()),
             freeSpace: session.has("download_dir_free_space") && session.int("download_dir_free_space") >= 0

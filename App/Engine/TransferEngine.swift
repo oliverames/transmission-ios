@@ -42,6 +42,15 @@ final class ServerEngine: TransferEngine {
     /// Returns once the server has every command given so far.
     func finish() async { await work?.value }
 
+    /// Asks for something with an answer, after the commands given so far.
+    @discardableResult
+    func ask<Answer>(_ question: (ServerConnection) async throws -> Answer) async throws -> Answer {
+        let backgroundTime = BackgroundTime(name: "ServerCommand")
+        defer { backgroundTime.end() }
+        await finish()
+        return try await question(connection)
+    }
+
     private func run(_ command: @escaping (ServerConnection) async throws -> Void) {
         let earlier = work
         let backgroundTime = BackgroundTime(name: "ServerCommand")
@@ -62,6 +71,7 @@ final class ServerEngine: TransferEngine {
     func startTorrents(_ ids: [NSNumber]) { send("torrent_start", ids.map(\.intValue)) }
     func startTorrentNow(_ id: Int) { send("torrent_start_now", [id]) }
     func stopTorrent(_ id: Int) { send("torrent_stop", [id]) }
+    func stopTorrents(_ ids: [Int]) { send("torrent_stop", ids) }
     func verifyTorrent(_ id: Int) { send("torrent_verify", [id]) }
     func reannounceTorrent(_ id: Int) { send("torrent_reannounce", [id]) }
     func removeTorrent(_ id: Int, deleteLocalData: Bool) { send("torrent_remove", [id], ["delete_local_data": deleteLocalData]) }
@@ -105,4 +115,23 @@ final class ServerEngine: TransferEngine {
 
     func setPeerLimit(_ limit: UInt, forTorrent id: Int) { set(["peer_limit": Int(limit)], id) }
     func setAltSpeedEnabled(_ enabled: Bool) { run { try await $0.call("session_set", ["alt_speed_enabled": enabled]) } }
+}
+
+enum QueueOrder {
+    /// The moves that turn one order into another. Each shifts what is between, so dragging one transfer takes one move.
+    static func moves(from current: [Int], to wanted: [Int]) -> [(id: Int, position: Int)] {
+        func moves(_ positions: some Sequence<Int>) -> [(id: Int, position: Int)] {
+            var order = current
+            var moves: [(id: Int, position: Int)] = []
+            for position in positions where order[position] != wanted[position] {
+                order.removeAll { $0 == wanted[position] }
+                order.insert(wanted[position], at: position)
+                moves.append((wanted[position], position))
+            }
+            return moves
+        }
+        guard Set(current) == Set(wanted), current.count == wanted.count else { return wanted.enumerated().map { ($1, $0) } }
+        let down = moves(wanted.indices), up = moves(wanted.indices.reversed())
+        return down.count <= up.count ? down : up
+    }
 }

@@ -282,6 +282,11 @@ final class TransmissionStore {
     /// The settings as the server last said them.
     @ObservationIgnored private var serverSettings = SessionSettingsModel()
     private(set) var serverVersion = ""
+    private var serverRPCVersion = 0
+    /// Transmission 4.0 and later take a whole list of trackers.
+    var canEditTrackers: Bool { !isServer || serverRPCVersion >= 17 }
+    /// Transmission 4.1 and later can.
+    var canDownloadInOrder: Bool { !isServer || serverRPCVersion >= 18 }
     /// The free space where the server keeps downloads.
     private(set) var serverFreeSpace: UInt64?
     private(set) var hasReachedServer = false
@@ -596,7 +601,10 @@ final class TransmissionStore {
         loadPreferences()
         hasLoadedPreferences = true
         let connection = ServerConnection(address: server.address, username: server.username, password: password, onlyDialect: onlyDialect)
-        remote = ServerEngine(connection) { [weak self] in self?.activeAlertMessage = $0.localizedDescription }
+        remote = ServerEngine(connection) { [weak self] in
+            // A command can fail after another server or this device is shown.
+            (self ?? Servers.shared.store).activeAlertMessage = $0.localizedDescription
+        }
         startPolling()
     }
 
@@ -950,6 +958,7 @@ final class TransmissionStore {
             hasReachedServer = true
             serverProblem = nil
             serverVersion = answer.version
+            serverRPCVersion = answer.rpcVersion
             serverFreeSpace = answer.freeSpace
             serverSettings = answer.settings
             if settingsWork == nil, settings != answer.settings { settings = answer.settings }
@@ -960,6 +969,9 @@ final class TransmissionStore {
             if answer.sessionStats != sessionStats { sessionStats = answer.sessionStats }
             if answer.cumulativeStats != cumulativeStats { cumulativeStats = answer.cumulativeStats }
             recordSpeeds(at: .now)
+            let offers = offersWaitingForServer
+            offersWaitingForServer = []
+            for offer in offers { self.offer(offer.pending, asks: offer.asks) }
 
             guard showPiecesBarInList else {
                 if !listPieces.isEmpty { listPieces = [:] }
@@ -1104,7 +1116,7 @@ final class TransmissionStore {
                 guard let self else { return }
                 let isBack = isOnline && !self.isOnline
                 self.connectionChanged(isOnline: isOnline, conditions: conditions)
-                if isBack && !self.wasInBackground { self.addSharedLinks() }
+                if isBack && !self.wasInBackground { Servers.shared.store.addSharedLinks() }
             }
         }
         connection.start(queue: .global(qos: .utility))
@@ -1115,9 +1127,9 @@ final class TransmissionStore {
                 self?.refreshSnapshot()
             }
         }
-        SharedLinks.whenOneArrives { [weak self] in
+        SharedLinks.whenOneArrives {
             // Side by side on an iPad, the app is open already and would not look again.
-            if UIApplication.shared.applicationState != .background { self?.addSharedLinks() }
+            if UIApplication.shared.applicationState != .background { Servers.shared.store.addSharedLinks() }
         }
     }
 
@@ -1666,6 +1678,11 @@ final class TransmissionStore {
     /// Opens the options sheet or adds the transfer at once, as set in Settings.
     /// - Parameter asks: Whether someone is there to answer. A shortcut can run without anyone looking.
     func offer(_ pending: PendingTorrentAdd, asks: Bool = true) {
+        // Its folder and whether to start come from the server's settings.
+        if isServer, !hasReachedServer {
+            offersWaitingForServer.append((pending, asks))
+            return
+        }
         let isMagnet = pending.magnetLink != nil
         let autoGroup = suggestedGroup(for: pending)
         let showsOptions = isMagnet
@@ -1724,6 +1741,9 @@ final class TransmissionStore {
     }
 
     /// Shows the options sheet now, or after the sheets already waiting when several files arrive at once.
+    /// What was opened before the server first answered.
+    @ObservationIgnored private var offersWaitingForServer: [(pending: PendingTorrentAdd, asks: Bool)] = []
+
     private func present(_ pending: PendingTorrentAdd) {
         if pendingAdd == nil {
             pendingAdd = pending
@@ -1764,14 +1784,14 @@ final class TransmissionStore {
     }
 
     func downloadDirectory(forGroupID groupID: UUID?) -> String {
-        let base = settings.downloadDir.isEmpty ? defaultDownloadDirectoryURL.path : settings.downloadDir
+        let base = settings.downloadDir.isEmpty && !isServer ? defaultDownloadDirectoryURL.path : settings.downloadDir
         guard let groupID,
               let group = groups.first(where: { $0.id == groupID }),
               group.usesCustomSubfolder else {
             return base
         }
-        if server != nil {
-            guard let path = DownloadFolders.cleaned(group.customSubfolder), !path.isEmpty else { return base }
+        if isServer {
+            guard !base.isEmpty, let path = DownloadFolders.cleaned(group.customSubfolder), !path.isEmpty else { return base }
             return (base as NSString).appendingPathComponent(path)
         }
         // A folder saved by an older version may lead out of Downloads.
@@ -1831,8 +1851,9 @@ final class TransmissionStore {
 
         if let remote {
             var parameters: ServerConnection.Parameters = [
-                "download_dir": targetDir, "paused": !startImmediately, "bandwidth_priority": trPriority.rawValue,
+                "paused": !startImmediately, "bandwidth_priority": trPriority.rawValue,
             ]
+            if !targetDir.isEmpty { parameters["download_dir"] = targetDir }
             if let data = pending.data { parameters["metainfo"] = data.base64EncodedString() } else { parameters["filename"] = pending.magnetLink }
             if !unwantedFileIndexes.isEmpty { parameters["files_unwanted"] = unwantedFileIndexes.sorted() }
             finishPending(pending)
@@ -1939,7 +1960,7 @@ final class TransmissionStore {
         trashSourceFile: Bool
     ) async {
         do {
-            let added = try await remote.connection.add(parameters)
+            let added = try await remote.ask { try await $0.add(parameters) }
             guard added.isNew else {
                 activeAlertMessage = String(localized: "\"\(pending.name)\" is already in your transfer list.")
                 return
@@ -1951,6 +1972,8 @@ final class TransmissionStore {
             refreshSnapshot()
         } catch {
             activeAlertMessage = error.localizedDescription
+            // It is offered again once the message is closed.
+            queuedAdds.insert(pending, at: 0)
         }
     }
 
@@ -2235,9 +2258,12 @@ final class TransmissionStore {
 
     func pauseAll() {
         chosenByHand(torrents.map(\.hashString))
-        together {
-            for item in torrents where item.status.isActive { stopTorrent(item.id) }
+        let active = torrents.filter(\.status.isActive).map(\.id)
+        if let remote {
+            remote.stopTorrents(active)
+            return refreshSnapshot()
         }
+        together { active.forEach(stopTorrent) }
     }
 
     func resumeWaiting() {
@@ -2299,7 +2325,7 @@ final class TransmissionStore {
     func renameTorrent(_ id: Int, oldPath: String, newName: String) async -> String? {
         if let remote {
             do {
-                try await remote.connection.command("torrent_rename_path", [id], ["path": oldPath, "name": newName])
+                try await remote.ask { try await $0.command("torrent_rename_path", [id], ["path": oldPath, "name": newName]) }
                 refreshSnapshot()
                 return nil
             } catch {
@@ -2432,7 +2458,7 @@ final class TransmissionStore {
 
     /// Moves transfers and their files to any folder of the server.
     func moveOnServer(_ ids: [Int], to folder: String) async throws {
-        try await remote?.connection.command("torrent_set_location", ids, ["location": folder, "move": true])
+        try await remote?.ask { try await $0.command("torrent_set_location", ids, ["location": folder, "move": true]) }
         refreshSnapshot()
     }
 
@@ -2454,8 +2480,9 @@ final class TransmissionStore {
     }
 
     func reorderQueue(orderedIDs: [Int]) {
-        for (idx, torrentID) in orderedIDs.enumerated() {
-            engine?.setQueuePosition(UInt(idx), forTorrent: torrentID)
+        let current = torrents.sorted { $0.queuePosition < $1.queuePosition }.map(\.id)
+        for (id, position) in QueueOrder.moves(from: current, to: orderedIDs) {
+            engine?.setQueuePosition(UInt(position), forTorrent: id)
         }
         refreshSnapshot()
     }
@@ -2717,7 +2744,15 @@ final class TransmissionStore {
     func setTrackerList(_ text: String, for torrentID: Int) async -> Bool {
         defer { refreshSnapshot() }
         guard let remote else { return bridge?.setTrackerList(text, forTorrent: torrentID) ?? false }
-        return await (try? remote.connection.command("torrent_set", [torrentID], ["tracker_list": text])) != nil
+        do {
+            try await remote.ask { try await $0.command("torrent_set", [torrentID], ["tracker_list": text]) }
+            return true
+        } catch ServerConnection.Problem.refused {
+            return false
+        } catch {
+            activeAlertMessage = error.localizedDescription
+            return false
+        }
     }
 
     @discardableResult
@@ -2794,9 +2829,13 @@ final class TransmissionStore {
 
     func applySettings(_ updated: SessionSettingsModel) {
         if settings.altSpeedEnabled && !updated.altSpeedEnabled { usageHold.speedLimitTurnedOffByHand() }
+        if isServer {
+            // Only what was changed here, because others can change the server's settings at the same time.
+            serverEdits.merge(updated.serverChanges(from: settings)) { $1 }
+            changeCount += 1
+        }
         settings = updated
         settingsVersion += 1
-        if server != nil { changeCount += 1 }
         if engine != nil {
             // The engine can take a moment, and a held stepper changes a setting many times, so it gets the last value.
             waitingSettings = updated
@@ -2807,13 +2846,16 @@ final class TransmissionStore {
         syncSystemIntegrations()
     }
 
+    @ObservationIgnored private var serverEdits: ServerConnection.Parameters = [:]
+
     private func giveSettings(to remote: ServerEngine) async {
-        while let waiting = waitingSettings {
+        while waitingSettings != nil {
             waitingSettings = nil
             let version = settingsVersion
+            let edits = serverEdits
+            serverEdits = [:]
             do {
-                await remote.finish()
-                serverSettings = try await remote.connection.change(waiting.serverChanges(from: serverSettings))
+                serverSettings = try await remote.ask { try await $0.change(edits) }
             } catch {
                 activeAlertMessage = error.localizedDescription
             }

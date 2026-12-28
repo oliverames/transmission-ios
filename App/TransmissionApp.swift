@@ -98,7 +98,7 @@ struct TransmissionApp: App {
                 .environment(store)
                 .environment(servers)
                 // Nothing that is open belongs to the other's transfers.
-                .id(servers.shownID)
+                .id(ObjectIdentifier(servers.store))
                 .tint(TransmissionTheme.actionTint)
                 .onOpenURL { url in
                     if url.scheme?.lowercased() == TransferLink.scheme { servers.show(nil) }
