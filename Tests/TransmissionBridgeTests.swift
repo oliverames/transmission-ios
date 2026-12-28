@@ -67,10 +67,11 @@ final class TransmissionBridgeTests: XCTestCase {
         store.note("during", about: "test")
         await load.value
 
-        let saved = await SavedLog(folder: folder).last(3).map(\.message)
-        XCTAssertEqual(saved, ["earlier 999", "before", "during"])
+        // The app can write lines of its own meanwhile, such as about background time.
+        let saved = await SavedLog(folder: folder).last(10).filter { $0.name == "test" }.map(\.message).suffix(3)
+        XCTAssertEqual(Array(saved), ["earlier 999", "before", "during"])
         XCTAssertEqual(store.logEntries.count, 1000)
-        XCTAssertEqual(store.logEntries.suffix(2).map(\.message), ["before", "during"])
+        XCTAssertEqual(store.logEntries.filter { $0.name == "test" }.suffix(2).map(\.message), ["before", "during"])
     }
 
     func testSessionStartsAndAppliesSettings() {
@@ -1144,9 +1145,10 @@ final class TransmissionBridgeTests: XCTestCase {
     }
 
     @MainActor
-    private func waitUntil(_ isTrue: () -> Bool) async throws {
+    private func waitUntil(line: UInt = #line, _ isTrue: () -> Bool) async throws {
         for _ in 0..<100 where !isTrue() { try await Task.sleep(for: .milliseconds(100)) }
-        XCTAssertTrue(isTrue())
+        // The summary in GitHub Actions shows only this text.
+        XCTAssertTrue(isTrue(), "Waited in vain at line \(line)", line: line)
     }
 
     /// iOS can end the app at any moment, and the file has to have its name and contents then.
@@ -1792,7 +1794,7 @@ final class TransmissionBridgeTests: XCTestCase {
         let store = try realStore()
         store.usageRules.requiresVPN = true
         store.connectionChanged(isOnline: true, conditions: [])
-        let contents = Data(repeating: 7, count: 50_000_000)
+        let contents = Data(repeating: 7, count: 200_000_000)
         try contents.write(to: store.defaultDownloadDirectoryURL.appending(path: "big.bin"))
         let pending = try PendingTorrentAdd(torrent: torrent(name: "big.bin", contents: contents), sourceFileURL: nil)
         XCTAssertTrue(store.confirmAdd(
@@ -1804,8 +1806,10 @@ final class TransmissionBridgeTests: XCTestCase {
             return store.torrents.first { $0.hashString == pending.hashString }
         }
         try await waitUntil { item()?.status == .seeding }
+        // The check takes only a moment, so this looks often.
         store.verifyTorrent(try XCTUnwrap(item()?.id))
-        try await waitUntil { item()?.status == .checking }
+        for _ in 0..<2_000 where item()?.status != .checking { try await Task.sleep(for: .milliseconds(1)) }
+        XCTAssertEqual(item()?.status, .checking, "The check was over before it was seen")
         store.connectionChanged(isOnline: true, conditions: [.noVPN])
         for _ in 0..<300 where item()?.status != .stopped {
             XCTAssertEqual(item()?.status.isTransferring, false)
