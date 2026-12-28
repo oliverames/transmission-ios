@@ -35,6 +35,8 @@ struct StorageScan: Sendable {
     private var contents: [String: Bool] = [:]
     /// Folders that stay although nothing may be in them, and all folders above something that is used.
     private var folders: Set<String> = [""]
+    /// Folders that nothing is listed from, whatever is in them.
+    private var untouched: Set<String> = []
 
     init(root: URL) {
         self.root = root
@@ -48,6 +50,11 @@ struct StorageScan: Sendable {
         while !path.isEmpty, folders.insert(path).inserted {
             path = (path as NSString).deletingLastPathComponent
         }
+    }
+
+    mutating func leaveAlone(_ path: String) {
+        keepFolder(path)
+        untouched.insert(Self.key(path))
     }
 
     /// - Parameters:
@@ -86,7 +93,7 @@ struct StorageScan: Sendable {
 
     private func makeReport() -> StorageReport {
         var report = StorageReport()
-        visit("", into: &report)
+        if !untouched.contains("") { visit("", into: &report) }
         report.leftovers.sort { ($1.size, $0.path) < ($0.size, $1.path) }
         return report
     }
@@ -101,6 +108,8 @@ struct StorageScan: Sendable {
             if let isComplete = contents[Self.key(path)] {
                 let size = Self.size(of: item)
                 if isComplete { report.finished += size } else { report.unfinished += size }
+            } else if untouched.contains(Self.key(path)) {
+                continue
             } else if isFolder, name == Self.incompleteFolder || folders.contains(Self.key(path)) {
                 visit(path, into: &report)
             } else {

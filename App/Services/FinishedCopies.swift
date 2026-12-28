@@ -99,6 +99,9 @@ final class FinishedCopies {
 
     func folder(for hash: String) -> CopyFolder? { folders[hash] }
 
+    /// Every folder that a copy was made in or will be.
+    var allFolders: [CopyFolder] { Array(folders.values) + copies.values.map(\.folder) }
+
     func stopsSeeding(_ hash: String) -> Bool { stopping.contains(hash) }
 
     func finishedCopy(of hash: String) -> Copy? { copies[hash] }

@@ -289,6 +289,8 @@ final class TransmissionStore {
     /// The rule that pauses transfers now.
     private(set) var pausingCondition: UsageRules.Condition?
     /// The downloads that wait for more free space.
+    /// Transfers that the engine starts by itself once it has checked their files, because they ran or were told to.
+    @ObservationIgnored private var startsWhenChecked: Set<String> = []
     @ObservationIgnored private var spaceHold = UsageHold() {
         didSet {
             guard spaceHold != oldValue else { return }
@@ -355,6 +357,7 @@ final class TransmissionStore {
         static let removeWhenFinishedSeedingDefault = "tr.ios.removeWhenFinishedSeedingDefault"
         static let removeWhenFinishedSeedingHashes = "tr.ios.removeWhenFinishedSeedingHashes"
         static let removedOnceCopied = "tr.ios.removedOnceCopied"
+        static let copyFoldersInDownloads = "tr.ios.copyFoldersInDownloads"
         static let updatesTrackersWeekly = "tr.ios.updatesTrackersWeekly"
         static let popularTrackers = "tr.ios.popularTrackers"
         static let trackersUpdatedAt = "tr.ios.trackersUpdatedAt"
@@ -594,6 +597,8 @@ final class TransmissionStore {
             spaceHold = decoded
         }
         minimumFreeSpace = UInt64(max(0, ud.integer(forKey: Keys.minimumFreeSpace)))
+        // Until the free space is known again, downloads that waited for some still do.
+        spaceFloor = SpaceFloor(isLow: !spaceHold.paused.isEmpty)
         if let data = ud.data(forKey: Keys.focusRule), let decoded = try? JSONDecoder().decode(FocusRule.self, from: data) {
             focusRule = decoded
         }
@@ -766,6 +771,7 @@ final class TransmissionStore {
             postCompletionNotification(for: item)
         }
         resumeExistingFilesChecks()
+        Task { await noteCopyFoldersInDownloads() }
         startPolling()
     }
 
@@ -906,6 +912,7 @@ final class TransmissionStore {
         let now = Date()
         var items = noteSearches(in: answer, at: now)
         for item in Self.failedDownloads(in: items, since: torrents) { postFailureNotification(for: item) }
+        noteWhatStartsWhenChecked(items)
         unfinishedDownloads.formUnion(items.filter { $0.status == .downloading }.map(\.hashString))
         applyUsageRules(to: &items)
         keepSpaceFree(answer.freeSpace, &items)
@@ -1056,26 +1063,53 @@ final class TransmissionStore {
         var floor = spaceFloor
         floor.update(free: testFreeSpace ?? free, keeping: minimumFreeSpace)
         if floor.isLow != wasLow { spaceFloor = floor }
-        guard floor.isLow || !spaceHold.paused.isEmpty else { return }
+        // As with the other rules, resuming before the connection is known could start downloads on cellular.
+        guard floor.isLow || !spaceHold.paused.isEmpty && connectionConditions != nil else { return }
 
         let downloading = items.filter { [.downloading, .downloadWait].contains($0.status) }
         var hold = spaceHold
         let changes = hold.apply(floor.isLow ? .pause : .proceed, running: Set(downloading.map(\.hashString)), speedLimitIsOn: false)
         spaceHold = hold
         pause(downloading.filter { changes.pause.contains($0.hashString) })
-        resume(items.filter { changes.resume.contains($0.hashString) })
+        resume(items.filter { changes.resume.contains($0.hashString) && !usageHold.paused.contains($0.hashString) })
         guard floor.isLow else { return }
         for index in items.indices where hold.paused.contains(items[index].hashString) { items[index].heldBy = .lowSpace }
         if !wasLow, !changes.pause.isEmpty { note(UsageRules.Condition.lowSpace.pausedTitle, about: "usage") }
     }
 
+    private func noteWhatStartsWhenChecked(_ items: [TorrentItem]) {
+        let before = Dictionary(torrents.map { ($0.hashString, $0.status) }) { $1 }
+        for item in items {
+            if item.status.isTransferring {
+                startsWhenChecked.insert(item.hashString)
+            } else if item.status == .stopped, before[item.hashString]?.isTransferring == true {
+                startsWhenChecked.remove(item.hashString)
+            }
+        }
+    }
+
+    /// The engine would start these after their check, before the app could stop them. They are checked again and stay paused.
+    private func holdForVPNAfterCheck(_ items: [TorrentItem]) {
+        let starting = items.filter {
+            [.checking, .checkWait].contains($0.status) && startsWhenChecked.contains($0.hashString)
+                && existingFiles.place(of: $0.hashString) == nil
+        }
+        guard !starting.isEmpty else { return }
+        usageHold.hold(starting.map(\.hashString))
+        pause(starting)
+        for item in starting { bridge?.verifyTorrent(item.id) }
+    }
+
     /// Starts what a rule had paused, unless another rule has to hold it now.
     private func resume(_ items: [TorrentItem]) {
+        // One that is compared with files that were there before starts after that, or when its question is answered.
+        let items = items.filter { existingFiles.place(of: $0.hashString) == nil }
         guard !items.isEmpty else { return }
         if waitsForVPN {
             usageHold.hold(items.map(\.hashString))
             return
         }
+        startsWhenChecked.formUnion(items.map(\.hashString))
         items.map(\.id).forEach(backgroundCoordinator.userDidStartTransfer)
         bridge?.startTorrents(items.map(\.id) as [NSNumber])
     }
@@ -1106,6 +1140,7 @@ final class TransmissionStore {
         guard connectionConditions != nil || rule?.action == .pause || rule != nil && usageHold.paused.isEmpty else { return }
         let pausing = rule?.action == .pause ? rule?.because : nil
         if pausing != pausingCondition { pausingCondition = pausing }
+        if pausing == .noVPN { holdForVPNAfterCheck(items) }
 
         let keepsHighPriority = pausing == .focus && focusRule?.keepsHighPriority == true
         let running = items.filter {
@@ -1119,7 +1154,7 @@ final class TransmissionStore {
         )
         usageHold = hold
         pause(items.filter { changes.pause.contains($0.hashString) })
-        resume(items.filter { changes.resume.contains($0.hashString) })
+        resume(items.filter { changes.resume.contains($0.hashString) && !spaceHold.paused.contains($0.hashString) })
         if let isOn = changes.speedLimit { setSpeedLimitMode(isOn, byHand: false) }
         if let pausingCondition {
             for index in items.indices where hold.paused.contains(items[index].hashString) {
@@ -1147,7 +1182,9 @@ final class TransmissionStore {
 
     /// All at once, because the engine can hold its lock for a while each time.
     private func pause(_ items: [TorrentItem]) {
-        if !items.isEmpty { bridge?.stopTorrents(items.map { NSNumber(value: $0.id) }) }
+        guard !items.isEmpty else { return }
+        startsWhenChecked.subtract(items.map(\.hashString))
+        bridge?.stopTorrents(items.map { NSNumber(value: $0.id) })
     }
 
     private func noteLabels() {
@@ -1651,8 +1688,9 @@ final class TransmissionStore {
         }
 
         guard let bridge else { return false }
-        let startsLater = startImmediately && waitsForVPN
-        let startImmediately = startImmediately && !startsLater
+        let shouldStart = startImmediately
+        let startsLater = shouldStart && waitsForVPN
+        let startImmediately = shouldStart && !startsLater
         // The transfer waits in a folder of its own until the files are known to match.
         let checksFiles = usesExistingFiles && pending.data != nil && useOfName(of: pending, groupID: groupID) == .files
         var duplicateName: NSString?
@@ -1696,13 +1734,13 @@ final class TransmissionStore {
         }
 
         if checksFiles, let made = bridge.torrent(withId: addedID)?.downloadDir {
-            check(addedID, pending.hashString, in: ExistingFiles.Place(original: targetDir, made: made), starts: startImmediately)
+            check(addedID, pending.hashString, in: ExistingFiles.Place(original: targetDir, made: made), starts: shouldStart)
         } else if pending.magnetLink != nil {
             unmeasuredDownloads.insert(pending.hashString)
             if groupID == nil, autoAssignedGroup(name: pending.name, trackers: pending.trackers) == nil {
                 ungroupedMagnets.insert(pending.hashString)
             }
-            existingFiles.set(usesExistingFiles ? .usesWhenNamed(starts: startImmediately) : asks ? .asksWhenNamed : nil, for: pending.hashString)
+            existingFiles.set(usesExistingFiles ? .usesWhenNamed(starts: shouldStart) : asks ? .asksWhenNamed : nil, for: pending.hashString)
         }
 
         if let groupID, !pending.hashString.isEmpty {
@@ -1724,8 +1762,10 @@ final class TransmissionStore {
         addedTorrentID = addedID
         // In a single column, an open transfer would hide the list with the new one.
         selectedTorrentID = selectsAddedTorrents ? addedID : nil
-        if startsLater { usageHold.hold([pending.hashString]) }
+        // One that is compared with existing files first starts afterwards, and waits for the VPN then.
+        if startsLater, !checksFiles { usageHold.hold([pending.hashString]) }
         if startImmediately {
+            startsWhenChecked.insert(pending.hashString)
             if byHand { usageHold.resumedOrPausedByHand([pending.hashString]) }
             noteStart(of: addedID)
         }
@@ -1894,7 +1934,8 @@ final class TransmissionStore {
     /// Checks the existing files instead of using the new folder.
     func useExistingFiles(_ question: ExistingFilesQuestion) {
         guard let item = torrents.first(where: { $0.hashString == question.hash }) else { return }
-        check(item.id, item.hashString, in: question.place, starts: item.status.isActive)
+        let waits = usageHold.paused.contains(item.hashString) || spaceHold.paused.contains(item.hashString)
+        check(item.id, item.hashString, in: question.place, starts: item.status.isActive || waits)
     }
 
     /// Downloads over files that don't match, which the person chose after being told.
@@ -1924,7 +1965,10 @@ final class TransmissionStore {
 
     private func noteStart(of id: Int) {
         backgroundCoordinator.userDidStartTransfer(id)
-        if let item = torrents.first(where: { $0.id == id }) { liveActivity.userDidStartTransfer(item.hashString) }
+        if let item = torrents.first(where: { $0.id == id }) {
+            startsWhenChecked.insert(item.hashString)
+            liveActivity.userDidStartTransfer(item.hashString)
+        }
     }
 
     /// - Parameter byHand: Whether someone asked for it. Then it runs even while a rule pauses the others.
@@ -1934,7 +1978,13 @@ final class TransmissionStore {
             return
         }
         if checkAgain(id, starts: true) || holdForVPN([id]) { return }
-        if byHand { exemptFromUsageRules(id) }
+        if byHand {
+            exemptFromUsageRules(id)
+        } else if let hash = torrents.first(where: { $0.id == id })?.hashString,
+                  usageHold.paused.contains(hash) || spaceHold.paused.contains(hash) {
+            // It starts when the rule that paused it no longer applies.
+            return
+        }
         noteStart(of: id)
         bridge?.startTorrent(id)
         refreshSnapshot()
@@ -1962,7 +2012,10 @@ final class TransmissionStore {
             return
         }
         exemptFromUsageRules(id)
-        if let hash = torrents.first(where: { $0.id == id })?.hashString { unfinishedDownloads.remove(hash) }
+        if let hash = torrents.first(where: { $0.id == id })?.hashString {
+            unfinishedDownloads.remove(hash)
+            startsWhenChecked.remove(hash)
+        }
         bridge?.stopTorrent(id)
         refreshSnapshot()
     }
@@ -2035,6 +2088,7 @@ final class TransmissionStore {
             finishedCopies.forget(item.hashString)
             usageHold.forget(item.hashString)
             spaceHold.forget(item.hashString)
+            startsWhenChecked.remove(item.hashString)
             unfinishedDownloads.remove(item.hashString)
             unmeasuredDownloads.remove(item.hashString)
             ungroupedMagnets.remove(item.hashString)
@@ -2082,14 +2136,34 @@ final class TransmissionStore {
 
     /// `nil` while the engine isn't running, because nobody can tell then what transfers use.
     private func storageScan() async -> StorageScan? {
-        guard let bridge else { return nil }
+        guard let bridge, bridge.isRunning else { return nil }
         let root = defaultDownloadDirectoryURL
         var scan = StorageScan(root: root)
+        for path in await noteCopyFoldersInDownloads() { scan.leaveAlone(path) }
         for group in groups where group.usesCustomSubfolder {
             if let path = DownloadFolders(root: root).path(of: downloadDirectory(forGroupID: group.id)) { scan.keepFolder(path) }
         }
         let places = existingFiles
         return await Self.addTransfers(to: scan, from: bridge, places: places)
+    }
+
+    /// The folders in Downloads that finished files were ever copied to. The copy may be all that is left of a transfer
+    /// that was removed. New folders there can't be chosen anymore, but earlier versions allowed it.
+    @discardableResult
+    private func noteCopyFoldersInDownloads() async -> Set<String> {
+        let chosen = Set(finishedCopies.allFolders + [defaultCopyFolder].compactMap(\.self))
+        let found = await Self.paths(of: chosen, in: defaultDownloadDirectoryURL)
+        let known = Set(defaults.stringArray(forKey: Keys.copyFoldersInDownloads) ?? [])
+        let all = known.union(found)
+        if all != known { defaults.set(Array(all), forKey: Keys.copyFoldersInDownloads) }
+        return all
+    }
+
+    @concurrent
+    private static func paths(of folders: Set<CopyFolder>, in root: URL) async -> [String] {
+        folders.compactMap { folder in
+            (try? folder.withAccess { DownloadFolders(root: root).path(of: $0.path) }) ?? nil
+        }
     }
 
     @concurrent
@@ -2705,11 +2779,9 @@ final class TransmissionStore {
         guard (response as? HTTPURLResponse)?.statusCode == 200, data.count < 100_000 else { throw URLError(.badServerResponse) }
         let list = String(decoding: data, as: UTF8.self)
         let before = defaults.stringArray(forKey: Keys.popularTrackers) ?? []
-        editableSettings.defaultTrackers = Self.trackers(settings.defaultTrackers, adding: list, replacing: before)
-        // Only these are ever taken out again, never one that someone typed.
-        let typed = Set(settings.defaultTrackers.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) })
-            .subtracting(before)
-        defaults.set(Self.trackerLines(in: list).filter { !typed.contains($0) }, forKey: Keys.popularTrackers)
+        let current = settings.defaultTrackers
+        editableSettings.defaultTrackers = Self.trackers(current, adding: list, replacing: before)
+        defaults.set(Self.addedTrackers(to: current, from: list, before: before), forKey: Keys.popularTrackers)
         defaults.set(Date.now, forKey: Keys.trackersUpdatedAt)
     }
 
@@ -2730,6 +2802,13 @@ final class TransmissionStore {
 
     /// An empty line makes each new tracker a tier of its own, so the engine asks all of them.
     /// - Parameter previous: Trackers that an earlier list added. Those the new list no longer has are taken out.
+    /// The listed trackers that nobody typed. Only these are ever taken out again.
+    /// - Parameter current: The trackers before the list was added.
+    nonisolated static func addedTrackers(to current: String, from list: String, before: [String]) -> [String] {
+        let typed = Set(current.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }).subtracting(before)
+        return trackerLines(in: list).filter { !typed.contains($0) }
+    }
+
     nonisolated static func trackers(_ current: String, adding list: String, replacing previous: [String] = []) -> String {
         let listed = trackerLines(in: list)
         let dropped = Set(previous).subtracting(listed)

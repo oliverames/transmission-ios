@@ -498,6 +498,30 @@ final class TransmissionBridgeTests: XCTestCase {
         XCTAssertEqual(hold.apply(.pause, running: ["a"], speedLimitIsOn: false), .init())
     }
 
+    func testARuleThatEndsBeforeTheEngineStoppedATransferStillResumesIt() {
+        var hold = UsageHold()
+        XCTAssertEqual(hold.apply(.pause, running: ["a"], speedLimitIsOn: false).pause, ["a"])
+        XCTAssertEqual(hold.apply(.proceed, running: ["a"], speedLimitIsOn: false).resume, [])
+        XCTAssertEqual(hold.apply(.proceed, running: [], speedLimitIsOn: false).resume, ["a"])
+        XCTAssertEqual(hold, UsageHold())
+
+        // One that never stops was started again by someone, so nothing waits for it for long.
+        _ = hold.apply(.pause, running: ["a"], speedLimitIsOn: false)
+        for _ in 0..<20 { XCTAssertEqual(hold.apply(.proceed, running: ["a"], speedLimitIsOn: false).resume, []) }
+        XCTAssertEqual(hold.apply(.proceed, running: [], speedLimitIsOn: false).resume, [])
+    }
+
+    func testAWeeklyUpdateOnlyTakesOutTrackersThatAListAdded() {
+        let mine = "udp://mine.example:1/announce"
+        let (a, b, c) = ("udp://a.example:1/announce", "udp://b.example:1/announce", "udp://c.example:1/announce")
+        let typed = "\(mine)\n\n\(b)"
+        let first = TransmissionStore.trackers(typed, adding: "\(a)\n\(b)")
+        let added = TransmissionStore.addedTrackers(to: typed, from: "\(a)\n\(b)", before: [])
+        XCTAssertEqual(added, [a])
+        XCTAssertEqual(TransmissionStore.trackers(first, adding: c, replacing: added), "\(mine)\n\n\(b)\n\n\(c)")
+        XCTAssertEqual(TransmissionStore.addedTrackers(to: first, from: "\(a)\n\(c)", before: added), [a, c])
+    }
+
     func testARuleDoesNotEndAScheduledSpeedLimit() throws {
         var hold = UsageHold()
         _ = hold.apply(.slowDown, running: [], speedLimitIsOn: false)
@@ -587,7 +611,7 @@ final class TransmissionBridgeTests: XCTestCase {
         let root = tempRoot.appending(path: "storage", directoryHint: .isDirectory)
         let paths = [
             "done.iso", "Album/01.flac", "Album/notes.txt", "Film.mkv.part", "Group/Sub/used.bin", "Group/Sub/old.bin",
-            "Left/a.bin", "Left/deep/b.bin", ".hidden/c.bin", ".incomplete/old.part", "Kept/Folder/x.bin",
+            "Left/a.bin", "Left/deep/b.bin", ".hidden/c.bin", ".incomplete/old.part", "Kept/Folder/x.bin", "Copies/Done/copy.bin",
         ]
         for path in paths {
             let file = root.appending(path: path)
@@ -600,6 +624,7 @@ final class TransmissionBridgeTests: XCTestCase {
 
         var scan = StorageScan(root: root)
         scan.keepFolder("Kept/Folder")
+        scan.leaveAlone("Copies/Done")
         scan.add(names: ["DONE.iso"], in: [root.path], isComplete: true)
         scan.add(names: ["Album"], in: [root.path], isComplete: true)
         scan.add(names: ["Film.mkv"], in: [root.path, "/somewhere/else"], isComplete: false)
@@ -1708,6 +1733,113 @@ final class TransmissionBridgeTests: XCTestCase {
         let remaining = await store.deleteLeftovers(report.leftovers)
         XCTAssertEqual(remaining, [])
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path).filter { !$0.hasPrefix(".") }, [])
+    }
+
+    /// A copy may be all that is left of a transfer that was removed with its files.
+    @MainActor
+    func testCopiesInDownloadsAreNeverLeftovers() async throws {
+        let store = try realStore()
+        let done = store.defaultDownloadDirectoryURL.appending(path: "Done", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: done, withIntermediateDirectories: true)
+        for folder in [done, store.defaultDownloadDirectoryURL] { try sample(seed: 1).write(to: folder.appending(path: "a.bin")) }
+        store.defaultCopyFolder = try CopyFolder(url: done)
+        var report = await store.storageReport()
+        XCTAssertEqual(report.leftovers.map(\.path), ["a.bin"])
+        store.defaultCopyFolder = nil
+        report = await store.storageReport()
+        XCTAssertEqual(report.leftovers.map(\.path), ["a.bin"], "It was a folder for copies once")
+    }
+
+    @MainActor
+    func testExistingFilesAreUsedOnceTheVPNIsBack() async throws {
+        let store = try realStore()
+        store.usageRules.requiresVPN = true
+        store.connectionChanged(isOnline: true, conditions: [.noVPN])
+        var hashes: [String] = []
+        for (name, matches) in [("same.bin", true), ("other.bin", false)] {
+            try sample(seed: matches ? 1 : 2).write(to: store.defaultDownloadDirectoryURL.appending(path: name))
+            let pending = try PendingTorrentAdd(torrent: torrent(name: name, contents: sample(seed: 1)), sourceFileURL: nil)
+            XCTAssertTrue(store.confirmAdd(
+                pending, unwantedFileIndexes: [], groupID: nil, priority: .normal, startImmediately: true,
+                copyFolder: nil, trashSourceFile: false, usesExistingFiles: true
+            ))
+            hashes.append(pending.hashString)
+        }
+        func item(_ index: Int) -> TorrentItem? {
+            store.refreshSnapshot()
+            return store.torrents.first { $0.hashString == hashes[index] }
+        }
+        try await waitUntil { item(0)?.isComplete == true && item(0)?.heldBy == .noVPN && !store.existingFilesQuestions.isEmpty }
+        XCTAssertEqual(item(0)?.status, .stopped)
+
+        store.connectionChanged(isOnline: true, conditions: [])
+        try await waitUntil { item(0)?.status == .seeding }
+        XCTAssertEqual(item(1)?.status, .stopped, "Its question has no answer yet")
+        XCTAssertEqual(store.existingFilesQuestions.map(\.hash), [hashes[1]])
+    }
+
+    /// The engine starts a transfer by itself after its check.
+    @MainActor
+    func testACheckThatEndsWithoutTheVPNStartsNothing() async throws {
+        let store = try realStore()
+        store.usageRules.requiresVPN = true
+        store.connectionChanged(isOnline: true, conditions: [])
+        let contents = Data(repeating: 7, count: 50_000_000)
+        try contents.write(to: store.defaultDownloadDirectoryURL.appending(path: "big.bin"))
+        let pending = try PendingTorrentAdd(torrent: torrent(name: "big.bin", contents: contents), sourceFileURL: nil)
+        XCTAssertTrue(store.confirmAdd(
+            pending, unwantedFileIndexes: [], groupID: nil, priority: .normal, startImmediately: true,
+            copyFolder: nil, trashSourceFile: false, usesExistingFiles: true
+        ))
+        func item() -> TorrentItem? {
+            store.refreshSnapshot()
+            return store.torrents.first { $0.hashString == pending.hashString }
+        }
+        try await waitUntil { item()?.status == .seeding }
+        store.verifyTorrent(try XCTUnwrap(item()?.id))
+        try await waitUntil { item()?.status == .checking }
+        store.connectionChanged(isOnline: true, conditions: [.noVPN])
+        for _ in 0..<300 where item()?.status != .stopped {
+            XCTAssertEqual(item()?.status.isTransferring, false)
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        for _ in 0..<20 {
+            XCTAssertEqual(item()?.status, .stopped)
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertEqual(item()?.heldBy, .noVPN)
+        XCTAssertEqual(item()?.isComplete, true, "The check was finished")
+
+        store.connectionChanged(isOnline: true, conditions: [])
+        try await waitUntil { item()?.status == .seeding }
+    }
+
+    @MainActor
+    func testDownloadsStillWaitForSpaceAfterARestart() async throws {
+        let suite = "store-\(UUID().uuidString)"
+        let before = try realStore(suite)
+        before.connectionChanged(isOnline: true, conditions: [])
+        before.minimumFreeSpace = 1_000_000_000
+        before.testFreeSpace = 5_000_000_000
+        let hash = try add("a.bin", sample(seed: 1), to: before, starts: true)
+        func status(in store: TransmissionStore) -> TorrentStatusKind? {
+            store.refreshSnapshot()
+            return store.torrents.first { $0.hashString == hash }?.status
+        }
+        try await waitUntil { status(in: before) == .downloading }
+        before.testFreeSpace = 500_000_000
+        try await waitUntil { status(in: before) == .stopped }
+        before.shutdownEngine()
+
+        let store = try realStore(suite)
+        XCTAssertEqual(store.torrents.first?.status, .stopped)
+        XCTAssertEqual(store.torrents.first?.heldBy, .lowSpace)
+        store.connectionChanged(isOnline: true, conditions: [])
+        store.testFreeSpace = 1_100_000_000
+        XCTAssertEqual(status(in: store), .stopped, "Some room beyond the limit is needed")
+
+        store.testFreeSpace = 5_000_000_000
+        try await waitUntil { status(in: store) == .downloading }
     }
 
     /// The engine starts saved transfers while it loads them, before the app knows the connection.

@@ -1,9 +1,12 @@
 // Safari already opens magnet links in the app. A link to a torrent file would only be downloaded, so this hands it over.
 
-const isTorrentFile = (link) => /^https?:$/.test(link.protocol) && /\.torrent$/i.test(link.pathname);
+// GitHub and GitLab show a file at an address with "/blob/", so that one is a web page.
+const isTorrentFile = (link) =>
+    /^https?:$/.test(link.protocol) && /\.torrent$/i.test(link.pathname) && !link.pathname.includes("/blob/");
 const appAddress = (link) => (isTorrentFile(link) ? `transmission-add:${encodeURIComponent(link.href)}` : link.href);
 
-document.addEventListener("click", (event) => {
+// The window hears of a tap last, so a page that handles it itself has said so by then.
+window.addEventListener("click", (event) => {
     // Only a plain tap by a person. Touching and holding still offers Safari's own download.
     if (!event.isTrusted || event.defaultPrevented || event.button !== 0) return;
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
