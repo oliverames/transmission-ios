@@ -205,7 +205,7 @@ struct TorrentInspectorView: View {
                 if file.isFinished {
                     Button("Share…") { sharedFile = url(of: file, in: item).map(PreviewedFile.init) }
                 }
-                Button("Cancel", role: .cancel) {}
+                Button(OtherPlayer.installed.isEmpty && !file.isFinished ? "OK" : "Cancel", role: .cancel) {}
             } message: { _ in
                 Text(OtherPlayer.installed.isEmpty
                     ? "VLC and Infuse, both in the App Store, can play it, even while it downloads."
@@ -1174,6 +1174,8 @@ private struct FileNodeRow: View {
     /// The Mac app shows the Finder's icon for each type.
     private static func symbol(for name: String) -> String {
         guard let type = UTType(filenameExtension: (name as NSString).pathExtension) else { return "doc.fill" }
+        // iOS doesn't know that an .mkv is a film.
+        if type.isDynamic, ArrivingFile.playback(ofFileNamed: name) != nil { return "film.fill" }
         let symbols: [(UTType, String)] = [
             (.movie, "film.fill"), (.audio, "music.note"), (.image, "photo.fill"), (.pdf, "doc.richtext.fill"),
             (.diskImage, "opticaldisc.fill"), (.archive, "doc.zipper"), (.epub, "book.fill"), (.text, "doc.text.fill"),

@@ -370,25 +370,15 @@ struct GlobalSpeedAccessoryBar: View {
     @Environment(TransmissionStore.self) private var store
     @State private var isShowingQuickLimits = false
 
-    var body: some View {
-        HStack(spacing: 6) {
-            Button {
-                isShowingQuickLimits = true
-            } label: {
-                ViewThatFits(in: .horizontal) {
-                    summary(showsCount: true)
-                    summary(showsCount: false)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
-            }
-            .accessibilityLabel("Speed Limits")
-            .accessibilityValue(spokenSummary)
-            .accessibilityShowsLargeContentViewer {
-                Text(spokenSummary)
-            }
+    private enum LimitLabel { case full, short, none }
 
-            speedLimitButton
+    var body: some View {
+        // Beside a minimized tab bar there is much less room.
+        ViewThatFits(in: .horizontal) {
+            content(showsCount: true, limit: .full)
+            content(showsCount: false, limit: .full)
+            content(showsCount: false, limit: .short)
+            content(showsCount: false, limit: .none)
         }
         .buttonStyle(.plain)
         .padding(.leading, 14)
@@ -399,6 +389,25 @@ struct GlobalSpeedAccessoryBar: View {
                 .presentationDetents([.medium, .large])
                 // Clear glass over the blue pieces map makes switches that are off look on.
                 .presentationBackground(.thickMaterial)
+        }
+    }
+
+    private func content(showsCount: Bool, limit: LimitLabel) -> some View {
+        HStack(spacing: 6) {
+            Button {
+                isShowingQuickLimits = true
+            } label: {
+                summary(showsCount: showsCount)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Speed Limits")
+            .accessibilityValue(spokenSummary)
+            .accessibilityShowsLargeContentViewer {
+                Text(spokenSummary)
+            }
+
+            speedLimitButton(limit)
         }
     }
 
@@ -437,7 +446,7 @@ struct GlobalSpeedAccessoryBar: View {
     }
 
     /// The Mac app's turtle. It says whether the limit is on, so nobody has to know the picture, and red stays for actions.
-    private var speedLimitButton: some View {
+    private func speedLimitButton(_ label: LimitLabel) -> some View {
         let isOn = store.settings.altSpeedEnabled
         return Button {
             withAnimation(.snappy) { store.toggleTurtleMode() }
@@ -445,10 +454,12 @@ struct GlobalSpeedAccessoryBar: View {
             HStack(spacing: 5) {
                 Image(systemName: isOn ? "tortoise.fill" : "tortoise")
                     .font(.subheadline.weight(.semibold))
-                Text(isOn ? "Limit On" : "Limit Off")
-                    .font(.caption.weight(.semibold))
-                    .lineLimit(1)
-                    .fixedSize()
+                if label != .none {
+                    Text(label == .full ? (isOn ? "Limit On" : "Limit Off") : (isOn ? "On" : "Off"))
+                        .font(.caption.weight(.semibold))
+                        .lineLimit(1)
+                        .fixedSize()
+                }
             }
             .foregroundStyle(isOn ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
             .padding(.horizontal, 10)
