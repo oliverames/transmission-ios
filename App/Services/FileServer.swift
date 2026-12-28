@@ -218,9 +218,10 @@ final class FileServer {
     }
 
     /// Returns once there is room for more, so a slow player doesn't fill the memory.
+    /// Everything goes on one stream, because another message would wait for the first to end.
     private static func send(_ data: Data, isLast: Bool, on connection: NWConnection) async -> Bool {
         await withCheckedContinuation { continuation in
-            connection.send(content: data, contentContext: isLast ? .finalMessage : .defaultMessage, isComplete: isLast, completion: .contentProcessed { error in
+            connection.send(content: data, contentContext: .defaultStream, isComplete: isLast, completion: .contentProcessed { error in
                 continuation.resume(returning: error == nil)
             })
         }
