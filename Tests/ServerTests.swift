@@ -89,7 +89,7 @@ final class ServerTests: XCTestCase {
 
         func add(_ name: String) throws -> String {
             let info = "d5:filesld6:lengthi20000e4:pathl5:a.bineed6:lengthi20000e4:pathl5:b.bineee4:name\(name.utf8.count):\(name)12:piece lengthi16384e6:pieces60:"
-            let data = Data("d8:announce26:http://127.0.0.1:1/announce4:info\(info)".utf8) + Data(repeating: 7, count: 60) + Data("ee".utf8)
+            let data = Data("d8:announce27:http://127.0.0.1:1/announce4:info\(info)".utf8) + Data(repeating: 7, count: 60) + Data("ee".utf8)
             let pending = try PendingTorrentAdd(torrent: data, sourceFileURL: nil)
             store.confirmAdd(
                 pending, unwantedFileIndexes: [1], groupID: nil, priority: .high, startImmediately: false, copyFolder: nil, trashSourceFile: false
@@ -164,12 +164,7 @@ final class ServerTests: XCTestCase {
         let end = Date.now.addingTimeInterval(20)
         while !isDone() {
             guard Date.now < end else { return XCTFail("Not in time: \(what)") }
-            do {
-                try await Task.sleep(for: .milliseconds(100))
-            } catch {
-                XCTFail("Cancelled while waiting: \(what)")
-                throw error
-            }
+            try await Task.sleep(for: .milliseconds(100))
         }
     }
 }
