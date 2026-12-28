@@ -1426,6 +1426,11 @@ final class TransmissionStore {
         await feeds.checkIfDue()
     }
 
+    /// A rule can show what it matches once the feeds were read.
+    func readFeedsForSettings() async {
+        if feeds.contents.isEmpty, !waitsForVPN { await feeds.check() }
+    }
+
     func handleScenePhase(_ phase: ScenePhase) {
         switch phase {
         case .background:

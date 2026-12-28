@@ -48,7 +48,7 @@ struct FeedsSettingsView: View {
             Text("“\(feed.title)” is removed with its matches and the rules that are only for it. Transfers stay.")
         }
         .task {
-            if feeds.contents.isEmpty { await feeds.check() }
+            await store.readFeedsForSettings()
         }
         .onDisappear { feeds.markSeen() }
     }

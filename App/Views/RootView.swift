@@ -394,8 +394,6 @@ struct GlobalSpeedAccessoryBar: View {
         .padding(.leading, 14)
         .padding(.trailing, 6)
         .dynamicTypeSize(...largestTextSize)
-        // Cards scrolling behind clear glass would make the speeds hard to read.
-        .background(Color(.secondarySystemGroupedBackground).opacity(0.94), in: .capsule)
         .sheet(isPresented: $isShowingQuickLimits) {
             GlobalQuickOptionsSheet()
                 .presentationDetents([.medium, .large])
@@ -438,7 +436,7 @@ struct GlobalSpeedAccessoryBar: View {
         }
     }
 
-    /// The Mac app's turtle. Its name and filled color appear only when it is on, so nobody has to know the picture.
+    /// The Mac app's turtle. It says whether the limit is on, so nobody has to know the picture, and red stays for actions.
     private var speedLimitButton: some View {
         let isOn = store.settings.altSpeedEnabled
         return Button {
@@ -447,17 +445,15 @@ struct GlobalSpeedAccessoryBar: View {
             HStack(spacing: 5) {
                 Image(systemName: isOn ? "tortoise.fill" : "tortoise")
                     .font(.subheadline.weight(.semibold))
-                if isOn {
-                    Text("Speed Limit")
-                        .font(.caption.weight(.semibold))
-                        .lineLimit(1)
-                        .fixedSize()
-                }
+                Text(isOn ? "Limit On" : "Limit Off")
+                    .font(.caption.weight(.semibold))
+                    .lineLimit(1)
+                    .fixedSize()
             }
-            .foregroundStyle(isOn ? .white : TransmissionTheme.glassTint)
+            .foregroundStyle(isOn ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
             .padding(.horizontal, 10)
             .frame(minWidth: 40, minHeight: 32)
-            .background(isOn ? AnyShapeStyle(TransmissionTheme.turtleTeal) : AnyShapeStyle(.clear), in: .capsule)
+            .background(isOn ? AnyShapeStyle(TransmissionTheme.turtleText) : AnyShapeStyle(.primary.opacity(0.07)), in: .capsule)
             .frame(minWidth: 44, maxHeight: .infinity)
             .contentShape(Rectangle())
         }

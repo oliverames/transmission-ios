@@ -597,6 +597,9 @@
     "App" : {
 
     },
+    "App Icon" : {
+
+    },
     "Append .part to Incomplete Files" : {
 
     },
@@ -640,6 +643,9 @@
 
     },
     "Bandwidth" : {
+
+    },
+    "Black" : {
 
     },
     "Blocklist" : {
@@ -1219,6 +1225,9 @@
     "Getting details (%@)" : {
 
     },
+    "Glass" : {
+
+    },
     "Global Limits" : {
 
     },
@@ -1418,6 +1427,12 @@
 
     },
     "Limit Download Speed" : {
+
+    },
+    "Limit Off" : {
+
+    },
+    "Limit On" : {
 
     },
     "Limit Upload Speed" : {
@@ -1795,6 +1810,9 @@
 
     },
     "Orange" : {
+
+    },
+    "Original" : {
 
     },
     "other folders" : {
@@ -2611,6 +2629,9 @@
 
     },
     "The graph starts when data moves." : {
+
+    },
+    "The Icon Was Not Changed" : {
 
     },
     "The last pieces often take longest, because each one is asked of one person at a time." : {

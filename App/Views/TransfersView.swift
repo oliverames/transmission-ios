@@ -284,8 +284,10 @@ struct TransfersView: View {
                     }
 
                     if dynamicTypeSize.isAccessibilitySize && !isSelecting {
+                        // In the list there is nothing behind it for glass to show.
                         GlobalSpeedAccessoryBar(largestTextSize: .accessibility1)
                             .frame(minHeight: 56)
+                            .background(Color(.secondarySystemGroupedBackground), in: .capsule)
                             .padding(.horizontal, 16)
                     }
 
