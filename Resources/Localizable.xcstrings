@@ -2597,6 +2597,9 @@
     "This folder contains the app's Downloads folder. Choose a file or folder inside it instead." : {
 
     },
+    "This folder is in Transmission's own Downloads folder, where the files are already. Choose one outside it." : {
+
+    },
     "This is not a complete magnet link. Copy the whole link, which starts with magnet:?" : {
 
     },

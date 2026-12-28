@@ -22,11 +22,11 @@ What the code and the README do not say. Open work is in the [issues](https://gi
 4. Upload it for internal testing only.
 5. Answer the encryption question: standard algorithms in addition to those in iOS, because the engine encrypts peer connections itself.
 
-## State of 4.2.0 (8), December 27, 2026
+## State of 4.2.0 (9), December 27, 2026
 
 **Checked on an open iPhone Duo, with build 3:** every settings switch, magnet and URL downloads, the transfer details, and pausing a stalled download in the background. A 1.33 GB download ran in the background from 17% to 99.9% with an earlier build.
 
-**Builds 4 to 8 were checked only in the simulator.** What still needs a device, such as whether "Task failed" is gone, is in [#5](https://github.com/oliverames/transmission-ios/issues/5).
+**Builds 4 to 9 were checked only in the simulator.** What still needs a device, such as whether "Task failed" is gone, is in [#5](https://github.com/oliverames/transmission-ios/issues/5).
 
 ## Things that cost time
 
@@ -54,6 +54,7 @@ What the code and the README do not say. Open work is in the [issues](https://gi
 - Take the bridge's `_sessionMutex` before the engine's lock. Never wait for the engine while holding its lock.
 - Save the engine's state after adding, starting, renaming, moving or removing, or a restart loses it. The engine itself saves every six minutes and at a clean stop, and iOS rarely gives it one. A new transfer without its resume file comes back in the default folder.
 - The engine accepts peers on 127.0.0.1 only when they connect to it, never from a tracker, and turns them away until the transfer has started. `MetadataPeer` in the tests works that way.
+- The rules in `UsageRules.swift` have no gate in the engine. The store stops what runs at its next look, so a transfer started through Remote Access can run for a moment without the VPN. The engine also starts a transfer by itself after checking its files, so `startsWhenChecked` in the store keeps track of those.
 - The `NSURLSession` backend has to apply speed limits and check for status 206 itself, as `libcurl` did.
 
 **Files**

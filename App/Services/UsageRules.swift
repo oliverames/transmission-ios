@@ -124,6 +124,8 @@ struct UsageHold: Codable, Equatable {
     private(set) var isSlowing = false
     /// Someone turned Speed Limit Mode off anyway.
     private var leavesSpeed = false
+    /// How often a rule has ended with transfers that the engine was still about to stop.
+    private var lateStops = 0
 
     private enum CodingKeys: CodingKey {
         case paused, exempt, isSlowing, leavesSpeed
@@ -146,6 +148,7 @@ struct UsageHold: Codable, Equatable {
     ) -> Changes {
         var changes = Changes()
         if action == .pause {
+            lateStops = 0
             // Remote Access can resume a transfer without the app being asked.
             if allowsExceptions { resumedOrPausedByHand(stopped.intersection(running)) }
             stopped = paused.subtracting(running)
@@ -153,7 +156,9 @@ struct UsageHold: Codable, Equatable {
             paused.formUnion(changes.pause)
         } else {
             changes.resume = paused.subtracting(running)
-            paused = []
+            // The engine may not have come to stopping these. Starting them has no effect until it has.
+            paused = lateStops < 10 ? paused.intersection(running).subtracting(stopped) : []
+            lateStops = paused.isEmpty ? 0 : lateStops + 1
             stopped = []
             exempt = []
         }

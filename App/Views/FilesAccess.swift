@@ -4,6 +4,7 @@ import UIKit
 
 /// Chooses another folder in Files that finished downloads are also copied to.
 struct CopyFolderMenu: View {
+    @Environment(TransmissionStore.self) private var store
     @Binding var folder: CopyFolder?
     @State private var isChoosing = false
     @State private var errorMessage: String?
@@ -21,7 +22,12 @@ struct CopyFolderMenu: View {
         }
         .fileImporter(isPresented: $isChoosing, allowedContentTypes: [.folder]) { result in
             do {
-                folder = try CopyFolder(url: result.get())
+                let url = try result.get()
+                guard store.downloadFolders.path(of: url.path) == nil else {
+                    errorMessage = String(localized: "This folder is in Transmission's own Downloads folder, where the files are already. Choose one outside it.")
+                    return
+                }
+                folder = try CopyFolder(url: url)
             } catch {
                 errorMessage = error.localizedDescription
             }

@@ -27,6 +27,11 @@ enum TorrentStatusKind: Int, Hashable, Sendable {
     var isActive: Bool {
         self != .stopped
     }
+
+    /// Whether it downloads, seeds or waits to.
+    var isTransferring: Bool {
+        [.downloading, .downloadWait, .seeding, .seedWait].contains(self)
+    }
 }
 
 enum TorrentPriorityLevel: Int, CaseIterable, Identifiable, Hashable, Sendable {
