@@ -1,7 +1,10 @@
+import SafariServices
 import SwiftUI
 
 struct GeneralSettingsView: View {
     @Environment(TransmissionStore.self) private var store
+
+    private static let safariExtension = (Bundle.main.bundleIdentifier ?? "") + ".safari"
 
     var body: some View {
         @Bindable var store = store
@@ -22,6 +25,22 @@ struct GeneralSettingsView: View {
             Section("Notifications") {
                 Toggle("Download Complete Notifications", isOn: $store.completionNotificationsEnabled)
                 Toggle("Badge App Icon with Active Downloads", isOn: $store.badgeIconWithActiveCount)
+            }
+
+            Section {
+                Button("Set Up in Safari") {
+                    Task {
+                        do {
+                            try await SFSafariSettings.openExtensionsSettings(forIdentifiers: [Self.safariExtension])
+                        } catch {
+                            store.activeAlertMessage = String(localized: "Open the Settings app, then go to Apps, Safari and Extensions.")
+                        }
+                    }
+                }
+            } header: {
+                Text("Safari Extension")
+            } footer: {
+                Text("Opens links to torrent files in Transmission and lists the torrents on a page. It works on the websites you allow, and what it reads stays on this device.")
             }
 
             Section("Transfer List") {

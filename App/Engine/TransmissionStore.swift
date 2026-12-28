@@ -1062,7 +1062,7 @@ final class TransmissionStore {
         var hold = spaceHold
         let changes = hold.apply(floor.isLow ? .pause : .proceed, running: Set(downloading.map(\.hashString)), speedLimitIsOn: false)
         spaceHold = hold
-        for item in downloading where changes.pause.contains(item.hashString) { bridge?.stopTorrent(item.id) }
+        pause(downloading.filter { changes.pause.contains($0.hashString) })
         resume(items.filter { changes.resume.contains($0.hashString) })
         guard floor.isLow else { return }
         for index in items.indices where hold.paused.contains(items[index].hashString) { items[index].heldBy = .lowSpace }
@@ -1118,7 +1118,7 @@ final class TransmissionStore {
             allowsExceptions: pausing?.allowsExceptions ?? true
         )
         usageHold = hold
-        for item in items where changes.pause.contains(item.hashString) { bridge?.stopTorrent(item.id) }
+        pause(items.filter { changes.pause.contains($0.hashString) })
         resume(items.filter { changes.resume.contains($0.hashString) })
         if let isOn = changes.speedLimit { setSpeedLimitMode(isOn, byHand: false) }
         if let pausingCondition {
@@ -1143,6 +1143,11 @@ final class TransmissionStore {
         activeAlertMessage = String(
             localized: "\"\(item.name)\" needs \(TRFormat.bytes(item.leftUntilDone)), but only \(TRFormat.bytes(free)) is free. Free some space, or choose fewer files. The transfer stops when the space runs out.",
             comment: "The name of a download, the space it still needs, then the free space.")
+    }
+
+    /// All at once, because the engine can hold its lock for a while each time.
+    private func pause(_ items: [TorrentItem]) {
+        if !items.isEmpty { bridge?.stopTorrents(items.map { NSNumber(value: $0.id) }) }
     }
 
     private func noteLabels() {
@@ -1438,6 +1443,11 @@ final class TransmissionStore {
             return
         }
 
+        if let torrentFile = Self.torrentAddress(in: url) {
+            Task { await fetchAndPrepareTorrentURL(torrentFile.absoluteString) }
+            return
+        }
+
         if url.isFileURL {
             opening { await $0.openTorrentFile(url) }
             return
@@ -1446,6 +1456,15 @@ final class TransmissionStore {
         if let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" {
             Task { await fetchAndPrepareTorrentURL(url.absoluteString) }
         }
+    }
+
+    /// The web address in a `transmission-add:` link, which any website can also make. It only ever fetches from the web.
+    nonisolated static func torrentAddress(in url: URL) -> URL? {
+        let parts = url.absoluteString.split(separator: ":", maxSplits: 1)
+        guard parts.count == 2, parts[0].lowercased() == "transmission-add",
+              let address = parts[1].removingPercentEncoding, let target = URL(string: address),
+              ["http", "https"].contains(target.scheme?.lowercased()), target.host()?.isEmpty == false else { return nil }
+        return target
     }
 
     func openTorrentFile(_ url: URL) async {
@@ -1957,7 +1976,8 @@ final class TransmissionStore {
     }
 
     func startAll() {
-        startTorrents(torrents.filter { !$0.status.isActive }.map(\.id))
+        // The engine starts one whose files are being checked when that is done, but only if it is asked to.
+        startTorrents(torrents.filter { [.stopped, .checking, .checkWait].contains($0.status) }.map(\.id))
     }
 
     /// Someone asked to start all of these. The engine saves the result once instead of once for each.

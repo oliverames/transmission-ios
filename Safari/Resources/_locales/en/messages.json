@@ -1,0 +1,30 @@
+{
+    "name": {
+        "message": "Transmission",
+        "description": "The name of the extension."
+    },
+    "description": {
+        "message": "Opens links to torrent files in Transmission, and lists the torrents on a page.",
+        "description": "Shown in the settings of Safari."
+    },
+    "title": {
+        "message": "Torrents on This Page",
+        "description": "The title of the list."
+    },
+    "none": {
+        "message": "No magnet links or torrent files found.",
+        "description": "Shown instead of the list."
+    },
+    "noAccess": {
+        "message": "Allow Transmission on this website to see its torrents, then reload the page.",
+        "description": "Shown when Safari doesn't let the extension read the page."
+    },
+    "magnet": {
+        "message": "Magnet link",
+        "description": "The kind of a link in the list."
+    },
+    "file": {
+        "message": "Torrent file",
+        "description": "The kind of a link in the list."
+    }
+}

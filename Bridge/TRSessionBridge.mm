@@ -1845,6 +1845,23 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
     }
 }
 
+- (void)stopTorrents:(NSArray<NSNumber*>*)torrentIds
+{
+    auto const lock = std::lock_guard{ _sessionMutex };
+    auto const engineLock = TRLockEngine(_session);
+    if (_session == nullptr)
+    {
+        return;
+    }
+    for (NSNumber* torrentId in torrentIds)
+    {
+        if (auto* tor = tr_torrentFindFromId(_session, static_cast<tr_torrent_id_t>(torrentId.integerValue)))
+        {
+            tr_torrentStop(tor);
+        }
+    }
+}
+
 - (void)verifyTorrent:(NSInteger)torrentId
 {
     auto const lock = std::lock_guard{ _sessionMutex };
