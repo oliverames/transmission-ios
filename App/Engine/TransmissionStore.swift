@@ -43,10 +43,10 @@ final class TransmissionStore {
     var selectedFilter: TransferFilter = .all
     var selectedGroupFilter: UUID? = nil
     var sortOption: TransferSort = .queueOrder {
-        didSet { UserDefaults.standard.set(sortOption.rawValue, forKey: Keys.sortOption) }
+        didSet { defaults.set(sortOption.rawValue, forKey: Keys.sortOption) }
     }
     var sortAscending: Bool = true {
-        didSet { UserDefaults.standard.set(sortAscending, forKey: Keys.sortAscending) }
+        didSet { defaults.set(sortAscending, forKey: Keys.sortAscending) }
     }
     var searchText: String = ""
     /// The open inspector. Both the compact stack and the split view read this, so it survives folding.
@@ -73,13 +73,13 @@ final class TransmissionStore {
     private(set) var existingFiles = ExistingFiles() {
         didSet {
             if existingFiles != oldValue, let data = try? JSONEncoder().encode(existingFiles) {
-                UserDefaults.standard.set(data, forKey: Keys.existingFiles)
+                defaults.set(data, forKey: Keys.existingFiles)
             }
         }
     }
     private(set) var isUpdatingBlocklist = false
     private(set) var blocklistUpdatedAt: Date? {
-        didSet { UserDefaults.standard.set(blocklistUpdatedAt, forKey: Keys.blocklistUpdatedAt) }
+        didSet { defaults.set(blocklistUpdatedAt, forKey: Keys.blocklistUpdatedAt) }
     }
     @ObservationIgnored private var nextBlocklistUpdate = Date.distantPast
     var blocklistUpdateStatus: String? = nil
@@ -87,55 +87,55 @@ final class TransmissionStore {
     // MARK: - App Preferences (persisted in UserDefaults)
 
     var rowStyle: TransferRowStyle = .detailed {
-        didSet { UserDefaults.standard.set(rowStyle.rawValue, forKey: Keys.rowStyle) }
+        didSet { defaults.set(rowStyle.rawValue, forKey: Keys.rowStyle) }
     }
     var showPiecesBarInList: Bool = false {
-        didSet { UserDefaults.standard.set(showPiecesBarInList, forKey: Keys.showPiecesBar) }
+        didSet { defaults.set(showPiecesBarInList, forKey: Keys.showPiecesBar) }
     }
     var showAddOptionsSheet: Bool = true {
-        didSet { UserDefaults.standard.set(showAddOptionsSheet, forKey: Keys.showAddOptions) }
+        didSet { defaults.set(showAddOptionsSheet, forKey: Keys.showAddOptions) }
     }
     /// A torrent with one file has nothing to choose.
     var showAddOptionsOnlyForSeveralFiles: Bool = false {
-        didSet { UserDefaults.standard.set(showAddOptionsOnlyForSeveralFiles, forKey: Keys.showAddOptionsOnlyForSeveralFiles) }
+        didSet { defaults.set(showAddOptionsOnlyForSeveralFiles, forKey: Keys.showAddOptionsOnlyForSeveralFiles) }
     }
     var showAddOptionsForMagnets: Bool = true {
-        didSet { UserDefaults.standard.set(showAddOptionsForMagnets, forKey: Keys.showAddOptionsForMagnets) }
+        didSet { defaults.set(showAddOptionsForMagnets, forKey: Keys.showAddOptionsForMagnets) }
     }
     var updatesBlocklistWeekly: Bool = false {
         didSet {
-            UserDefaults.standard.set(updatesBlocklistWeekly, forKey: Keys.updatesBlocklistWeekly)
+            defaults.set(updatesBlocklistWeekly, forKey: Keys.updatesBlocklistWeekly)
             nextBlocklistUpdate = .distantPast
         }
     }
     var announcesWebInterface: Bool = false {
         didSet {
-            UserDefaults.standard.set(announcesWebInterface, forKey: Keys.announcesWebInterface)
+            defaults.set(announcesWebInterface, forKey: Keys.announcesWebInterface)
             announceWebInterface()
         }
     }
     var usageRules = UsageRules() {
-        didSet { UserDefaults.standard.set(try? JSONEncoder().encode(usageRules), forKey: Keys.usageRules) }
+        didSet { defaults.set(try? JSONEncoder().encode(usageRules), forKey: Keys.usageRules) }
     }
     var trashSourceTorrentAfterAdd: Bool = false {
-        didSet { UserDefaults.standard.set(trashSourceTorrentAfterAdd, forKey: Keys.trashSourceTorrent) }
+        didSet { defaults.set(trashSourceTorrentAfterAdd, forKey: Keys.trashSourceTorrent) }
     }
     var backgroundDownloadsEnabled: Bool = true {
         didSet {
-            UserDefaults.standard.set(backgroundDownloadsEnabled, forKey: Keys.backgroundDownloads)
+            defaults.set(backgroundDownloadsEnabled, forKey: Keys.backgroundDownloads)
             if hasLoadedPreferences && !backgroundDownloadsEnabled { backgroundCoordinator.cancelScheduledWork() }
         }
     }
     var liveActivitiesEnabled: Bool = true {
         didSet {
-            UserDefaults.standard.set(liveActivitiesEnabled, forKey: Keys.liveActivities)
+            defaults.set(liveActivitiesEnabled, forKey: Keys.liveActivities)
             // While loading there are no transfers yet, and that would end an activity that is still on screen.
             if hasLoadedPreferences { syncSystemIntegrations() }
         }
     }
     var completionNotificationsEnabled: Bool = true {
         didSet {
-            UserDefaults.standard.set(completionNotificationsEnabled, forKey: Keys.completionNotifications)
+            defaults.set(completionNotificationsEnabled, forKey: Keys.completionNotifications)
             if completionNotificationsEnabled {
                 Task { await requestNotificationPermission() }
             }
@@ -143,16 +143,16 @@ final class TransmissionStore {
     }
     var keepScreenAwakeWhileActive: Bool = false {
         didSet {
-            UserDefaults.standard.set(keepScreenAwakeWhileActive, forKey: Keys.keepScreenAwake)
+            defaults.set(keepScreenAwakeWhileActive, forKey: Keys.keepScreenAwake)
             updateIdleTimer()
         }
     }
     var removeWhenFinishedSeedingDefault: Bool = false {
-        didSet { UserDefaults.standard.set(removeWhenFinishedSeedingDefault, forKey: Keys.removeWhenFinishedSeedingDefault) }
+        didSet { defaults.set(removeWhenFinishedSeedingDefault, forKey: Keys.removeWhenFinishedSeedingDefault) }
     }
     var badgeIconWithActiveCount: Bool = true {
         didSet {
-            UserDefaults.standard.set(badgeIconWithActiveCount, forKey: Keys.badgeIconWithActiveCount)
+            defaults.set(badgeIconWithActiveCount, forKey: Keys.badgeIconWithActiveCount)
             updateAppBadge()
             if hasLoadedPreferences && badgeIconWithActiveCount {
                 Task { await requestNotificationPermission() }
@@ -166,11 +166,11 @@ final class TransmissionStore {
         set { applySettings(newValue) }
     }
     var removeWhenFinishedSeedingHashes: Set<String> = [] {
-        didSet { UserDefaults.standard.set(Array(removeWhenFinishedSeedingHashes), forKey: Keys.removeWhenFinishedSeedingHashes) }
+        didSet { defaults.set(Array(removeWhenFinishedSeedingHashes), forKey: Keys.removeWhenFinishedSeedingHashes) }
     }
     var logLevel: LogSeverity = .info {
         didSet {
-            UserDefaults.standard.set(logLevel.rawValue, forKey: Keys.logLevel)
+            defaults.set(logLevel.rawValue, forKey: Keys.logLevel)
             bridge?.setLogLevel(TRLogLevel(rawValue: logLevel.rawValue) ?? .info)
         }
     }
@@ -189,13 +189,13 @@ final class TransmissionStore {
 
     /// Where a new transfer also saves its finished files, unless the add sheet picks another folder.
     var defaultCopyFolder: CopyFolder? {
-        didSet { UserDefaults.standard.set(try? JSONEncoder().encode(defaultCopyFolder), forKey: Keys.defaultCopyFolder) }
+        didSet { defaults.set(try? JSONEncoder().encode(defaultCopyFolder), forKey: Keys.defaultCopyFolder) }
     }
     /// Whether a new transfer stops seeding once it is copied, unless the add sheet says otherwise.
     var stopsSeedingAfterCopy: Bool = false {
-        didSet { UserDefaults.standard.set(stopsSeedingAfterCopy, forKey: Keys.stopsSeedingAfterCopy) }
+        didSet { defaults.set(stopsSeedingAfterCopy, forKey: Keys.stopsSeedingAfterCopy) }
     }
-    let finishedCopies = FinishedCopies()
+    let finishedCopies: FinishedCopies
     @ObservationIgnored private var wasInBackground = false
     @ObservationIgnored private var hasBeenActive = false
     var filesToExport: FilesToExport?
@@ -213,6 +213,10 @@ final class TransmissionStore {
     private var bridge: TRSessionBridge?
     private var pollTask: Task<Void, Never>?
     private let isDemoMode: Bool
+    private let defaults: UserDefaults
+    /// Holds the engine's folders in place of the app's own, for tests.
+    private let testFolder: URL?
+    @ObservationIgnored var testFreeSpace: UInt64?
     private let maxHistorySamples = 90
     private let maxLogEntries = 1000
     @ObservationIgnored private var savedLog: SavedLog?
@@ -228,18 +232,23 @@ final class TransmissionStore {
     @ObservationIgnored private var usageHold = UsageHold() {
         didSet {
             guard usageHold != oldValue else { return }
-            UserDefaults.standard.set(try? JSONEncoder().encode(usageHold), forKey: Keys.usageHold)
+            defaults.set(try? JSONEncoder().encode(usageHold), forKey: Keys.usageHold)
         }
     }
     @ObservationIgnored private let webInterface = WebInterfaceAnnouncer()
     /// Downloads seen running, by hash. The engine stops a finished one to verify it, and then no longer says that it ran.
     /// Kept across launches, because iOS can end the app before that is done.
-    @ObservationIgnored private var unfinishedDownloads = Set(
-        UserDefaults.standard.stringArray(forKey: Keys.unfinishedDownloads) ?? []
-    ) {
+    @ObservationIgnored private var unfinishedDownloads: Set<String> = [] {
         didSet {
             guard unfinishedDownloads != oldValue else { return }
-            UserDefaults.standard.set(Array(unfinishedDownloads), forKey: Keys.unfinishedDownloads)
+            defaults.set(Array(unfinishedDownloads), forKey: Keys.unfinishedDownloads)
+        }
+    }
+    /// Downloads added without anyone seeing whether they fit, by hash. A magnet link has no size until its details arrive.
+    @ObservationIgnored private var unmeasuredDownloads: Set<String> = [] {
+        didSet {
+            guard unmeasuredDownloads != oldValue else { return }
+            defaults.set(Array(unmeasuredDownloads), forKey: Keys.unmeasuredDownloads)
         }
     }
     @ObservationIgnored private var badgeCount: Int?
@@ -278,6 +287,7 @@ final class TransmissionStore {
         static let sortAscending = "tr.ios.sortAscending"
         static let usageHold = "tr.ios.usageHold"
         static let unfinishedDownloads = "tr.ios.unfinishedDownloads"
+        static let unmeasuredDownloads = "tr.ios.unmeasuredDownloads"
         static let verifiesByDefault = "tr.ios.verifiesByDefault"
     }
 
@@ -356,12 +366,14 @@ final class TransmissionStore {
     }
 
     var defaultDownloadDirectoryURL: URL {
+        if let testFolder { return testFolder.appending(path: "Downloads", directoryHint: .isDirectory) }
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSTemporaryDirectory())
         return docs.appendingPathComponent("Downloads", isDirectory: true)
     }
 
     var configDirectoryURL: URL {
+        if let testFolder { return testFolder.appending(path: "Transmission", directoryHint: .isDirectory) }
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSTemporaryDirectory())
         return appSupport.appendingPathComponent("Transmission", isDirectory: true)
@@ -441,8 +453,16 @@ final class TransmissionStore {
     /// One engine per process: the window, Siri, widgets and background tasks all use this.
     static let shared = TransmissionStore()
 
-    init(demoMode: Bool = ProcessInfo.processInfo.arguments.contains("--ui-testing-demo")) {
+    /// - Parameter testFolder: Runs the engine there, apart from the app's own and without watching the connection.
+    init(
+        demoMode: Bool = ProcessInfo.processInfo.arguments.contains("--ui-testing-demo"),
+        testFolder: URL? = nil,
+        defaults: UserDefaults = .standard
+    ) {
         self.isDemoMode = demoMode
+        self.testFolder = testFolder
+        self.defaults = defaults
+        finishedCopies = FinishedCopies(defaults: defaults)
         loadPreferences()
         hasLoadedPreferences = true
         backgroundCoordinator.attach(store: self)
@@ -452,12 +472,14 @@ final class TransmissionStore {
             startPolling()
         } else {
             startEngine()
-            watchConnection()
+            if testFolder == nil { watchConnection() }
         }
     }
 
     private func loadPreferences() {
-        let ud = UserDefaults.standard
+        let ud = defaults
+        unfinishedDownloads = Set(ud.stringArray(forKey: Keys.unfinishedDownloads) ?? [])
+        unmeasuredDownloads = Set(ud.stringArray(forKey: Keys.unmeasuredDownloads) ?? [])
         if let raw = ud.object(forKey: Keys.sortOption) as? TransferSort.RawValue, let option = TransferSort(rawValue: raw) {
             sortOption = option
             sortAscending = ud.object(forKey: Keys.sortAscending) as? Bool ?? true
@@ -539,13 +561,13 @@ final class TransmissionStore {
     private func saveGroups() {
         guard !isDemoMode else { return }
         if let data = try? JSONEncoder().encode(groups) {
-            UserDefaults.standard.set(data, forKey: Keys.groups)
+            defaults.set(data, forKey: Keys.groups)
         }
     }
 
     private func saveGroupAssignments() {
         if let data = try? JSONEncoder().encode(torrentGroupAssignments) {
-            UserDefaults.standard.set(data, forKey: Keys.groupAssignments)
+            defaults.set(data, forKey: Keys.groupAssignments)
         }
     }
 
@@ -629,8 +651,8 @@ final class TransmissionStore {
         Task { await loadSavedLog(in: logFolder) }
         self.settings = SessionSettingsModel(snapshot: sessionBridge.sessionSettings())
         // Earlier versions saved this as off without anyone choosing it.
-        if !UserDefaults.standard.bool(forKey: Keys.verifiesByDefault) {
-            UserDefaults.standard.set(true, forKey: Keys.verifiesByDefault)
+        if !defaults.bool(forKey: Keys.verifiesByDefault) {
+            defaults.set(true, forKey: Keys.verifiesByDefault)
             editableSettings.verifyOnCompletion = true
         }
         announceWebInterface()
@@ -691,6 +713,7 @@ final class TransmissionStore {
         for item in Self.failedDownloads(in: torrents, since: earlier) { postFailureNotification(for: item) }
         unfinishedDownloads.formUnion(torrents.filter { $0.status == .downloading }.map(\.hashString))
         applyUsageRules()
+        warnAboutSpace()
         sessionStats = SessionStatsModel(snapshot: bridge.sessionStats())
         cumulativeStats = SessionStatsModel(snapshot: bridge.cumulativeStats())
         portForwardingState = bridge.portForwardingState()
@@ -777,12 +800,16 @@ final class TransmissionStore {
             Task { @MainActor [conditions] in
                 guard let self else { return }
                 let isBack = isOnline && !self.isOnline
-                self.isOnline = isOnline
-                if isOnline { self.connectionConditions = conditions }
+                self.connectionChanged(isOnline: isOnline, conditions: conditions)
                 if isBack && !self.wasInBackground { self.addSharedLinks() }
             }
         }
         connection.start(queue: .global(qos: .utility))
+    }
+
+    func connectionChanged(isOnline: Bool, conditions: Set<UsageRules.Condition>) {
+        self.isOnline = isOnline
+        if isOnline { connectionConditions = conditions }
     }
 
     /// Pauses, slows down or continues transfers when the connection or the power mode changes.
@@ -819,6 +846,17 @@ final class TransmissionStore {
                 : String(localized: "Transfers slowed down: \(rule.because.title)", comment: "The variable is such as On Cellular or a Hotspot."),
                 about: "usage")
         }
+    }
+
+    /// The options sheet warns before adding. This covers downloads that skipped it or had no size yet.
+    private func warnAboutSpace() {
+        guard !unmeasuredDownloads.isEmpty, activeAlertMessage == nil,
+              let item = torrents.first(where: { $0.hasMetadata && unmeasuredDownloads.contains($0.hashString) }) else { return }
+        unmeasuredDownloads.remove(item.hashString)
+        guard let free = testFreeSpace ?? downloadFolders.freeSpace, item.leftUntilDone > free else { return }
+        activeAlertMessage = String(
+            localized: "\"\(item.name)\" needs \(TRFormat.bytes(item.leftUntilDone)), but only \(TRFormat.bytes(free)) is free. Free some space, or choose fewer files. The transfer stops when the space runs out.",
+            comment: "The name of a download, the space it still needs, then the free space.")
     }
 
     /// Marks downloads that have looked for a minute without finding anyone.
@@ -1149,6 +1187,7 @@ final class TransmissionStore {
         if showsOptions || (asks && useOfName(of: pending, groupID: autoGroup?.id) == .files) {
             present(pending)
         } else {
+            unmeasuredDownloads.insert(pending.hashString)
             confirmAdd(
                 pending,
                 unwantedFileIndexes: [],
@@ -1312,6 +1351,7 @@ final class TransmissionStore {
         finishPending(pending)
 
         if addedID < 0 {
+            unmeasuredDownloads.remove(pending.hashString)
             if let dup = duplicateName {
                 activeAlertMessage = String(localized: "\"\(dup)\" is already in your transfer list.")
             } else {
@@ -1323,6 +1363,7 @@ final class TransmissionStore {
         if checksFiles, let made = bridge.torrent(withId: addedID)?.downloadDir {
             check(addedID, pending.hashString, in: ExistingFiles.Place(original: targetDir, made: made), starts: startImmediately)
         } else if pending.magnetLink != nil {
+            unmeasuredDownloads.insert(pending.hashString)
             existingFiles.set(usesExistingFiles ? .usesWhenNamed(starts: startImmediately) : asks ? .asksWhenNamed : nil, for: pending.hashString)
         }
 
@@ -1607,6 +1648,7 @@ final class TransmissionStore {
             finishedCopies.forget(item.hashString)
             usageHold.forget(item.hashString)
             unfinishedDownloads.remove(item.hashString)
+            unmeasuredDownloads.remove(item.hashString)
             removedOnceCopied.remove(item.hashString)
             existingFiles.forget(item.hashString)
             existingFilesQuestions.removeAll { $0.hash == item.hashString }

@@ -1380,6 +1380,113 @@ final class TransmissionBridgeTests: XCTestCase {
         XCTAssertFalse(copies.isWaiting("a"), "A finished copy must not be made twice")
     }
 
+    /// A store with an engine and settings of its own.
+    @MainActor
+    private func realStore() throws -> TransmissionStore {
+        let suite = "store-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let folder = tempRoot.appending(path: suite, directoryHint: .isDirectory)
+        for name in ["Transmission", "Downloads"] {
+            try FileManager.default.createDirectory(at: folder.appending(path: name), withIntermediateDirectories: true)
+        }
+        let store = TransmissionStore(demoMode: false, testFolder: folder, defaults: defaults)
+        addTeardownBlock { @MainActor in
+            store.shutdownEngine()
+            defaults.removePersistentDomain(forName: suite)
+        }
+        store.editableSettings.portForwardingEnabled = false
+        return store
+    }
+
+    /// Adds a transfer without the options sheet and returns its hash.
+    @MainActor
+    private func add(_ name: String, _ contents: Data, to store: TransmissionStore, starts: Bool, copyTo folder: URL? = nil) throws -> String {
+        let pending = try PendingTorrentAdd(torrent: torrent(name: name, contents: contents), sourceFileURL: nil)
+        XCTAssertTrue(store.confirmAdd(
+            pending, unwantedFileIndexes: [], groupID: nil, priority: .normal, startImmediately: starts,
+            copyFolder: try folder.map { try CopyFolder(url: $0) }, trashSourceFile: false
+        ))
+        return pending.hashString
+    }
+
+    @MainActor
+    func testPauseAllAndStartAllReachEveryTransfer() async throws {
+        let store = try realStore()
+        for seed in 1...3 { _ = try add("\(seed).bin", sample(seed: seed), to: store, starts: false) }
+        store.refreshSnapshot()
+        XCTAssertEqual(store.torrents.count, 3)
+        store.startAll()
+        try await waitUntil { store.refreshSnapshot(); return store.torrents.allSatisfy { $0.status.isActive } }
+        store.pauseAll()
+        try await waitUntil { store.refreshSnapshot(); return store.torrents.allSatisfy { $0.status == .stopped } }
+    }
+
+    @MainActor
+    func testARuleOnlyResumesWhatItPaused() async throws {
+        let store = try realStore()
+        store.usageRules[.cellular] = .pause
+        let running = try add("running.bin", sample(seed: 1), to: store, starts: true)
+        let paused = try add("paused.bin", sample(seed: 2), to: store, starts: false)
+        func isActive(_ hash: String) -> Bool {
+            store.refreshSnapshot()
+            return store.torrents.first { $0.hashString == hash }?.status.isActive ?? false
+        }
+        store.connectionChanged(isOnline: true, conditions: [])
+        try await waitUntil { isActive(running) }
+
+        store.connectionChanged(isOnline: true, conditions: [.cellular])
+        try await waitUntil { !isActive(running) }
+        XCTAssertEqual(store.torrents.first { $0.hashString == running }?.heldBy, .cellular)
+        XCTAssertNil(store.torrents.first { $0.hashString == paused }?.heldBy)
+
+        store.connectionChanged(isOnline: true, conditions: [])
+        try await waitUntil { isActive(running) }
+        XCTAssertFalse(isActive(paused), "Someone paused this one")
+    }
+
+    /// Removing a transfer gives up a copy that isn't finished.
+    @MainActor
+    func testATransferIsOnlyRemovedOnceItIsCopied() async throws {
+        let store = try realStore()
+        let contents = sample(seed: 1)
+        let target = tempRoot.appending(path: "Copies", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
+        store.editableSettings.ratioLimited = true
+        store.editableSettings.ratioLimit = 0
+        store.removeWhenFinishedSeedingDefault = true
+        let hash = try add("song.bin", contents, to: store, starts: false, copyTo: target)
+        let id = try XCTUnwrap(store.addedTorrentID)
+        try contents.write(to: store.defaultDownloadDirectoryURL.appending(path: "song.bin"))
+        store.verifyTorrent(id)
+        try await waitUntil { store.refreshSnapshot(); return store.torrents.first?.isComplete ?? false }
+        store.startTorrent(id)
+        try await waitUntil { store.refreshSnapshot(); return store.torrents.isEmpty }
+        XCTAssertNil(store.finishedCopies.folder(for: hash))
+        XCTAssertEqual(try Data(contentsOf: target.appending(path: "song.bin")), contents)
+    }
+
+    @MainActor
+    func testADownloadThatSkippedTheSheetWarnsOnceWhenItDoesNotFit() throws {
+        let store = try realStore()
+        store.showAddOptionsSheet = false
+        store.editableSettings.startAddedTorrents = false
+        // Leaves half a file of room.
+        store.testFreeSpace = 20_000
+
+        store.offer(try PendingTorrentAdd(torrent: torrent(name: "small.bin", contents: sample(seed: 1).prefix(16_384))))
+        XCTAssertNil(store.activeAlertMessage)
+        store.offer(try PendingTorrentAdd(torrent: torrent(name: "large.bin", contents: sample(seed: 2))))
+        XCTAssertTrue(store.activeAlertMessage?.contains("large.bin") ?? false)
+        store.activeAlertMessage = nil
+        store.refreshSnapshot()
+        XCTAssertNil(store.activeAlertMessage)
+
+        // The options sheet has already said so.
+        _ = try add("chosen.bin", sample(seed: 3), to: store, starts: false)
+        store.refreshSnapshot()
+        XCTAssertNil(store.activeAlertMessage)
+    }
+
     @MainActor
     func testACopyIsRememberedAndOnlyCountsWhileItIsComplete() async throws {
         let suite = "copies-\(UUID().uuidString)"

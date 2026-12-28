@@ -860,6 +860,7 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
 {
     auto const lock = std::lock_guard{ _sessionMutex };
     TRSaveTransfers(_session);
+    TRSaveDHTAfterQueuedWork(_session);
 }
 
 - (void)saveTransfersInBackground

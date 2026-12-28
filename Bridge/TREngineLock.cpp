@@ -1,16 +1,30 @@
 #include "TREngineLock.h"
 
+#include <sys/socket.h>
+#include <netinet/in.h>
+
+#include <algorithm>
+#include <array>
 #include <chrono>
+#include <cstdint>
+#include <cstdio>
+#include <ctime>
 #include <future>
 #include <memory>
+#include <string_view>
 #include <utility>
+
+#include <dht/dht.h>
 
 // session.h is internal to libtransmission, which has no public way to hold this lock across several calls.
 // The header comes from the same build as the library, so both sides agree on the layout of tr_session.
 #define __TRANSMISSION__
+#include <libtransmission/crypto-utils.h>
+#include <libtransmission/quark.h>
 #include <libtransmission/session.h>
 #include <libtransmission/torrent.h>
 #include <libtransmission/transmission.h>
+#include <libtransmission/variant.h>
 
 std::unique_lock<std::recursive_mutex> TRLockEngine(tr_session const* session)
 {
@@ -63,6 +77,83 @@ void TRSaveTransfersAfterQueuedWork(tr_session* session)
     if (session != nullptr)
     {
         session->run_in_session_thread([session]() { TRSaveTransfers(session); });
+    }
+}
+
+// The same file as tr_dht_impl::save_state(), which the engine only calls when it closes.
+static void saveDHT(tr_session* session)
+{
+    auto const good_nodes = [](int family)
+    {
+        auto good = 0;
+        auto dubious = 0;
+        auto cached = 0;
+        auto incoming = 0;
+        dht_nodes(family, &good, &dubious, &cached, &incoming);
+        return good;
+    };
+    // The engine's own limit for a table worth saving.
+    if (!session->allowsDHT() || std::max(good_nodes(AF_INET), good_nodes(AF_INET6)) < 40)
+    {
+        return;
+    }
+
+    auto constexpr MaxNodes = 300;
+    auto nodes4 = std::array<sockaddr_in, MaxNodes>{};
+    auto nodes6 = std::array<sockaddr_in6, MaxNodes>{};
+    auto count4 = int{ MaxNodes };
+    auto count6 = int{ MaxNodes };
+    dht_get_nodes(nodes4.data(), &count4, nodes6.data(), &count6);
+
+    auto const append = [](std::string& to, auto const& address, in_port_t port)
+    {
+        // Both are in network byte order already.
+        to.append(reinterpret_cast<char const*>(&address), sizeof(address));
+        to.append(reinterpret_cast<char const*>(&port), sizeof(port));
+    };
+    auto compact4 = std::string{};
+    auto compact6 = std::string{};
+    std::for_each_n(nodes4.begin(), count4, [&](auto const& node) { append(compact4, node.sin_addr, node.sin_port); });
+    std::for_each_n(nodes6.begin(), count6, [&](auto const& node) { append(compact6, node.sin6_addr, node.sin6_port); });
+
+    // The engine picks a new id when the saved one is missing or 30 days old, so keep a saved one with its date.
+    auto const filename = std::string{ session->configDir() } + "/dht.dat";
+    auto id = tr_rand_obj<std::array<char, 20>>();
+    auto id_timestamp = int64_t{ std::time(nullptr) };
+    if (auto saved = tr_variant_serde::benc().parse_file(filename))
+    {
+        if (auto const* const map = saved->get_if<tr_variant::Map>())
+        {
+            auto const saved_id = map->value_if<std::string_view>(TR_KEY_id);
+            auto const saved_timestamp = map->value_if<int64_t>(TR_KEY_id_timestamp);
+            if (saved_id && saved_timestamp && saved_id->size() == id.size())
+            {
+                std::copy(saved_id->begin(), saved_id->end(), id.begin());
+                id_timestamp = *saved_timestamp;
+            }
+        }
+    }
+
+    auto map = tr_variant::Map{ 4U };
+    map[TR_KEY_id] = tr_variant::make_raw(id.data(), id.size());
+    map[TR_KEY_id_timestamp] = id_timestamp;
+    if (!compact4.empty())
+    {
+        map[TR_KEY_nodes] = tr_variant::make_raw(compact4.data(), compact4.size());
+    }
+    if (!compact6.empty())
+    {
+        map[TR_KEY_nodes6] = tr_variant::make_raw(compact6.data(), compact6.size());
+    }
+    tr_variant_serde::benc().to_file(tr_variant{ std::move(map) }, filename);
+}
+
+void TRSaveDHTAfterQueuedWork(tr_session* session)
+{
+    if (session != nullptr)
+    {
+        // The engine only uses the table on this thread.
+        session->run_in_session_thread([session]() { saveDHT(session); });
     }
 }
 

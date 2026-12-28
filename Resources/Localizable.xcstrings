@@ -28,6 +28,17 @@
     "\"%@\" is already in your transfer list." : {
 
     },
+    "\"%@\" needs %@, but only %@ is free. Free some space, or choose fewer files. The transfer stops when the space runs out." : {
+      "comment" : "The name of a download, the space it still needs, then the free space.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "\"%1$@\" needs %2$@, but only %3$@ is free. Free some space, or choose fewer files. The transfer stops when the space runs out."
+          }
+        }
+      }
+    },
     "\"%@\" Is Already There" : {
 
     },

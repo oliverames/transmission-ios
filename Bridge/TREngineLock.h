@@ -22,6 +22,9 @@ void TRSaveTransfers(tr_session* session);
 /// Saves as above, once the engine has carried out the work already queued on its session thread.
 void TRSaveTransfersAfterQueuedWork(tr_session* session);
 
+/// Writes the peers known from DHT, once the queued work is done, if there are enough good ones to replace the saved ones.
+void TRSaveDHTAfterQueuedWork(tr_session* session);
+
 /// Writes only the list of transfers, once the queued work is done.
 void TRSaveTransferListAfterQueuedWork(tr_session* session);
 
