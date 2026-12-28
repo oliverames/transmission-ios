@@ -5,6 +5,7 @@ struct TransfersView: View {
     let highlightsSelection: Bool
 
     @Environment(TransmissionStore.self) private var store
+    @Environment(Servers.self) private var servers
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .body) private var emptyStateTextWidth = 250.0
     @State private var isSelecting = false
@@ -32,7 +33,7 @@ struct TransfersView: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
-        .navigationTitle("Transfers")
+        .navigationTitle(title)
         // Beside the open transfer there is no room for it, and the speed bar has the count.
         .navigationSubtitle(highlightsSelection ? "" : subtitleText)
         .searchable(text: $store.searchText, prompt: "Search transfers, hashes, trackers")
@@ -46,9 +47,9 @@ struct TransfersView: View {
             } else if highlightsSelection {
                 // As large as the name of the transfer beside it. The system's title is smaller here.
                 ToolbarItem(placement: .title) {
-                    Text("Transfers")
+                    Text(title)
                         .font(.title3.weight(.bold))
-                        .fixedSize()
+                        .lineLimit(1)
                         .accessibilityAddTraits(.isHeader)
                 }
             }
@@ -90,12 +91,14 @@ struct TransfersView: View {
                         Label("Paste from Clipboard", systemImage: "doc.on.clipboard")
                     }
 
-                    Divider()
+                    if !store.isServer {
+                        Divider()
 
-                    Button {
-                        store.requestedAdd = .create
-                    } label: {
-                        Label("Create Torrent File…", systemImage: "plus.square.on.square")
+                        Button {
+                            store.requestedAdd = .create
+                        } label: {
+                            Label("Create Torrent File…", systemImage: "plus.square.on.square")
+                        }
                     }
                 } label: {
                     Label("Add Transfer", systemImage: "plus")
@@ -108,6 +111,10 @@ struct TransfersView: View {
             // A menu of its own, because the color of the system's overflow button can't be set.
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
+                    if !servers.list.isEmpty {
+                        ServerChoice()
+                        Divider()
+                    }
                     if store.counts[.all] > 0 {
                         if highlightsSelection {
                             SortAndFilterMenu(counts: filterCounts)
@@ -188,7 +195,11 @@ struct TransfersView: View {
         }
     }
 
+    private var title: String { store.server?.name ?? String(localized: "Transfers") }
+
     private var subtitleText: String {
+        if store.serverProblem != nil { return String(localized: "Not Connected") }
+        if store.isServer && !store.hasReachedServer { return String(localized: "Connecting…") }
         if store.counts[.all] == 0 {
             return String(localized: "Ready")
         }
@@ -268,7 +279,12 @@ struct TransfersView: View {
                         .padding(.horizontal, 16)
                         .padding(.top, 6)
 
-                    if let pause = store.backgroundCoordinator.pause {
+                    if let problem = store.serverProblem {
+                        PauseNote(String(localized: "Not Connected"), message: problem)
+                            .padding(.horizontal, 16)
+                    }
+
+                    if !store.isServer, let pause = store.backgroundCoordinator.pause {
                         PauseNote(String(localized: "Paused in the background"), message: pause.message) {
                             withAnimation(.snappy) { store.backgroundCoordinator.dismissPause() }
                         }
@@ -557,13 +573,31 @@ struct TransfersView: View {
     private var emptyStateView: some View {
         // Scrolls where a half-open iPhone Duo or large text leaves too little height.
         ViewThatFits(in: .vertical) {
-            emptyStateContent
+            emptyState
             ScrollView {
-                emptyStateContent
+                emptyState
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(.systemGroupedBackground))
+    }
+
+    @ViewBuilder
+    private var emptyState: some View {
+        if let problem = store.serverProblem {
+            ContentUnavailableView {
+                Label("Not Connected", systemImage: "server.rack")
+            } description: {
+                Text(problem)
+            } actions: {
+                Button("Try Again") { store.refreshSnapshot() }
+                    .glassButton()
+            }
+        } else if store.isServer && !store.hasReachedServer {
+            ProgressView("Connecting…")
+        } else {
+            emptyStateContent
+        }
     }
 
     private var emptyStateContent: some View {
@@ -598,7 +632,9 @@ struct TransfersView: View {
                 .tint(TransmissionTheme.accentRed)
             Group {
                 Button { store.requestedAdd = .file } label: { emptyStateLabel("Open Torrent File", icon: "doc.badge.plus") }
-                Button { store.requestedAdd = .create } label: { emptyStateLabel("Create Torrent File", icon: "plus.square.on.square") }
+                if !store.isServer {
+                    Button { store.requestedAdd = .create } label: { emptyStateLabel("Create Torrent File", icon: "plus.square.on.square") }
+                }
             }
             .glassButton()
         }

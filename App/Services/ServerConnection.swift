@@ -32,6 +32,8 @@ actor ServerConnection {
     private var dialect = Dialect.legacy
     private var sessionID = ""
     private var lastID = 0
+    private var ids: [String: Int] = [:]
+    private var hashes: [Int: String] = [:]
 
     /// - Parameter onlyDialect: Uses this protocol whatever the server says, for tests.
     init(address: URL, username: String, password: String, onlyDialect: Dialect? = nil) {
@@ -76,6 +78,26 @@ actor ServerConnection {
             }
         }
         throw Problem.notTransmission
+    }
+
+    /// The number that stands for a transfer here, as long as this connection exists.
+    func id(for hash: String) -> Int {
+        if let id = ids[hash] { return id }
+        let id = ids.count + 1
+        ids[hash] = id
+        hashes[id] = hash
+        return id
+    }
+
+    func hashes(_ ids: [Int]) -> [String] { ids.compactMap { hashes[$0] } }
+
+    /// Runs a method on some transfers. Without any, a server would take it for all of them.
+    func command(_ method: String, _ ids: [Int], _ parameters: Parameters = [:]) async throws {
+        let hashes = hashes(ids)
+        guard !hashes.isEmpty else { return }
+        var parameters = parameters
+        parameters["ids"] = hashes
+        try await call(method, parameters)
     }
 
     private func body(_ method: String, _ parameters: Parameters, in dialect: Dialect) throws -> Data {
@@ -158,7 +180,8 @@ enum LegacyName {
 }
 
 /// An object from the server. Reads values under their current names, whatever the server calls them.
-struct RPCObject {
+/// Safe to hand over, because what `JSONSerialization` reads never changes.
+struct RPCObject: @unchecked Sendable {
     private let values: [String: Any]
 
     init(_ values: [String: Any] = [:]) {

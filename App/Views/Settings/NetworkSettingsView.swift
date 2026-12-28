@@ -30,43 +30,50 @@ struct NetworkSettingsView: View {
 
             Section {
                 Toggle("Micro Transport Protocol (µTP)", isOn: $store.editableSettings.utpEnabled)
-                if store.settings.utpEnabled {
+                if store.settings.utpEnabled, !store.isServer {
                     Picker("Try First", selection: $store.editableSettings.prefersTCP) {
                         Text("µTP").tag(false)
                         Text("TCP").tag(true)
                     }
                 }
             } footer: {
-                Text("µTP slows transfers down when other apps need the connection. Try TCP first if transfers are slow on a network that holds µTP back.")
+                Text(store.isServer ? "µTP slows transfers down when other apps need the connection." : "µTP slows transfers down when other apps need the connection. Try TCP first if transfers are slow on a network that holds µTP back.")
             }
 
-            Section {
-                ForEach(UsageRules.Condition.adjustable) { condition in
-                    Picker(condition.title, selection: $store.usageRules[condition]) {
-                        ForEach(UsageRules.Action.allCases) { Text($0.title).tag($0) }
-                    }
-                }
-            } header: {
-                Text("Saving Data and Battery")
-            } footer: {
-                Text("Slow Down uses the speeds of Speed Limit Mode. Transfers go back to normal by themselves, and you can always resume one by hand.")
-            }
-
-            Section {
-                Toggle("Only Transfer With a VPN", isOn: $store.usageRules.requiresVPN)
-            } header: {
-                Text("VPN")
-            } footer: {
-                Text("Pauses every transfer while no VPN is connected. This is a safeguard and not a guarantee, because a little data can still be sent when a VPN stops, such as a last message to trackers. iCloud Private Relay is not a VPN.")
-            }
-
-            Section {
-                Toggle("Keep Screen Awake While Active", isOn: $store.keepScreenAwakeWhileActive)
-            } footer: {
-                Text("Stops the screen from locking while transfers are active and the app is open.")
-            }
+            if !store.isServer { deviceSections }
         }
         .settingsPageTitle(.network)
+    }
+
+    @ViewBuilder
+    private var deviceSections: some View {
+        @Bindable var store = store
+
+        Section {
+            ForEach(UsageRules.Condition.adjustable) { condition in
+                Picker(condition.title, selection: $store.usageRules[condition]) {
+                    ForEach(UsageRules.Action.allCases) { Text($0.title).tag($0) }
+                }
+            }
+        } header: {
+            Text("Saving Data and Battery")
+        } footer: {
+            Text("Slow Down uses the speeds of Speed Limit Mode. Transfers go back to normal by themselves, and you can always resume one by hand.")
+        }
+
+        Section {
+            Toggle("Only Transfer With a VPN", isOn: $store.usageRules.requiresVPN)
+        } header: {
+            Text("VPN")
+        } footer: {
+            Text("Pauses every transfer while no VPN is connected. This is a safeguard and not a guarantee, because a little data can still be sent when a VPN stops, such as a last message to trackers. iCloud Private Relay is not a VPN.")
+        }
+
+        Section {
+            Toggle("Keep Screen Awake While Active", isOn: $store.keepScreenAwakeWhileActive)
+        } footer: {
+            Text("Stops the screen from locking while transfers are active and the app is open.")
+        }
     }
 
     @ViewBuilder

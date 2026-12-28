@@ -6,7 +6,7 @@ extension TorrentItem {
     static let serverFields = [
         "activity_date", "added_date", "bandwidth_priority", "comment", "corrupt_ever", "creator", "date_created", "desired_available",
         "done_date", "download_dir", "download_limit", "download_limited", "downloaded_ever", "error", "error_string", "eta", "eta_idle",
-        "file_count", "hash_string", "have_unchecked", "have_valid", "honors_session_limits", "id", "is_finished", "is_private",
+        "file_count", "hash_string", "have_unchecked", "have_valid", "honors_session_limits", "is_finished", "is_private",
         "is_stalled", "labels", "left_until_done", "metadata_percent_complete", "name", "peer_limit", "peers_connected", "peers_from",
         "peers_getting_from_us", "peers_sending_to_us", "percent_complete", "percent_done", "piece_count", "piece_size",
         "queue_position", "rate_download", "rate_upload", "recheck_progress", "seconds_downloading", "seconds_seeding",
@@ -14,8 +14,9 @@ extension TorrentItem {
         "total_size", "trackers", "upload_limit", "upload_limited", "upload_ratio", "uploaded_ever", "webseeds", "webseeds_sending_to_us",
     ]
 
+    /// - Parameter id: The server's own IDs change when it starts again, so the connection gives out others.
     /// - Parameter sessionRatio: The server's ratio limit for transfers without their own, or `nil` if there is none.
-    init(server o: RPCObject, sessionRatio: Double?) {
+    init(server o: RPCObject, id: Int, sessionRatio: Double?) {
         let from = o[object: "peers_from"] ?? RPCObject()
         let trackers = o[objects: "trackers"].compactMap { URL(string: $0.text("announce")) }
         let ratioMode = o.int("seed_ratio_mode")
@@ -24,7 +25,7 @@ extension TorrentItem {
         // Servers before 4.1 don't say how much of everything is there, only of what is wanted.
         let done = o.double("percent_done")
         self.init(
-            id: o.int("id"),
+            id: id,
             hashString: o.text("hash_string"),
             name: o.text("name"),
             comment: o.text("comment"),
@@ -261,7 +262,7 @@ extension ServerConnection {
         let list = try await call("torrent_get", ["fields": TorrentItem.serverFields])
         let stats = try await call("session_stats")
         return Overview(
-            torrents: list[objects: "torrents"].map { TorrentItem(server: $0, sessionRatio: ratio) },
+            torrents: list[objects: "torrents"].map { TorrentItem(server: $0, id: id(for: $0.text("hash_string")), sessionRatio: ratio) },
             settings: settings,
             version: session.text("version"),
             sessionStats: SessionStatsModel(server: stats[object: "current_stats"] ?? RPCObject()),
@@ -272,7 +273,7 @@ extension ServerConnection {
     }
 
     private func transfer(_ id: Int, _ fields: [String]) async throws -> RPCObject {
-        try await call("torrent_get", ["ids": [id], "fields": fields])[objects: "torrents"].first ?? RPCObject()
+        try await call("torrent_get", ["ids": hashes([id]), "fields": fields])[objects: "torrents"].first ?? RPCObject()
     }
 
     func files(of id: Int) async throws -> [TorrentFileItem] {
@@ -287,8 +288,26 @@ extension ServerConnection {
 
     func magnetLink(of id: Int) async throws -> String { try await transfer(id, ["magnet_link"]).text("magnet_link") }
 
-    func pieces(of id: Int, cellCount: Int) async throws -> [Float] {
-        Self.completeness(try await transfer(id, ["pieces", "piece_count"]), cellCount: cellCount)
+    func pieces(of ids: [Int], cellCount: Int) async throws -> [Int: [Float]] {
+        guard !ids.isEmpty else { return [:] }
+        let answer = try await call("torrent_get", ["ids": hashes(ids), "fields": ["hash_string", "pieces", "piece_count"]])
+        return Dictionary(answer[objects: "torrents"].map {
+            (id(for: $0.text("hash_string")), Self.completeness($0, cellCount: cellCount))
+        }) { first, _ in first }
+    }
+
+    /// - Returns: The new transfer, or the one that was there already.
+    func add(_ parameters: Parameters) async throws -> (id: Int, hash: String, isNew: Bool) {
+        let answer = try await call("torrent_add", parameters)
+        guard let transfer = answer[object: "torrent_added"] ?? answer[object: "torrent_duplicate"] else { throw Problem.notTransmission }
+        let hash = transfer.text("hash_string")
+        return (id(for: hash), hash, answer.has("torrent_added"))
+    }
+
+    /// Changes settings, and returns those the server has now.
+    func change(_ settings: Parameters) async throws -> SessionSettingsModel {
+        if !settings.isEmpty { try await call("session_set", settings) }
+        return SessionSettingsModel(server: try await call("session_get"))
     }
 
     func details(_ request: TransferDetails.Request) async throws -> TransferDetails {

@@ -67,8 +67,8 @@ struct TorrentInspectorView: View {
         while request.isOnScreen, !Task.isCancelled {
             let new = await store.details(request)
             guard !Task.isCancelled else { return }
-            if new != details { details = new }
-            try? await Task.sleep(for: .seconds(item?.status.isActive == true ? 1 : 5))
+            if let new, new != details { details = new }
+            try? await Task.sleep(for: .seconds(item?.status.isActive == true ? (store.isServer ? 2 : 1) : 5))
         }
     }
 
@@ -140,11 +140,13 @@ struct TorrentInspectorView: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                 Button("Add") {
-                    if store.addTracker(newTrackerURL, for: item.id) {
-                        newTrackerURL = ""
-                    } else {
-                        // The address stays for the next try.
-                        store.activeAlertMessage = String(localized: "That tracker was not added. Its address must start with http, https or udp.")
+                    Task {
+                        if await store.addTracker(newTrackerURL, for: item.id) {
+                            newTrackerURL = ""
+                        } else if store.activeAlertMessage == nil {
+                            // The address stays for the next try.
+                            store.activeAlertMessage = String(localized: "That tracker was not added. Its address must start with http, https or udp.")
+                        }
                     }
                 }
                 Button("Cancel", role: .cancel) { newTrackerURL = "" }
@@ -179,8 +181,10 @@ struct TorrentInspectorView: View {
                         }
                         ToolbarItem(placement: .confirmationAction) {
                             Button("Save", systemImage: "checkmark", role: .confirm) {
-                                trackerListWasRefused = !store.setTrackerList(editableTrackerText, for: item.id)
-                                if !trackerListWasRefused { isShowingEditTrackers = false }
+                                Task {
+                                    trackerListWasRefused = await !store.setTrackerList(editableTrackerText, for: item.id)
+                                    if !trackerListWasRefused { isShowingEditTrackers = false }
+                                }
                             }
                             .tint(TransmissionTheme.glassTint)
                         }
@@ -359,26 +363,30 @@ struct TorrentInspectorView: View {
                     Image(systemName: "folder")
                         .foregroundStyle(TransmissionTheme.actionTint)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(store.downloadFolders.path(of: item.currentDir).map(DownloadFolders.shown)
-                            ?? (item.currentDir as NSString).lastPathComponent)
+                        Text(store.shownFolder(item.currentDir))
                             .font(.subheadline.weight(.semibold))
                             .multilineTextAlignment(.leading)
-                        Text("Show in Files")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                        if !store.isServer {
+                            Text("Show in Files")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
                     }
                     Spacer(minLength: 8)
-                    Image(systemName: "arrow.up.forward")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.tertiary)
+                    if !store.isServer {
+                        Image(systemName: "arrow.up.forward")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                    }
                 }
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .disabled(!item.hasMetadata)
+            .allowsHitTesting(!store.isServer)
 
-            if item.isComplete {
+            if item.isComplete && !store.isServer {
                 Button("Copy to Another Folder…", systemImage: "folder.badge.plus") { store.saveToFiles(item) }
                     .glassButton()
             }
@@ -649,7 +657,7 @@ struct TorrentInspectorView: View {
 
     @ViewBuilder
     private func dataButtons(_ item: TorrentItem) -> some View {
-        Button { UIPasteboard.general.string = store.magnetLink(for: item.id) } label: {
+        Button { Task { await store.copyMagnetLink(of: item.id) } } label: {
             Label("Copy Magnet Link", systemImage: "link")
                 .font(.subheadline.weight(.medium))
                 .frame(maxWidth: .infinity)
@@ -775,7 +783,7 @@ struct TorrentInspectorView: View {
     }
 
     private func preview(_ index: Int, of item: TorrentItem, files: [TorrentFileItem]) async {
-        guard let file = files.first(where: { $0.id == index }) else { return }
+        guard !store.isServer, let file = files.first(where: { $0.id == index }) else { return }
         switch ArrivingFile.playback(ofFileNamed: file.name) {
         case .here where !file.isFinished:
             if let arriving = store.fileToPlay(file, of: item) { return FilePlayer.shared.play(arriving) }
@@ -934,9 +942,12 @@ struct TorrentInspectorView: View {
                     .glassButton()
 
                     Button {
-                        editableTrackerText = store.trackerListString(for: item.id)
-                        trackerListWasRefused = false
-                        isShowingEditTrackers = true
+                        Task {
+                            guard let list = await store.trackerListString(for: item.id) else { return }
+                            editableTrackerText = list
+                            trackerListWasRefused = false
+                            isShowingEditTrackers = true
+                        }
                     } label: {
                         Label("Edit", systemImage: "pencil")
                             .font(.subheadline.weight(.medium))
@@ -1159,6 +1170,7 @@ private struct FileNodeRow: View {
             canChoose: canChoose,
             priority: node.priority,
             isFinished: node.progress >= 1,
+            isOnServer: store.isServer,
             preview: node.fileIndex.map { index in { onPreview(index) } },
             prioritizePreview: { if let index = node.fileIndex { store.prioritizePreview(ofFile: index, for: torrentID) } },
             share: { if let index = node.fileIndex { onShare(index) } },
@@ -1215,6 +1227,7 @@ private struct FileCommands: View, Equatable {
     let canChoose: Bool
     let priority: TorrentPriorityLevel?
     let isFinished: Bool
+    let isOnServer: Bool
     /// `nil` for a folder.
     let preview: (() -> Void)?
     let prioritizePreview: () -> Void
@@ -1229,7 +1242,7 @@ private struct FileCommands: View, Equatable {
     }
 
     var body: some View {
-        if let preview {
+        if let preview, !isOnServer {
             if !isFinished && ArrivingFile.playback(ofFileNamed: name) != nil {
                 Button("Play", systemImage: "play.fill", action: preview)
             } else {
@@ -1252,7 +1265,7 @@ private struct FileCommands: View, Equatable {
             }
         }
         Divider()
-        Button("Show in Files", systemImage: "folder", action: showInFiles)
+        if !isOnServer { Button("Show in Files", systemImage: "folder", action: showInFiles) }
         Button("Rename File…", systemImage: "pencil", action: rename)
     }
 }
@@ -1377,12 +1390,14 @@ private struct InspectorOptionsSection: View {
                     Stepper("\(options.idleMinutes) minutes", value: $options.idleMinutes, in: 1...10_080, step: 5)
                 }
 
-                Divider()
+                if !store.isServer {
+                    Divider()
 
-                Toggle("Remove When Finished Seeding", isOn: Binding(
-                    get: { store.shouldRemoveWhenFinishedSeeding(for: item) },
-                    set: { store.setRemoveWhenFinishedSeeding($0, for: item) }
-                ))
+                    Toggle("Remove When Finished Seeding", isOn: Binding(
+                        get: { store.shouldRemoveWhenFinishedSeeding(for: item) },
+                        set: { store.setRemoveWhenFinishedSeeding($0, for: item) }
+                    ))
+                }
             }
 
             optionCard("Priority, Queue & Peers") {
@@ -1451,7 +1466,7 @@ private struct InspectorOptionsSection: View {
                 LabelEditor(item: item)
             }
 
-            if !item.isComplete || store.finishedCopies.folder(for: item.hashString) != nil {
+            if !store.isServer, !item.isComplete || store.finishedCopies.folder(for: item.hashString) != nil {
                 optionCard("When Finished") {
                     TransferCopyOptions(hash: item.hashString)
                 }

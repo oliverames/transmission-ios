@@ -33,6 +33,7 @@ struct OpenTransferIntent: OpenIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult {
+        Servers.shared.show(nil)
         guard TransmissionStore.shared.openTransfer(hash: target.id) else { throw TransferIntentError.transferNotFound }
         return .result()
     }

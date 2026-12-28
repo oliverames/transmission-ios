@@ -274,6 +274,19 @@ final class TransmissionStore {
     // MARK: - Internals
 
     private var bridge: TRSessionBridge?
+    /// The server that this store shows, or `nil` for this device.
+    let server: Server?
+    var isServer: Bool { server != nil }
+    private var remote: ServerEngine?
+    private var engine: (any TransferEngine)? { bridge ?? remote }
+    /// The settings as the server last said them.
+    @ObservationIgnored private var serverSettings = SessionSettingsModel()
+    private(set) var serverVersion = ""
+    /// The free space where the server keeps downloads.
+    private(set) var serverFreeSpace: UInt64?
+    private(set) var hasReachedServer = false
+    /// Why the server can't be reached now.
+    private(set) var serverProblem: String?
     private var pollTask: Task<Void, Never>?
     private let isDemoMode: Bool
     private let defaults: UserDefaults
@@ -547,6 +560,7 @@ final class TransmissionStore {
         testFolder: URL? = nil,
         defaults: UserDefaults = .standard
     ) {
+        server = nil
         self.isDemoMode = demoMode
         self.testFolder = testFolder
         self.defaults = defaults
@@ -563,6 +577,33 @@ final class TransmissionStore {
             startEngine()
             if testFolder == nil { watchConnection() }
         }
+    }
+
+    /// Shows a server. Widgets, rules, background time and everything else about this device stay with `shared`.
+    /// - Parameter defaults: Holds what belongs to the server only, such as its groups.
+    init(server: Server, password: String, defaults: UserDefaults, onlyDialect: ServerConnection.Dialect? = nil) {
+        self.server = server
+        isDemoMode = false
+        testFolder = nil
+        self.defaults = defaults
+        finishedCopies = FinishedCopies(defaults: defaults)
+        feeds = Feeds(defaults: nil)
+        // The list starts out looking as it does for this device.
+        for key in [Keys.rowStyle, Keys.showPiecesBar, Keys.showAddOptions, Keys.showAddOptionsOnlyForSeveralFiles, Keys.showAddOptionsForMagnets]
+        where defaults.object(forKey: key) == nil {
+            defaults.set(UserDefaults.standard.object(forKey: key), forKey: key)
+        }
+        loadPreferences()
+        hasLoadedPreferences = true
+        let connection = ServerConnection(address: server.address, username: server.username, password: password, onlyDialect: onlyDialect)
+        remote = ServerEngine(connection) { [weak self] in self?.activeAlertMessage = $0.localizedDescription }
+        startPolling()
+    }
+
+    func stopWatchingServer() {
+        guard server != nil else { return }
+        pollTask?.cancel()
+        pollTask = nil
     }
 
     private func loadPreferences() {
@@ -809,6 +850,7 @@ final class TransmissionStore {
     /// Nothing moves while every transfer is paused, and in the background there is nobody to see each second.
     private var timeBetweenPolls: Duration {
         if isDemoMode { return .seconds(1) }
+        if server != nil { return .seconds(counts.running == 0 || serverProblem != nil ? 5 : 2) }
         if counts.running == 0 { return .seconds(3) }
         return UIApplication.shared.applicationState == .background ? .seconds(2) : .seconds(1)
     }
@@ -877,6 +919,7 @@ final class TransmissionStore {
 
     /// The regular look at the engine. A busy engine can take a while to answer, so the main thread doesn't wait for it.
     private func poll() async {
+        if let remote { return await poll(remote) }
         guard !isDemoMode, let bridge else {
             refreshSnapshot()
             return
@@ -897,6 +940,45 @@ final class TransmissionStore {
         if pieces != listPieces { listPieces = pieces }
     }
 
+    private func poll(_ remote: ServerEngine) async {
+        guard UIApplication.shared.applicationState != .background else { return }
+        let asked = changeCount
+        do {
+            await remote.finish()
+            let answer = try await remote.connection.overview()
+            guard asked == changeCount, !Task.isCancelled else { return }
+            hasReachedServer = true
+            serverProblem = nil
+            serverVersion = answer.version
+            serverFreeSpace = answer.freeSpace
+            serverSettings = answer.settings
+            if settingsWork == nil, settings != answer.settings { settings = answer.settings }
+            if answer.torrents != torrents {
+                torrents = answer.torrents
+                noteLabels()
+            }
+            if answer.sessionStats != sessionStats { sessionStats = answer.sessionStats }
+            if answer.cumulativeStats != cumulativeStats { cumulativeStats = answer.cumulativeStats }
+            recordSpeeds(at: .now)
+
+            guard showPiecesBarInList else {
+                if !listPieces.isEmpty { listPieces = [:] }
+                return
+            }
+            let changed = answer.torrents.filter { $0.hasMetadata && listPieces[$0.id]?.bytes != $0.doneBytes }
+            let cells = try await remote.connection.pieces(of: changed.map(\.id), cellCount: ListPieces.cellCount)
+            guard !Task.isCancelled else { return }
+            var pieces = listPieces
+            for item in changed { pieces[item.id] = cells[item.id].map { ListPieces(bytes: item.doneBytes, cells: $0) } }
+            let ids = Set(answer.torrents.map(\.id))
+            pieces = pieces.filter { ids.contains($0.key) }
+            if pieces != listPieces { listPieces = pieces }
+        } catch {
+            guard !Task.isCancelled, (error as? URLError)?.code != .cancelled else { return }
+            serverProblem = error.localizedDescription
+        }
+    }
+
     /// Reads the transfers at once, so a command shows its effect.
     func refreshSnapshot() {
         guard commandsTogether == 0 else { return }
@@ -907,6 +989,8 @@ final class TransmissionStore {
             return
         }
 
+        // The next look at the server waits for the commands it was given.
+        if server != nil { return startPolling() }
         guard let bridge else { return }
 
         let answer = Self.ask(bridge, question())
@@ -1257,6 +1341,7 @@ final class TransmissionStore {
     }
 
     private func updateAppBadge() {
+        guard server == nil else { return }
         let count = badgeIconWithActiveCount ? downloadingTorrentCount : 0
         guard count != badgeCount else { return }
         badgeCount = count
@@ -1267,6 +1352,7 @@ final class TransmissionStore {
 
     /// - Parameter changed: Whether any transfer is different from the last time.
     private func syncSystemIntegrations(changed: Bool = true) {
+        guard server == nil else { return }
         if changed || widgetsAreBehind { publishSnapshot() }
         if !isDemoMode, changed || spotlight.isBehind { spotlight.sync(torrents) }
         syncLiveActivity()
@@ -1280,6 +1366,7 @@ final class TransmissionStore {
     }
 
     func syncLiveActivity() {
+        guard server == nil else { return }
         liveActivity.sync(
             enabled: liveActivitiesEnabled,
             torrents: torrents,
@@ -1412,6 +1499,7 @@ final class TransmissionStore {
     }
 
     private func updateIdleTimer() {
+        guard server == nil else { return }
         let staysAwake = keepScreenAwakeWhileActive && activeTorrentCount > 0
         if UIApplication.shared.isIdleTimerDisabled != staysAwake { UIApplication.shared.isIdleTimerDisabled = staysAwake }
     }
@@ -1434,6 +1522,13 @@ final class TransmissionStore {
     }
 
     func handleScenePhase(_ phase: ScenePhase) {
+        if isServer {
+            if phase == .active {
+                startPolling()
+                addSharedLinks()
+            }
+            return
+        }
         switch phase {
         case .background:
             wasInBackground = true
@@ -1455,7 +1550,8 @@ final class TransmissionStore {
                 finishedCopies.retryFailedCopies()
                 webInterface.renew()
             }
-            addSharedLinks()
+            // What was shared goes to the server when one is shown.
+            if !Servers.shared.store.isServer { addSharedLinks() }
             refreshSnapshot()
             Task { await checkFeedsIfDue() }
             if mayHaveNewFiles { Task { await pauseTransfersWithMissingFiles() } }
@@ -1674,6 +1770,10 @@ final class TransmissionStore {
               group.usesCustomSubfolder else {
             return base
         }
+        if server != nil {
+            guard let path = DownloadFolders.cleaned(group.customSubfolder), !path.isEmpty else { return base }
+            return (base as NSString).appendingPathComponent(path)
+        }
         // A folder saved by an older version may lead out of Downloads.
         let folders = DownloadFolders(root: URL(filePath: base, directoryHint: .isDirectory))
         guard let path = DownloadFolders.cleaned(group.customSubfolder), !path.isEmpty, folders.url(for: path) != nil
@@ -1726,6 +1826,17 @@ final class TransmissionStore {
             }
             finishPending(pending)
             if let match = pending.feedMatchID { feeds.finish([match]) }
+            return true
+        }
+
+        if let remote {
+            var parameters: ServerConnection.Parameters = [
+                "download_dir": targetDir, "paused": !startImmediately, "bandwidth_priority": trPriority.rawValue,
+            ]
+            if let data = pending.data { parameters["metainfo"] = data.base64EncodedString() } else { parameters["filename"] = pending.magnetLink }
+            if !unwantedFileIndexes.isEmpty { parameters["files_unwanted"] = unwantedFileIndexes.sorted() }
+            finishPending(pending)
+            Task { await add(pending, with: parameters, to: remote, groupID: groupID, trashSourceFile: trashSourceFile) }
             return true
         }
 
@@ -1797,11 +1908,7 @@ final class TransmissionStore {
             removeWhenFinishedSeedingHashes.insert(pending.hashString)
         }
 
-        if trashSourceFile, let sourceURL = pending.sourceFileURL {
-            let accessed = sourceURL.startAccessingSecurityScopedResource()
-            try? FileManager.default.removeItem(at: sourceURL)
-            if accessed { sourceURL.stopAccessingSecurityScopedResource() }
-        }
+        if trashSourceFile { deleteSource(of: pending) }
 
         addedTorrentID = addedID
         // In a single column, an open transfer would hide the list with the new one.
@@ -1818,6 +1925,33 @@ final class TransmissionStore {
             Task { await requestNotificationPermission() }
         }
         return true
+    }
+
+    private func deleteSource(of pending: PendingTorrentAdd) {
+        guard let sourceURL = pending.sourceFileURL else { return }
+        let accessed = sourceURL.startAccessingSecurityScopedResource()
+        try? FileManager.default.removeItem(at: sourceURL)
+        if accessed { sourceURL.stopAccessingSecurityScopedResource() }
+    }
+
+    private func add(
+        _ pending: PendingTorrentAdd, with parameters: ServerConnection.Parameters, to remote: ServerEngine, groupID: UUID?,
+        trashSourceFile: Bool
+    ) async {
+        do {
+            let added = try await remote.connection.add(parameters)
+            guard added.isNew else {
+                activeAlertMessage = String(localized: "\"\(pending.name)\" is already in your transfer list.")
+                return
+            }
+            if let groupID { torrentGroupAssignments[added.hash] = groupID }
+            if trashSourceFile { deleteSource(of: pending) }
+            addedTorrentID = added.id
+            selectedTorrentID = selectsAddedTorrents ? added.id : nil
+            refreshSnapshot()
+        } catch {
+            activeAlertMessage = error.localizedDescription
+        }
     }
 
     /// Remote Access added this one, so it gets what the add screen would have given it.
@@ -2013,6 +2147,7 @@ final class TransmissionStore {
     // MARK: - Torrent Controls
 
     private func noteStart(of id: Int) {
+        guard server == nil else { return }
         backgroundCoordinator.userDidStartTransfer(id)
         if let item = torrents.first(where: { $0.id == id }) {
             startsWhenChecked.insert(item.hashString)
@@ -2035,7 +2170,7 @@ final class TransmissionStore {
             return
         }
         noteStart(of: id)
-        bridge?.startTorrent(id)
+        engine?.startTorrent(id)
         refreshSnapshot()
     }
 
@@ -2047,7 +2182,7 @@ final class TransmissionStore {
         if checkAgain(id, starts: true) || holdForVPN([id]) { return }
         exemptFromUsageRules(id)
         noteStart(of: id)
-        bridge?.startTorrentNow(id)
+        engine?.startTorrentNow(id)
         refreshSnapshot()
     }
 
@@ -2065,7 +2200,7 @@ final class TransmissionStore {
             unfinishedDownloads.remove(hash)
             startsWhenChecked.remove(hash)
         }
-        bridge?.stopTorrent(id)
+        engine?.stopTorrent(id)
         refreshSnapshot()
     }
 
@@ -2094,7 +2229,7 @@ final class TransmissionStore {
             let started = Set(starting)
             chosenByHand(torrents.filter { started.contains($0.id) }.map(\.hashString))
             starting.forEach(noteStart)
-            bridge?.startTorrents(starting as [NSNumber])
+            engine?.startTorrents(starting as [NSNumber])
         }
     }
 
@@ -2122,12 +2257,12 @@ final class TransmissionStore {
             return
         }
         if let hash = torrents.first(where: { $0.id == id })?.hashString, checkAgain(id, starts: startsAfterComparison(hash)) { return }
-        bridge?.verifyTorrent(id)
+        engine?.verifyTorrent(id)
         refreshSnapshot()
     }
 
     func reannounceTorrent(_ id: Int) {
-        bridge?.reannounceTorrent(id)
+        engine?.reannounceTorrent(id)
     }
 
     func removeTorrent(_ id: Int, deleteLocalData: Bool) {
@@ -2153,7 +2288,7 @@ final class TransmissionStore {
         if isDemoMode {
             return
         }
-        bridge?.removeTorrent(id, deleteLocalData: deleteLocalData)
+        engine?.removeTorrent(id, deleteLocalData: deleteLocalData)
         refreshAfterRemoval?.cancel()
         refreshAfterRemoval = Task { [weak self] in
             guard (try? await Task.sleep(for: .milliseconds(150))) != nil else { return }
@@ -2162,6 +2297,15 @@ final class TransmissionStore {
     }
 
     func renameTorrent(_ id: Int, oldPath: String, newName: String) async -> String? {
+        if let remote {
+            do {
+                try await remote.connection.command("torrent_rename_path", [id], ["path": oldPath, "name": newName])
+                refreshSnapshot()
+                return nil
+            } catch {
+                return error.localizedDescription
+            }
+        }
         guard let bridge else { return nil }
         let problem = await bridge.rename(id, oldPath: oldPath, newName: newName)
         refreshSnapshot()
@@ -2286,25 +2430,43 @@ final class TransmissionStore {
         }
     }
 
+    /// Moves transfers and their files to any folder of the server.
+    func moveOnServer(_ ids: [Int], to folder: String) async throws {
+        try await remote?.connection.command("torrent_set_location", ids, ["location": folder, "move": true])
+        refreshSnapshot()
+    }
+
+    /// The folders the server uses now, to choose from.
+    var foldersOnServer: [String] {
+        let used = torrents.map(\.downloadDir) + groups.map { downloadDirectory(forGroupID: $0.id) } + [settings.downloadDir]
+        return Set(used).filter { !$0.isEmpty }.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
+
+    /// A folder as people know it: inside Downloads on this device, and the full path on a server.
+    func shownFolder(_ path: String) -> String {
+        if server != nil { return path }
+        return downloadFolders.path(of: path).map(DownloadFolders.shown) ?? (path as NSString).lastPathComponent
+    }
+
     func setQueuePosition(_ position: Int, for id: Int) {
-        bridge?.setQueuePosition(UInt(max(0, position)), forTorrent: id)
+        engine?.setQueuePosition(UInt(max(0, position)), forTorrent: id)
         refreshSnapshot()
     }
 
     func reorderQueue(orderedIDs: [Int]) {
         for (idx, torrentID) in orderedIDs.enumerated() {
-            bridge?.setQueuePosition(UInt(idx), forTorrent: torrentID)
+            engine?.setQueuePosition(UInt(idx), forTorrent: torrentID)
         }
         refreshSnapshot()
     }
 
     func setPriority(_ priority: TorrentPriorityLevel, for id: Int) {
-        bridge?.setPriority(TRPriority(rawValue: priority.rawValue) ?? .normal, forTorrent: id)
+        engine?.setPriority(TRPriority(rawValue: priority.rawValue) ?? .normal, forTorrent: id)
         refreshSnapshot()
     }
 
     func setSequentialDownload(_ enabled: Bool, for id: Int) {
-        bridge?.setSequentialDownload(enabled, forTorrent: id)
+        engine?.setSequentialDownload(enabled, forTorrent: id)
         refreshSnapshot()
     }
 
@@ -2316,7 +2478,7 @@ final class TransmissionStore {
 
     func setLabels(_ labels: [String], for item: TorrentItem) {
         guard labels != item.labels else { return }
-        bridge?.setLabels(labels, forTorrent: item.id)
+        engine?.setLabels(labels, forTorrent: item.id)
         refreshSnapshot()
     }
 
@@ -2468,7 +2630,9 @@ final class TransmissionStore {
     }
 
     /// What one section of an open transfer shows. The engine can take a while to answer, so the main thread doesn't wait.
-    func details(_ request: TransferDetails.Request) async -> TransferDetails {
+    /// - Returns: `nil` when a server didn't answer, and what is shown can stay.
+    func details(_ request: TransferDetails.Request) async -> TransferDetails? {
+        if let remote { return try? await remote.connection.details(request) }
         if !isDemoMode, let bridge { return await TransferDetails.read(request, from: bridge) }
         let id = request.transferID
         return switch request.tab {
@@ -2516,31 +2680,53 @@ final class TransmissionStore {
         return FileManager.default.fileExists(atPath: path) ? url : nil
     }
 
-    func magnetLink(for torrentID: Int) -> String {
+    func magnetLink(for torrentID: Int) async -> String {
         if isDemoMode, let item = torrents.first(where: { $0.id == torrentID }) {
             return "magnet:?xt=urn:btih:\(item.hashString)&dn=\(item.name.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? item.name)"
         }
+        if let remote { return await answer { try await remote.connection.magnetLink(of: torrentID) } ?? "" }
         return bridge?.magnetLink(forTorrentId: torrentID) ?? ""
     }
 
-    func trackerListString(for torrentID: Int) -> String {
-        bridge?.trackerListString(forTorrentId: torrentID) ?? ""
+    func copyMagnetLink(of torrentID: Int) async {
+        let link = await magnetLink(for: torrentID)
+        if !link.isEmpty { UIPasteboard.general.string = link }
+    }
+
+    func showCode(of item: TorrentItem) async {
+        let link = await magnetLink(for: item.id)
+        if !link.isEmpty { shownCode = QRCode(name: item.name, magnet: link) }
+    }
+
+    /// - Returns: `nil` when a server didn't answer, after saying so.
+    func trackerListString(for torrentID: Int) async -> String? {
+        if let remote { return await answer { try await remote.connection.trackerList(of: torrentID) } }
+        return bridge?.trackerListString(forTorrentId: torrentID) ?? ""
+    }
+
+    private func answer<Answer>(_ question: () async throws -> Answer) async -> Answer? {
+        do {
+            return try await question()
+        } catch {
+            activeAlertMessage = error.localizedDescription
+            return nil
+        }
     }
 
     @discardableResult
-    func setTrackerList(_ text: String, for torrentID: Int) -> Bool {
-        let ok = bridge?.setTrackerList(text, forTorrent: torrentID) ?? false
-        refreshSnapshot()
-        return ok
+    func setTrackerList(_ text: String, for torrentID: Int) async -> Bool {
+        defer { refreshSnapshot() }
+        guard let remote else { return bridge?.setTrackerList(text, forTorrent: torrentID) ?? false }
+        return await (try? remote.connection.command("torrent_set", [torrentID], ["tracker_list": text])) != nil
     }
 
     @discardableResult
-    func addTracker(_ url: String, for torrentID: Int) -> Bool {
+    func addTracker(_ url: String, for torrentID: Int) async -> Bool {
         let trimmed = url.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return false }
-        let existing = trackerListString(for: torrentID).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, let list = await trackerListString(for: torrentID) else { return false }
+        let existing = list.trimmingCharacters(in: .whitespacesAndNewlines)
         let updated = existing.isEmpty ? trimmed : "\(existing)\n\n\(trimmed)"
-        return setTrackerList(updated, for: torrentID)
+        return await setTrackerList(updated, for: torrentID)
     }
 
     func requestMove(_ ids: [Int]) {
@@ -2555,53 +2741,52 @@ final class TransmissionStore {
     }
 
     func setFilesWanted(_ indexes: [Int], wanted: Bool, for torrentID: Int) {
-        bridge?.setFileIndexes(IndexSet(indexes), wanted: wanted, forTorrent: torrentID)
+        engine?.setFileIndexes(IndexSet(indexes), wanted: wanted, forTorrent: torrentID)
         refreshSnapshot()
     }
 
     func setFilesPriority(_ indexes: [Int], priority: TorrentPriorityLevel, for torrentID: Int) {
-        bridge?.setFileIndexes(IndexSet(indexes), priority: TRPriority(rawValue: priority.rawValue) ?? .normal, forTorrent: torrentID)
+        engine?.setFileIndexes(IndexSet(indexes), priority: TRPriority(rawValue: priority.rawValue) ?? .normal, forTorrent: torrentID)
         refreshSnapshot()
     }
 
-    /// Gets a film or song ready to open as early as possible. The engine always fetches the first and last pieces of a file
-    /// first, where players look for what is in it, so what is left is to put the file first and to load it in order.
+    /// Gets a film or song ready to open as early as possible: this file first, and in order. The engine also asks peers early
+    /// for its first and last pieces, where players look for what is in it.
     func prioritizePreview(ofFile index: Int, for torrentID: Int) {
-        guard let bridge else { return }
         let file = IndexSet(integer: index)
-        bridge.setFileIndexes(file, wanted: true, forTorrent: torrentID)
-        bridge.setFileIndexes(file, priority: .high, forTorrent: torrentID)
-        bridge.setSequentialDownload(true, forTorrent: torrentID)
+        engine?.setFileIndexes(file, wanted: true, forTorrent: torrentID)
+        engine?.setFileIndexes(file, priority: .high, forTorrent: torrentID)
+        engine?.setSequentialDownload(true, forTorrent: torrentID)
         refreshSnapshot()
     }
 
     func setDownloadLimit(kbps: Int, enabled: Bool, for torrentID: Int) {
-        bridge?.setDownloadLimitKBps(UInt(max(0, kbps)), enabled: enabled, forTorrent: torrentID)
+        engine?.setDownloadLimitKBps(UInt(max(0, kbps)), enabled: enabled, forTorrent: torrentID)
         refreshSnapshot()
     }
 
     func setUploadLimit(kbps: Int, enabled: Bool, for torrentID: Int) {
-        bridge?.setUploadLimitKBps(UInt(max(0, kbps)), enabled: enabled, forTorrent: torrentID)
+        engine?.setUploadLimitKBps(UInt(max(0, kbps)), enabled: enabled, forTorrent: torrentID)
         refreshSnapshot()
     }
 
     func setUsesSessionLimits(_ uses: Bool, for torrentID: Int) {
-        bridge?.setUsesSessionLimits(uses, forTorrent: torrentID)
+        engine?.setUsesSessionLimits(uses, forTorrent: torrentID)
         refreshSnapshot()
     }
 
     func setRatioLimit(mode: Int, limit: Double, for torrentID: Int) {
-        bridge?.setRatioMode(TRRatioMode(rawValue: mode) ?? .global, limit: limit, forTorrent: torrentID)
+        engine?.setRatioMode(TRRatioMode(rawValue: mode) ?? .global, limit: limit, forTorrent: torrentID)
         refreshSnapshot()
     }
 
     func setIdleLimit(mode: Int, minutes: Int, for torrentID: Int) {
-        bridge?.setIdleMode(TRIdleMode(rawValue: mode) ?? .global, minutes: UInt(max(0, minutes)), forTorrent: torrentID)
+        engine?.setIdleMode(TRIdleMode(rawValue: mode) ?? .global, minutes: UInt(max(0, minutes)), forTorrent: torrentID)
         refreshSnapshot()
     }
 
     func setPeerLimit(_ limit: Int, for torrentID: Int) {
-        bridge?.setPeerLimit(UInt(max(1, limit)), forTorrent: torrentID)
+        engine?.setPeerLimit(UInt(max(1, limit)), forTorrent: torrentID)
         refreshSnapshot()
     }
 
@@ -2611,7 +2796,8 @@ final class TransmissionStore {
         if settings.altSpeedEnabled && !updated.altSpeedEnabled { usageHold.speedLimitTurnedOffByHand() }
         settings = updated
         settingsVersion += 1
-        if bridge != nil {
+        if server != nil { changeCount += 1 }
+        if engine != nil {
             // The engine can take a moment, and a held stepper changes a setting many times, so it gets the last value.
             waitingSettings = updated
             if settingsWork == nil { settingsWork = Task { await giveSettingsToEngine() } }
@@ -2621,7 +2807,24 @@ final class TransmissionStore {
         syncSystemIntegrations()
     }
 
+    private func giveSettings(to remote: ServerEngine) async {
+        while let waiting = waitingSettings {
+            waitingSettings = nil
+            let version = settingsVersion
+            do {
+                await remote.finish()
+                serverSettings = try await remote.connection.change(waiting.serverChanges(from: serverSettings))
+            } catch {
+                activeAlertMessage = error.localizedDescription
+            }
+            if version == settingsVersion, settings != serverSettings { settings = serverSettings }
+        }
+        settingsWork = nil
+        refreshSnapshot()
+    }
+
     private func giveSettingsToEngine() async {
+        if let remote { return await giveSettings(to: remote) }
         while let bridge, let waiting = waitingSettings {
             waitingSettings = nil
             let version = settingsVersion
@@ -2648,7 +2851,7 @@ final class TransmissionStore {
     }
 
     private func announceWebInterface() {
-        guard !isDemoMode else { return }
+        guard !isDemoMode, server == nil else { return }
         let isAnnounced = webInterface.announce(port: settings.rpcEnabled && announcesWebInterface ? settings.rpcPort : nil)
         if !isAnnounced { note(String(localized: "The web interface could not be announced with Bonjour."), about: "Remote Access") }
     }
@@ -2663,8 +2866,12 @@ final class TransmissionStore {
         settings.altSpeedEnabled = isOn
         settingsVersion += 1
         waitingSettings?.altSpeedEnabled = isOn
-        bridge?.setAltSpeedEnabled(isOn)
+        engine?.setAltSpeedEnabled(isOn)
         bridge?.saveSettings()
+        if server != nil {
+            serverSettings.altSpeedEnabled = isOn
+            refreshSnapshot()
+        }
         syncSystemIntegrations()
     }
 
@@ -2676,7 +2883,7 @@ final class TransmissionStore {
             waitingSettings?.peerPort = Int(port)
             bridge.saveSettings()
         } else {
-            settings.peerPort = Int.random(in: 49152...65535)
+            editableSettings.peerPort = Int.random(in: 49152...65535)
         }
         portCheckStatus = .unknown
     }
@@ -2684,6 +2891,14 @@ final class TransmissionStore {
     func checkPeerPortOpen() async {
         let port = settings.peerPort
         portCheckStatus = .checking
+        if let remote {
+            do {
+                portCheckStatus = try await remote.connection.call("port_test").flag("port_is_open") ? .open : .closed
+            } catch {
+                portCheckStatus = .error(error.localizedDescription)
+            }
+            return
+        }
         guard let url = URL(string: "https://portcheck.transmissionbt.com/\(port)") else {
             portCheckStatus = .error(String(localized: "Invalid port"))
             return
@@ -2725,6 +2940,14 @@ final class TransmissionStore {
         defer { isUpdatingBlocklist = false }
 
         do {
+            if let remote {
+                await waitForSettings()
+                let size = try await remote.connection.call("blocklist_update").int("blocklist_size")
+                settings.blocklistRuleCount = size
+                blocklistUpdatedAt = .now
+                blocklistUpdateStatus = nil
+                return
+            }
             let (rawData, response) = try await URLSession.shared.data(from: url)
             if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
                 blocklistUpdateStatus = String(localized: "HTTP error \(String(http.statusCode))")

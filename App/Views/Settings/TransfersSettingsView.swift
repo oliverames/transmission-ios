@@ -20,46 +20,23 @@ struct TransfersSettingsView: View {
                 Toggle("Delete .torrent File After Adding", isOn: $store.trashSourceTorrentAfterAdd)
             }
 
-            Section {
-                LabeledContent("Kept In", value: "Transmission / Downloads")
-                CopyFolderMenu(folder: $store.defaultCopyFolder)
-                StopAfterCopyToggle(folder: store.defaultCopyFolder, stops: $store.stopsSeedingAfterCopy)
-            } header: {
-                Text("Where Downloads Go")
-            } footer: {
-                if let folder = store.defaultCopyFolder {
-                    Text("""
-                        Open this folder in the Files app under On My \(UIDevice.current.model). \
-                        New downloads are also copied to "\(folder.name)" when they finish. \
-                        \(StopAfterCopyToggle.explanation(stops: store.stopsSeedingAfterCopy)) \
-                        You can change this for each download when you add it.
-                        """, comment: "The variables are iPhone or iPad, a folder, and a sentence about seeding.")
-                } else {
-                    Text("""
-                        Open this folder in the Files app under On My \(UIDevice.current.model). \
-                        If you choose another folder, new downloads are also copied there when they finish. \
-                        You can change this for each download when you add it.
-                        """, comment: "The variable is iPhone or iPad.")
+            if store.isServer {
+                Section("Where Downloads Go") {
+                    CommittedTextField(String(localized: "Folder on the Server"), text: $store.editableSettings.downloadDir)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    if let free = store.serverFreeSpace { LabeledContent("Free Space", value: TRFormat.bytes(free)) }
                 }
-            }
-
-            Section {
-                Picker("Keep Free", selection: $store.minimumFreeSpace) {
-                    Text("Off").tag(UInt64(0))
-                    ForEach([1, 2, 5, 10, 20, 50] as [UInt64], id: \.self) { size in
-                        Text(TRFormat.bytes(size * Self.gigabyte)).tag(size * Self.gigabyte)
-                    }
-                }
-            } footer: {
-                Text("Pauses downloads before this device has less free space than this, and continues them when there is room again. Seeding goes on.")
+            } else {
+                placeSections
             }
 
             Section {
                 Toggle("Append .part to Incomplete Files", isOn: $store.editableSettings.renamePartialFiles)
                 Toggle("Use Incomplete Folder", isOn: $store.editableSettings.incompleteDirEnabled)
-                Toggle("Verify Data on Completion", isOn: $store.editableSettings.verifyOnCompletion)
+                if !store.isServer { Toggle("Verify Data on Completion", isOn: $store.editableSettings.verifyOnCompletion) }
             } footer: {
-                Text("Verifying checks each finished download on this device again before it seeds or is copied.")
+                if !store.isServer { Text("Verifying checks each finished download on this device again before it seeds or is copied.") }
             }
 
             Section("Queues") {
@@ -90,7 +67,7 @@ struct TransfersSettingsView: View {
                     Stepper("Idle Limit: \(store.settings.idleLimitMinutes) min", value: $store.editableSettings.idleLimitMinutes, in: 1...10_080, step: 5)
                 }
 
-                Toggle("Remove Transfer When Finished Seeding", isOn: $store.removeWhenFinishedSeedingDefault)
+                if !store.isServer { Toggle("Remove Transfer When Finished Seeding", isOn: $store.removeWhenFinishedSeedingDefault) }
             }
 
             Section {
@@ -107,7 +84,7 @@ struct TransfersSettingsView: View {
                     }
                 }
                 .disabled(isAddingTrackers)
-                Toggle("Update Popular Trackers Weekly", isOn: $store.updatesTrackersWeekly)
+                if !store.isServer { Toggle("Update Popular Trackers Weekly", isOn: $store.updatesTrackersWeekly) }
             } header: {
                 Text("Default Public Trackers")
             } footer: {
@@ -115,5 +92,44 @@ struct TransfersSettingsView: View {
             }
         }
         .settingsPageTitle(.transfers)
+    }
+
+    @ViewBuilder
+    private var placeSections: some View {
+        @Bindable var store = store
+
+        Section {
+            LabeledContent("Kept In", value: "Transmission / Downloads")
+            CopyFolderMenu(folder: $store.defaultCopyFolder)
+            StopAfterCopyToggle(folder: store.defaultCopyFolder, stops: $store.stopsSeedingAfterCopy)
+        } header: {
+            Text("Where Downloads Go")
+        } footer: {
+            if let folder = store.defaultCopyFolder {
+                Text("""
+                    Open this folder in the Files app under On My \(UIDevice.current.model). \
+                    New downloads are also copied to "\(folder.name)" when they finish. \
+                    \(StopAfterCopyToggle.explanation(stops: store.stopsSeedingAfterCopy)) \
+                    You can change this for each download when you add it.
+                    """, comment: "The variables are iPhone or iPad, a folder, and a sentence about seeding.")
+            } else {
+                Text("""
+                    Open this folder in the Files app under On My \(UIDevice.current.model). \
+                    If you choose another folder, new downloads are also copied there when they finish. \
+                    You can change this for each download when you add it.
+                    """, comment: "The variable is iPhone or iPad.")
+            }
+        }
+
+        Section {
+            Picker("Keep Free", selection: $store.minimumFreeSpace) {
+                Text("Off").tag(UInt64(0))
+                ForEach([1, 2, 5, 10, 20, 50] as [UInt64], id: \.self) { size in
+                    Text(TRFormat.bytes(size * Self.gigabyte)).tag(size * Self.gigabyte)
+                }
+            }
+        } footer: {
+            Text("Pauses downloads before this device has less free space than this, and continues them when there is room again. Seeding goes on.")
+        }
     }
 }

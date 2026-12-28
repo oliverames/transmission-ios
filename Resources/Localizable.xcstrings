@@ -84,6 +84,9 @@
     "\"%@\" was renamed, moved or deleted outside Transmission." : {
 
     },
+    "/path/to/folder" : {
+
+    },
     "#%lld" : {
       "shouldTranslate" : false
     },
@@ -519,6 +522,12 @@
     "Add Rule" : {
 
     },
+    "Add Server" : {
+
+    },
+    "Add Server…" : {
+
+    },
     "Add Torrent" : {
 
     },
@@ -535,6 +544,9 @@
 
     },
     "Adding" : {
+
+    },
+    "Address" : {
 
     },
     "Adds the transfer" : {
@@ -756,6 +768,12 @@
     "Connected Peers (%lld)" : {
 
     },
+    "Connecting" : {
+
+    },
+    "Connecting…" : {
+
+    },
     "Connections" : {
 
     },
@@ -766,6 +784,9 @@
 
     },
     "Continue High Priority Transfers" : {
+
+    },
+    "Controls Transmission on a computer or NAS from here. Turn on remote access there first." : {
 
     },
     "Controls Transmission on this device from a web browser or Transmission Remote on your local network." : {
@@ -1051,6 +1072,9 @@
     "Downloads paused to keep space free" : {
 
     },
+    "Downloads to %@." : {
+
+    },
     "Downloads: %lld" : {
 
     },
@@ -1067,6 +1091,9 @@
 
     },
     "Edit Rule" : {
+
+    },
+    "Edit Server" : {
 
     },
     "Edit Trackers" : {
@@ -1094,6 +1121,9 @@
 
     },
     "Enter an HTTP, HTTPS, or magnet URL." : {
+
+    },
+    "Enter its full path. The server makes the folder if there is none." : {
 
     },
     "Equals" : {
@@ -1166,6 +1196,9 @@
 
     },
     "Folder" : {
+
+    },
+    "Folder on the Server" : {
 
     },
     "Folder: %@" : {
@@ -1312,6 +1345,9 @@
     "In Low Power Mode" : {
 
     },
+    "In Use" : {
+
+    },
     "Inactive" : {
 
     },
@@ -1384,6 +1420,9 @@
     "Its folder can't be read, so nothing was renamed." : {
 
     },
+    "Its transfers go on. This app forgets the address, the password, and the groups you made for it." : {
+
+    },
     "Just Finished" : {
 
     },
@@ -1424,6 +1463,9 @@
 
     },
     "Leave Out Creator and Date" : {
+
+    },
+    "Leave these empty if the server asks for no password." : {
 
     },
     "Leechers: %lld" : {
@@ -1543,6 +1585,12 @@
     "Move" : {
 
     },
+    "Move %lld Transfers" : {
+
+    },
+    "Move Data File" : {
+
+    },
     "Move Data File To" : {
 
     },
@@ -1571,6 +1619,9 @@
 
     },
     "Name Already Used" : {
+
+    },
+    "nas.local or https://example.com" : {
 
     },
     "Network" : {
@@ -1651,6 +1702,9 @@
     "No Transfers" : {
 
     },
+    "No Transmission server answers at this address." : {
+
+    },
     "None" : {
       "comment" : "No group."
     },
@@ -1658,6 +1712,9 @@
 
     },
     "Not available: %@" : {
+
+    },
+    "Not Connected" : {
 
     },
     "Not enough remaining disk space to download \"%@\" completely." : {
@@ -1846,6 +1903,9 @@
 
     },
     "Partial" : {
+
+    },
+    "Password" : {
 
     },
     "Paste from Clipboard" : {
@@ -2127,6 +2187,9 @@
     "Remove" : {
 
     },
+    "Remove \"%@\"" : {
+
+    },
     "Remove \"%@\"?" : {
 
     },
@@ -2177,6 +2240,9 @@
 
     },
     "Remove Selected" : {
+
+    },
+    "Remove Server?" : {
 
     },
     "Remove This Feed?" : {
@@ -2355,6 +2421,9 @@
     "Server returned HTTP %@." : {
 
     },
+    "Servers" : {
+
+    },
     "Sessions Started" : {
 
     },
@@ -2425,6 +2494,9 @@
 
     },
     "Shows download progress on the Lock Screen and in the Dynamic Island." : {
+
+    },
+    "Sign In" : {
 
     },
     "Size" : {
@@ -2696,6 +2768,15 @@
     "The rename didn't finish." : {
 
     },
+    "The server didn't accept the user name or password." : {
+
+    },
+    "The server doesn't allow this device. Add its address to the server's allowed addresses." : {
+
+    },
+    "The server refused: %@" : {
+
+    },
     "The torrent file is empty." : {
 
     },
@@ -2712,6 +2793,9 @@
 
     },
     "Their files stay where they are. Transfers that are still seeding stay in the list." : {
+
+    },
+    "their folders on the server" : {
 
     },
     "There is not enough space to move this. Nothing was moved, and the transfer is paused." : {
@@ -2732,6 +2816,12 @@
     "They were copied to %@, and those copies stay." : {
 
     },
+    "This %@" : {
+
+    },
+    "This address doesn't use HTTPS, so others on the network could read the password." : {
+
+    },
     "This address has no RSS or Atom feed." : {
 
     },
@@ -2739,6 +2829,12 @@
 
     },
     "This also renames it in the Files app. \".%@\" stays at the end." : {
+
+    },
+    "This also renames it on the server." : {
+
+    },
+    "This also renames it on the server. \".%@\" stays at the end." : {
 
     },
     "This can take a few minutes." : {
@@ -2944,6 +3040,9 @@
     "Transmission's own files stay until you remove the transfer, and use space until then." : {
 
     },
+    "Try Again" : {
+
+    },
     "Try Again Later" : {
 
     },
@@ -3084,6 +3183,9 @@
     "Username" : {
 
     },
+    "Uses port 9091 unless you add another, such as nas.local:8080." : {
+
+    },
     "Verify" : {
 
     },
@@ -3168,6 +3270,9 @@
 
     },
     "Warning" : {
+
+    },
+    "Ways to find peers without a tracker. Private transfers never use them." : {
 
     },
     "Ways to find peers without a tracker. Private transfers never use them. Local Peer Discovery is not offered, because iOS lets only apps with Apple's permission search the network that way." : {
@@ -3265,6 +3370,9 @@
 
     },
     "µTP" : {
+
+    },
+    "µTP slows transfers down when other apps need the connection." : {
 
     },
     "µTP slows transfers down when other apps need the connection. Try TCP first if transfers are slow on a network that holds µTP back." : {
