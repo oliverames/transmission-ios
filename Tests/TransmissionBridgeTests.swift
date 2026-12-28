@@ -620,6 +620,20 @@ final class TransmissionBridgeTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: outside.path))
     }
 
+    func testTheSafariExtensionOnlyHandsOverWebAddresses() throws {
+        func address(_ text: String) throws -> String? {
+            TransmissionStore.torrentAddress(in: try XCTUnwrap(URL(string: text)))?.absoluteString
+        }
+        XCTAssertEqual(
+            try address("transmission-add:https%3A%2F%2Fa.example%2Fget%2Fx%2520y.torrent%3Fid%3D1%26k%3Da%252Fb"),
+            "https://a.example/get/x%20y.torrent?id=1&k=a%2Fb"
+        )
+        for refused in ["file%3A%2F%2F%2Fetc%2Fhosts", "magnet%3A%3Fxt%3D1", "https%3A%2F%2F", ""] {
+            XCTAssertNil(try address("transmission-add:\(refused)"), refused)
+        }
+        XCTAssertNil(try address("https://a.example/x.torrent"))
+    }
+
     func testSharedLinksAreHandedOutOnceAndInOrder() throws {
         let folder = tempRoot.appending(path: "Shared", directoryHint: .isDirectory)
         let magnet = SharedLinks.Item.link(try XCTUnwrap(URL(string: "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567")))

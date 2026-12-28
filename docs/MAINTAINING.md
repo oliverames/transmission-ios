@@ -18,21 +18,23 @@ What the code and the README do not say. Open work is in the [issues](https://gi
 
 1. Read the highest build number in App Store Connect and set `CURRENT_PROJECT_VERSION` above it.
 2. Archive the tested commit with `Config/Local.xcconfig` in place. Pass `-allowProvisioningUpdates`, so Xcode registers the App Group and the extensions.
-3. In the archive, check all three bundle identifiers, the App Group on the app, the widgets and the share extension, the icon and `PrivacyInfo.xcprivacy`.
+3. In the archive, check all four bundle identifiers, the App Group on the app, the widgets and the share extension, the icon and `PrivacyInfo.xcprivacy`.
 4. Upload it for internal testing only.
 5. Answer the encryption question: standard algorithms in addition to those in iOS, because the engine encrypts peer connections itself.
 
-## State of 4.2.0 (7), December 27, 2026
+## State of 4.2.0 (8), December 27, 2026
 
 **Checked on an open iPhone Duo, with build 3:** every settings switch, magnet and URL downloads, the transfer details, and pausing a stalled download in the background. A 1.33 GB download ran in the background from 17% to 99.9% with an earlier build.
 
-**Builds 4 to 7 were checked only in the simulator.** What still needs a device, such as whether "Task failed" is gone, is in [#5](https://github.com/oliverames/transmission-ios/issues/5).
+**Builds 4 to 8 were checked only in the simulator.** What still needs a device, such as whether "Task failed" is gone, is in [#5](https://github.com/oliverames/transmission-ios/issues/5).
 
 ## Things that cost time
 
 **Limits set by iOS**
 - A share extension cannot open its app. What it receives waits in the App Group until someone opens Transmission. A Darwin notification tells an app that is already on screen.
 - Local Peer Discovery needs Apple's multicast entitlement, so it is off and has no switch ([#2](https://github.com/oliverames/transmission-ios/issues/2)). Bonjour works without it.
+
+- Safari opens another app only while it handles a tap, so the extension's `content.js` may not wait for anything first. The app fetches the torrent file itself and without Safari's cookies, so a file behind a sign-in has to be downloaded in Safari and opened from there.
 
 **Background downloads**
 - The simulator never starts background tasks. Test them on a device.

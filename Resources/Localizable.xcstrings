@@ -1657,6 +1657,9 @@
     "Open Magnet Link…" : {
 
     },
+    "Open the Settings app, then go to Apps, Safari and Extensions." : {
+
+    },
     "Open this folder in the Files app under On My %@. If you choose another folder, new downloads are also copied there when they finish. You can change this for each download when you add it." : {
       "comment" : "The variable is iPhone or iPad."
     },
@@ -1696,6 +1699,9 @@
 
     },
     "Opens a magnet link or the web address of a torrent file in Transmission." : {
+
+    },
+    "Opens links to torrent files in Transmission and lists the torrents on a page. It works on the websites you allow, and what it reads stays on this device." : {
 
     },
     "Opens Transmission and resumes every paused transfer." : {
@@ -2119,6 +2125,9 @@
     "Running in background" : {
 
     },
+    "Safari Extension" : {
+
+    },
     "Safer to post or send to someone" : {
 
     },
@@ -2215,6 +2224,9 @@
 
     },
     "Set Speed Limit Mode to ${value}" : {
+
+    },
+    "Set Up in Safari" : {
 
     },
     "Settings" : {

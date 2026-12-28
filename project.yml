@@ -14,7 +14,7 @@ configFiles:
 settings:
   base:
     MARKETING_VERSION: "4.2.0"
-    CURRENT_PROJECT_VERSION: "7"
+    CURRENT_PROJECT_VERSION: "8"
     SWIFT_VERSION: "6.0"
     IPHONEOS_DEPLOYMENT_TARGET: "27.0"
     TARGETED_DEVICE_FAMILY: "1,2"
@@ -58,6 +58,7 @@ targets:
       - sdk: UniformTypeIdentifiers.framework
       - sdk: Network.framework
       - target: TransmissionShare
+      - target: TransmissionSafari
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: "$(APP_BUNDLE_IDENTIFIER)"
@@ -139,6 +140,11 @@ targets:
             CFBundleURLName: org.bittorrent.magnet
             CFBundleURLSchemes:
               - magnet
+          # The Safari extension hands over the address of a torrent file with this.
+          - CFBundleTypeRole: Viewer
+            CFBundleURLName: "$(PRODUCT_BUNDLE_IDENTIFIER).add"
+            CFBundleURLSchemes:
+              - transmission-add
         CFBundleDocumentTypes:
           - CFBundleTypeName: BitTorrent Document
             CFBundleTypeRole: Editor
@@ -217,6 +223,36 @@ targets:
               AND NOT ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.file-url")
               ).@count >= 1).@count >= 1
 
+  TransmissionSafari:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Safari/SafariWebExtensionHandler.swift
+      - path: Safari/Resources
+        excludes: [_locales, images]
+        buildPhase: resources
+      # Safari looks for these folders by name.
+      - path: Safari/Resources/_locales
+        type: folder
+        buildPhase: resources
+      - path: Safari/Resources/images
+        type: folder
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: "$(APP_BUNDLE_IDENTIFIER).safari"
+        PRODUCT_NAME: TransmissionSafari
+        SKIP_INSTALL: YES
+    info:
+      path: Generated/TransmissionSafari-Info.plist
+      properties:
+        CFBundleDisplayName: Transmission
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.Safari.web-extension
+          NSExtensionPrincipalClass: "$(PRODUCT_MODULE_NAME).SafariWebExtensionHandler"
+
   TransmissionTests:
     type: bundle.unit-test
     platform: iOS
@@ -251,6 +287,7 @@ schemes:
         Transmission: all
         TransmissionWidgets: all
         TransmissionShare: all
+        TransmissionSafari: all
         TransmissionTests: [test]
         TransmissionUITests: [test]
     run:

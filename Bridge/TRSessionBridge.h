@@ -419,6 +419,7 @@ NS_SWIFT_SENDABLE
 - (void)startTorrents:(NSArray<NSNumber*>*)torrentIds;
 - (void)startTorrentNow:(NSInteger)torrentId;
 - (void)stopTorrent:(NSInteger)torrentId;
+- (void)stopTorrents:(NSArray<NSNumber*>*)torrentIds;
 - (void)verifyTorrent:(NSInteger)torrentId;
 - (void)reannounceTorrent:(NSInteger)torrentId;
 - (void)removeTorrent:(NSInteger)torrentId deleteLocalData:(BOOL)deleteLocalData;
