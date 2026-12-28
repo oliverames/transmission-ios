@@ -18,7 +18,7 @@ struct PeersSettingsView: View {
             } header: {
                 Text("Finding Peers")
             } footer: {
-                Text("Ways to find peers without a tracker. Private transfers never use them. Local Peer Discovery is not offered, because iOS lets only apps with Apple's permission search the network that way.")
+                Text(store.isServer ? "Ways to find peers without a tracker. Private transfers never use them." : "Ways to find peers without a tracker. Private transfers never use them. Local Peer Discovery is not offered, because iOS lets only apps with Apple's permission search the network that way.")
             }
 
             Section {
@@ -43,8 +43,10 @@ struct PeersSettingsView: View {
                     }
                 }
                 LabeledContent("Rules", value: store.settings.blocklistRuleCount.formatted())
-                Toggle("Update Weekly", isOn: $store.updatesBlocklistWeekly)
-                    .disabled(!store.settings.blocklistEnabled)
+                if !store.isServer {
+                    Toggle("Update Weekly", isOn: $store.updatesBlocklistWeekly)
+                        .disabled(!store.settings.blocklistEnabled)
+                }
                 if let date = store.blocklistUpdatedAt {
                     LabeledContent("Last Updated", value: date.formatted(date: .abbreviated, time: .shortened))
                 }

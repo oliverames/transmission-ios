@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The categories of the Mac app's settings window, in its order, with Feeds, Storage and About added.
 enum SettingsCategory: String, CaseIterable, Identifiable {
-    case general, transfers, groups, feeds, bandwidth, storage, peers, network, remote, about
+    case general, transfers, groups, feeds, bandwidth, storage, peers, network, remote, servers, about
 
     var id: Self { self }
 
@@ -17,6 +17,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         case .peers: String(localized: "Peers")
         case .network: String(localized: "Network")
         case .remote: String(localized: "Remote")
+        case .servers: String(localized: "Servers")
         case .about: String(localized: "About")
         }
     }
@@ -33,6 +34,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         case .peers: "person.2.fill"
         case .network: "network"
         case .remote: "antenna.radiowaves.left.and.right"
+        case .servers: "server.rack"
         case .about: "info"
         }
     }
@@ -48,6 +50,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         case .peers: .green
         case .network: .indigo
         case .remote: .purple
+        case .servers: .cyan
         }
     }
 }
@@ -122,30 +125,53 @@ struct SettingsView: View {
 
 private struct SettingsCategoryList: View {
     @Environment(TransmissionStore.self) private var store
+    @Environment(Servers.self) private var servers
     @Binding var selection: SettingsCategory?
 
     var body: some View {
         List(selection: $selection) {
-            Section("App") {
-                row(.general)
-            }
-            Section("Downloads") {
-                row(.transfers)
-                row(.groups, value: store.groups.isEmpty ? nil : store.groups.count.formatted())
-                row(.feeds, value: store.feeds.list.matches.isEmpty ? nil : store.feeds.list.matches.count.formatted())
-                row(.bandwidth, value: store.settings.altSpeedEnabled ? String(localized: "Limited") : nil)
-                row(.storage)
-            }
-            Section("Connections") {
-                row(.peers)
-                row(.network)
-                row(.remote, value: store.settings.rpcEnabled ? String(localized: "On") : String(localized: "Off"))
-            }
-            Section("More") {
-                row(.about)
-            }
+            if let server = store.server { serverSections(server) } else { deviceSections }
         }
         .listStyle(.insetGrouped)
+    }
+
+    @ViewBuilder
+    private func serverSections(_ server: Server) -> some View {
+        Section(server.name) {
+            row(.transfers)
+            row(.groups, value: store.groups.isEmpty ? nil : store.groups.count.formatted())
+            row(.bandwidth, value: store.settings.altSpeedEnabled ? String(localized: "Limited") : nil)
+            row(.peers)
+            row(.network)
+        }
+        Section("App") {
+            row(.general)
+            row(.servers, value: server.name)
+            row(.about)
+        }
+    }
+
+    @ViewBuilder
+    private var deviceSections: some View {
+        Section("App") {
+            row(.general)
+        }
+        Section("Downloads") {
+            row(.transfers)
+            row(.groups, value: store.groups.isEmpty ? nil : store.groups.count.formatted())
+            row(.feeds, value: store.feeds.list.matches.isEmpty ? nil : store.feeds.list.matches.count.formatted())
+            row(.bandwidth, value: store.settings.altSpeedEnabled ? String(localized: "Limited") : nil)
+            row(.storage)
+        }
+        Section("Connections") {
+            row(.peers)
+            row(.network)
+            row(.remote, value: store.settings.rpcEnabled ? String(localized: "On") : String(localized: "Off"))
+            row(.servers, value: servers.list.isEmpty ? nil : servers.list.count.formatted())
+        }
+        Section("More") {
+            row(.about)
+        }
     }
 
     private func row(_ category: SettingsCategory, value: String? = nil) -> some View {
@@ -195,8 +221,16 @@ private struct SettingsIcon: View {
 
 private struct SettingsPage: View {
     let category: SettingsCategory
+    @Environment(TransmissionStore.self) private var store
 
     var body: some View {
+        page
+            // Until the server says what its settings are, none can be changed.
+            .disabled(store.isServer && !store.hasReachedServer && [.transfers, .bandwidth, .peers, .network].contains(category))
+    }
+
+    @ViewBuilder
+    private var page: some View {
         switch category {
         case .general: GeneralSettingsView()
         case .transfers: TransfersSettingsView()
@@ -207,6 +241,7 @@ private struct SettingsPage: View {
         case .peers: PeersSettingsView()
         case .network: NetworkSettingsView()
         case .remote: RemoteSettingsView()
+        case .servers: ServersSettingsView()
         case .about: AboutSettingsView()
         }
     }

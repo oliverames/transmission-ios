@@ -35,10 +35,12 @@ struct TransferMenu: View, Equatable {
             if let item { withAnimation(.snappy) { store.togglePlayPause(item) } }
         }
 
-        Button("Show in Files", systemImage: "folder") {
-            if let item, let url = store.filesAppURL(for: item) { openURL(url) }
+        if !store.isServer {
+            Button("Show in Files", systemImage: "folder") {
+                if let item, let url = store.filesAppURL(for: item) { openURL(url) }
+            }
+            .disabled(!state.hasMetadata)
         }
-        .disabled(!state.hasMetadata)
 
         Divider()
 
@@ -73,19 +75,21 @@ struct TransferMenu: View, Equatable {
 
             Divider()
 
-            Button("Copy to Another Folder…", systemImage: "folder.badge.plus") {
-                if let item { store.saveToFiles(item) }
+            if !store.isServer {
+                Button("Copy to Another Folder…", systemImage: "folder.badge.plus") {
+                    if let item { store.saveToFiles(item) }
+                }
+                .disabled(!state.isComplete)
+                ShareLink(item: SharedTorrentFile(id: state.id), preview: SharePreview("Torrent File")) {
+                    Label("Share Torrent File", systemImage: "square.and.arrow.up")
+                }
+                .disabled(!state.hasMetadata)
             }
-            .disabled(!state.isComplete)
-            ShareLink(item: SharedTorrentFile(id: state.id), preview: SharePreview("Torrent File")) {
-                Label("Share Torrent File", systemImage: "square.and.arrow.up")
-            }
-            .disabled(!state.hasMetadata)
             Button("Copy Magnet Link", systemImage: "link") {
-                UIPasteboard.general.string = store.magnetLink(for: state.id)
+                Task { await store.copyMagnetLink(of: state.id) }
             }
             Button("Show QR Code…", systemImage: "qrcode") {
-                if let item { store.shownCode = QRCode(name: item.name, magnet: store.magnetLink(for: item.id)) }
+                if let item { Task { await store.showCode(of: item) } }
             }
         }
 
@@ -114,7 +118,7 @@ private struct SharedTorrentFile: Transferable {
 extension TransmissionStore {
     /// What to ask before removing these. It looks for their copies first, so it says only what is true now.
     func removalRequest(for items: [TorrentItem]) async -> RemovalRequest? {
-        RemovalRequest(items, in: downloadFolders, adopted: existingFiles.adopted, copiedTo: await placeOfCopies(of: items))
+        RemovalRequest(items, serverFolder: isServer ? items.first?.downloadDir : nil, in: downloadFolders, adopted: existingFiles.adopted, copiedTo: await placeOfCopies(of: items))
     }
 
     func menuState(for item: TorrentItem) -> TransferMenu.State {
@@ -142,14 +146,18 @@ struct RemovalRequest: Identifiable, Equatable {
     let copiedTo: String?
     var id: [Int] { ids }
 
-    init?(_ items: [TorrentItem], in folders: DownloadFolders, adopted: Set<String> = [], copiedTo: String? = nil) {
+    init?(_ items: [TorrentItem], serverFolder: String? = nil, in folders: DownloadFolders, adopted: Set<String> = [], copiedTo: String? = nil) {
         guard let first = items.first else { return nil }
         ids = items.map(\.id)
         title = items.count == 1 ? String(localized: "Remove \"\(first.name)\"?") : String(localized: "Remove \(items.count) transfers?")
         bytes = items.reduce(0) { $0 + $1.haveValid + $1.haveUnchecked }
         isOneFile = items.count == 1 && first.fileCount <= 1
         let places = Set(items.map { folders.path(of: $0.currentDir) ?? "" })
-        folder = DownloadFolders.shown(places.count == 1 ? places.first ?? "" : "")
+        folder = if let serverFolder {
+            Set(items.map(\.downloadDir)).count == 1 ? "\"\(serverFolder)\"" : String(localized: "their folders on the server")
+        } else {
+            DownloadFolders.shown(places.count == 1 ? places.first ?? "" : "")
+        }
         needsLinkToContinue = items.contains { !$0.isComplete }
         adoptedCount = items.count { adopted.contains($0.hashString) }
         self.copiedTo = copiedTo

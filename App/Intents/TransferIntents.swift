@@ -18,7 +18,7 @@ struct AddTransferIntent: AppIntent {
         guard let scheme = URL(string: text)?.scheme?.lowercased(), ["magnet", "http", "https"].contains(scheme) else {
             throw TransferIntentError.unsupportedLink
         }
-        await TransmissionStore.shared.fetchAndPrepareTorrentURL(text, asks: false)
+        await Servers.shared.store.fetchAndPrepareTorrentURL(text, asks: false)
         return .result()
     }
 }
@@ -33,6 +33,7 @@ struct OpenTransferIntent: OpenIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult {
+        Servers.shared.show(nil)
         guard TransmissionStore.shared.openTransfer(hash: target.id) else { throw TransferIntentError.transferNotFound }
         return .result()
     }

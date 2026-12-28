@@ -300,7 +300,9 @@ struct RenameAlert: ViewModifier {
                 }
                 Button("Cancel", role: .cancel) {}
             } message: { request in
-                if request.ending.isEmpty {
+                if store.isServer {
+                    Text(request.ending.isEmpty ? "This also renames it on the server." : "This also renames it on the server. \".\(request.ending)\" stays at the end.")
+                } else if request.ending.isEmpty {
                     Text("This also renames it in the Files app.")
                 } else {
                     Text("This also renames it in the Files app. \".\(request.ending)\" stays at the end.")

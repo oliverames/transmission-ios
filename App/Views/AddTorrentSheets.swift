@@ -27,6 +27,7 @@ struct AddTorrentOptionsSheet: View {
     /// The folder as the Files app shows it, with the group's own folder if it has one.
     private var keptIn: String {
         let folder = store.downloadDirectory(forGroupID: selectedGroupID)
+        if store.isServer { return folder }
         let isApart = nameUse == .transfer || (nameUse == .files && !usesExistingFiles)
         return DownloadFolders.shown(store.downloadFolders.path(of: isApart ? newFolder ?? folder : folder) ?? "")
     }
@@ -135,12 +136,16 @@ struct AddTorrentOptionsSheet: View {
                                 .foregroundStyle(lacksSpace ? AnyShapeStyle(TransmissionTheme.errorText) : AnyShapeStyle(.secondary))
                         }
                     }
-                    CopyFolderMenu(folder: $copyFolder)
-                    StopAfterCopyToggle(folder: copyFolder, stops: $stopsSeedingAfterCopy)
+                    if !store.isServer {
+                        CopyFolderMenu(folder: $copyFolder)
+                        StopAfterCopyToggle(folder: copyFolder, stops: $stopsSeedingAfterCopy)
+                    }
                 } header: {
                     Text("Where It Goes")
                 } footer: {
-                    if let copyFolder {
+                    if let server = store.server {
+                        Text("Downloads to \(server.name).")
+                    } else if let copyFolder {
                         Text("You can open Transmission's Downloads folder in the Files app. When the download finishes, it's also copied to \"\(copyFolder.name)\". \(StopAfterCopyToggle.explanation(stops: stopsSeedingAfterCopy))")
                     } else {
                         Text("You can open Transmission's Downloads folder in the Files app. Copying to another folder is optional.")
@@ -227,7 +232,7 @@ struct AddTorrentOptionsSheet: View {
                 }
             }
             .onAppear {
-                freeSpace = store.downloadFolders.freeSpace
+                freeSpace = store.isServer ? store.serverFreeSpace : store.downloadFolders.freeSpace
                 startImmediately = store.settings.startAddedTorrents
                 trashSource = store.trashSourceTorrentAfterAdd
                 copyFolder = store.defaultCopyFolder

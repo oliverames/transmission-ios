@@ -10,22 +10,7 @@ struct GeneralSettingsView: View {
         @Bindable var store = store
 
         Form {
-            Section {
-                Toggle("Background Downloads", isOn: $store.backgroundDownloadsEnabled)
-            } footer: {
-                Text("Keeps downloading for a while after you leave the app.")
-            }
-
-            Section {
-                Toggle("Live Activities", isOn: $store.liveActivitiesEnabled)
-            } footer: {
-                Text("Shows download progress on the Lock Screen and in the Dynamic Island.")
-            }
-
-            Section("Notifications") {
-                Toggle("Download Complete Notifications", isOn: $store.completionNotificationsEnabled)
-                Toggle("Badge App Icon with Active Downloads", isOn: $store.badgeIconWithActiveCount)
-            }
+            if !store.isServer { deviceSections }
 
             Section {
                 Button("Set Up in Safari") {
@@ -59,5 +44,27 @@ struct GeneralSettingsView: View {
             }
         }
         .settingsPageTitle(.general)
+    }
+
+    @ViewBuilder
+    private var deviceSections: some View {
+        @Bindable var store = store
+
+        Section {
+            Toggle("Background Downloads", isOn: $store.backgroundDownloadsEnabled)
+        } footer: {
+            Text("Keeps downloading for a while after you leave the app.")
+        }
+
+        Section {
+            Toggle("Live Activities", isOn: $store.liveActivitiesEnabled)
+        } footer: {
+            Text("Shows download progress on the Lock Screen and in the Dynamic Island.")
+        }
+
+        Section("Notifications") {
+            Toggle("Download Complete Notifications", isOn: $store.completionNotificationsEnabled)
+            Toggle("Badge App Icon with Active Downloads", isOn: $store.badgeIconWithActiveCount)
+        }
     }
 }

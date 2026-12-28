@@ -56,11 +56,14 @@ struct RootView: View {
                 .tint(TransmissionTheme.actionTint)
             }
 
-            Tab(AppTab.log.title, systemImage: AppTab.log.symbolName, value: AppTab.log) {
-                NavigationStack {
-                    MessageLogView()
+            // A server keeps its log to itself.
+            if !store.isServer {
+                Tab(AppTab.log.title, systemImage: AppTab.log.symbolName, value: AppTab.log) {
+                    NavigationStack {
+                        MessageLogView()
+                    }
+                    .tint(TransmissionTheme.actionTint)
                 }
-                .tint(TransmissionTheme.actionTint)
             }
 
             Tab(AppTab.settings.title, systemImage: AppTab.settings.symbolName, value: AppTab.settings) {
@@ -79,7 +82,7 @@ struct RootView: View {
             AddTorrentOptionsSheet(pending: pending)
         }
         .sheet(item: $store.moveRequest, onDismiss: store.moveScreenClosed) { request in
-            MoveToFolderSheet(request: request)
+            if store.isServer { ServerMoveSheet(request: request) } else { MoveToFolderSheet(request: request) }
         }
         .sheet(item: $store.shownCode) { code in
             QRCodeSheet(code: code)
@@ -122,6 +125,9 @@ struct RootView: View {
             Button("OK", role: .cancel) {}
         } message: { message in
             Text(message)
+        }
+        .onChange(of: store.activeAlertMessage) { _, message in
+            if message == nil { store.presentNextQueuedAdd() }
         }
         .alert(existingFilesQuestion.wrappedValue?.title ?? "", item: existingFilesQuestion) { question in
             switch question.kind {

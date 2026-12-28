@@ -136,7 +136,7 @@ targets:
           - vlc-x-callback
           - infuse
         NSCameraUsageDescription: "Transmission uses the camera to scan QR codes of magnet links and torrent addresses."
-        NSLocalNetworkUsageDescription: "Transmission uses your local network to set up port forwarding on your router, and to offer its web interface if you turn on Remote Access."
+        NSLocalNetworkUsageDescription: "Transmission uses your local network to set up port forwarding on your router, to offer its web interface if you turn on Remote Access, and to control the servers you add."
         NSBonjourServices:
           - _http._tcp
         NSAppTransportSecurity:

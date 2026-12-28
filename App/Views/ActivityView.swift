@@ -15,16 +15,18 @@ struct ActivityView: View {
         }
         .navigationTitle("Activity")
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button("Reset Statistics", systemImage: "arrow.counterclockwise", role: .destructive) {
-                    isConfirmingResetStats = true
-                }
-                .tint(TransmissionTheme.glassTint)
-                .confirmationDialog("Reset Statistics?", isPresented: $isConfirmingResetStats, titleVisibility: .visible) {
-                    Button("Reset", role: .destructive) { store.resetStats() }
-                    Button("Cancel", role: .cancel) {}
-                } message: {
-                    Text("This clears the totals for all sessions: downloaded, uploaded and running time. It can't be undone.")
+            if !store.isServer {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Reset Statistics", systemImage: "arrow.counterclockwise", role: .destructive) {
+                        isConfirmingResetStats = true
+                    }
+                    .tint(TransmissionTheme.glassTint)
+                    .confirmationDialog("Reset Statistics?", isPresented: $isConfirmingResetStats, titleVisibility: .visible) {
+                        Button("Reset", role: .destructive) { store.resetStats() }
+                        Button("Cancel", role: .cancel) {}
+                    } message: {
+                        Text("This clears the totals for all sessions: downloaded, uploaded and running time. It can't be undone.")
+                    }
                 }
             }
         }
@@ -186,6 +188,11 @@ private struct StatusCard: View {
     @ScaledMetric(relativeTo: .subheadline) private var iconWidth = 20.0
 
     var body: some View {
+        // All of it is about this device.
+        if !store.isServer { card }
+    }
+
+    private var card: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Status")
                 .font(.subheadline.weight(.semibold))

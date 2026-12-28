@@ -45,10 +45,12 @@ extension TransmissionAppDelegate: UNUserNotificationCenterDelegate {
     ) {
         if let hash = response.notification.request.content.userInfo["hash"] as? String {
             Task { @MainActor in
+                Servers.shared.show(nil)
                 TransmissionStore.shared.openTransfer(hash: hash)
             }
         } else if response.notification.request.content.userInfo["feeds"] != nil {
             Task { @MainActor in
+                Servers.shared.show(nil)
                 TransmissionStore.shared.requestedSettings = .feeds
             }
         }
@@ -67,8 +69,8 @@ enum QuickAction: String {
     static func perform(_ item: UIApplicationShortcutItem) -> Bool {
         guard let action = QuickAction(rawValue: item.type) else { return false }
         switch action {
-        case .addMagnet: TransmissionStore.shared.requestedAdd = .magnet
-        case .openFile: TransmissionStore.shared.requestedAdd = .file
+        case .addMagnet: Servers.shared.store.requestedAdd = .magnet
+        case .openFile: Servers.shared.store.requestedAdd = .file
         case .pauseAll: TransmissionStore.shared.pauseAll()
         }
         return true
@@ -87,18 +89,24 @@ final class QuickActionSceneDelegate: NSObject, UIWindowSceneDelegate {
 struct TransmissionApp: App {
     @UIApplicationDelegateAdaptor(TransmissionAppDelegate.self) private var appDelegate
     @Environment(\.scenePhase) private var scenePhase
-    private let store = TransmissionStore.shared
+    private let servers = Servers.shared
+    private var store: TransmissionStore { servers.store }
 
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environment(store)
+                .environment(servers)
+                // Nothing that is open belongs to the other's transfers.
+                .id(ObjectIdentifier(servers.store))
                 .tint(TransmissionTheme.actionTint)
                 .onOpenURL { url in
+                    if url.scheme?.lowercased() == TransferLink.scheme { servers.show(nil) }
                     store.handleIncomingURL(url)
                 }
                 .onChange(of: scenePhase) { _, newPhase in
-                    store.handleScenePhase(newPhase)
+                    if store.isServer { store.handleScenePhase(newPhase) }
+                    TransmissionStore.shared.handleScenePhase(newPhase)
                 }
         }
         .commands {
@@ -134,6 +142,7 @@ private struct TransferCommands: Commands {
                 .keyboardShortcut("u", modifiers: [.command, .shift])
             Button("Create Torrent File…", systemImage: "plus.square.on.square") { store.requestedAdd = .create }
                 .keyboardShortcut("n", modifiers: [.command, .shift])
+                .disabled(store.isServer)
         }
         CommandMenu("Transfers") {
             let active = selected.filter(\.status.isActive)

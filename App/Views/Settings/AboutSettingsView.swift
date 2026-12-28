@@ -7,6 +7,9 @@ struct AboutSettingsView: View {
         Form {
             LabeledContent("Version", value: appVersion)
             LabeledContent("Engine", value: "libtransmission \(store.transmissionLongVersion)")
+            if let server = store.server, !store.serverVersion.isEmpty {
+                LabeledContent(server.name, value: "Transmission \(store.serverVersion)")
+            }
             LabeledContent("License", value: "GPLv2 / GPLv3 / MIT")
         }
         .settingsPageTitle(.about)
