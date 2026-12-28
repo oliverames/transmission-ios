@@ -4,6 +4,7 @@ What the code and the README do not say. Open work is in the [issues](https://gi
 
 ## Rules
 
+- This is a native Transmission client for iOS and has to keep feeling like one, not like a different app. New features use Transmission's words and fit into the screens it has.
 - Keep the transfer card design in `App/Views/TransferRowView.swift`. Changes there fix problems and do not restyle it.
 - This repository is public. Team IDs, signing profiles, API keys and private bundle identifiers stay out of it. `Config/Local.xcconfig` and `ExportOptions*.plist` are ignored for that reason.
 - Transfer logic belongs in upstream `libtransmission`. `patches/libtransmission-ios.patch` records every change to it: seven files for iOS, and fixes for renaming, moving and the saved queue, with tests, that also belong upstream.
