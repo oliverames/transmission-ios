@@ -155,6 +155,7 @@ NSError* TRError(NSInteger code, NSString* message)
 @property(nonatomic, readwrite) BOOL isFinished;
 @property(nonatomic, readwrite) BOOL isStalled;
 @property(nonatomic, readwrite) BOOL isSequentialDownload;
+@property(nonatomic, copy, readwrite) NSArray<NSString*>* labels;
 @property(nonatomic, readwrite) BOOL canManualAnnounce;
 
 @property(nonatomic, readwrite) uint64_t totalSize;
@@ -1363,6 +1364,12 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
     snap.isFinished = st.finished ? YES : NO;
     snap.isStalled = st.is_stalled ? YES : NO;
     snap.isSequentialDownload = TRIsSequential(tor) ? YES : NO;
+    NSMutableArray<NSString*>* labels = [NSMutableArray array];
+    for (auto const& label : TRLabels(tor))
+    {
+        [labels addObject:TRNSStringFromStd(label)];
+    }
+    snap.labels = labels;
     snap.canManualAnnounce = tr_torrentCanManualUpdate(tor) ? YES : NO;
 
     snap.totalSize = view.total_size;
@@ -1961,6 +1968,22 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
     tr_rpc_request_exec(_session, rpc);
 }
 
+- (void)setLabels:(NSArray<NSString*>*)labels forTorrent:(NSInteger)torrentId
+{
+    NSDictionary* request = @{
+        @"jsonrpc" : @"2.0",
+        @"method" : @"torrent_set",
+        @"params" : @{ @"ids" : @[ @(torrentId) ], @"labels" : labels }
+    };
+    NSData* json = [NSJSONSerialization dataWithJSONObject:request options:0 error:nil];
+    auto const lock = std::lock_guard{ _sessionMutex };
+    if (_session == nullptr || json == nil)
+    {
+        return;
+    }
+    tr_rpc_request_exec(_session, std::string{ static_cast<char const*>(json.bytes), json.length });
+}
+
 - (void)setFileIndexes:(NSIndexSet*)indexes wanted:(BOOL)wanted forTorrent:(NSInteger)torrentId
 {
     auto const lock = std::lock_guard{ _sessionMutex };
@@ -2147,6 +2170,7 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
     s.dhtEnabled = tr_sessionIsDHTEnabled(_session) ? YES : NO;
     s.pexEnabled = tr_sessionIsPexEnabled(_session) ? YES : NO;
     s.utpEnabled = tr_sessionIsUTPEnabled(_session) ? YES : NO;
+    s.prefersTCP = TRPrefersTCP(_session) ? YES : NO;
 
     s.blocklistEnabled = tr_blocklistIsEnabled(_session) ? YES : NO;
     s.blocklistURL = TRNSStringFromStd(tr_blocklistGetURL(_session));
@@ -2264,6 +2288,22 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
     tr_sessionSetUTPEnabled(_session, s.utpEnabled ? true : false);
     engineLock.unlock();
     TRWaitForEngine(_session);
+
+    // Naming a transport also turns it on, so this is only sent while both are.
+    if (s.utpEnabled)
+    {
+        engineLock.lock();
+        bool const prefersTCP = TRPrefersTCP(_session);
+        engineLock.unlock();
+        if (prefersTCP != static_cast<bool>(s.prefersTCP))
+        {
+            tr_rpc_request_exec(
+                _session,
+                std::string{ R"({"jsonrpc":"2.0","method":"session_set","params":{"preferred_transports":)" } +
+                    (s.prefersTCP ? R"(["tcp","utp"]}})" : R"(["utp","tcp"]}})"));
+            TRWaitForEngine(_session);
+        }
+    }
 
     auto saved = tr_sessionGetSettings(_session);
     tr_sessionSaveSettings(_session, _configDir.UTF8String, saved);

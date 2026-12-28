@@ -435,6 +435,7 @@ struct TorrentItem: Identifiable, Hashable, Sendable {
     /// How far the comparison with files that were there before is, while it runs.
     var existingFilesProgress: Double?
     let isSequentialDownload: Bool
+    let labels: [String]
     let canManualAnnounce: Bool
 
     let totalSize: UInt64
@@ -671,6 +672,7 @@ struct TorrentItem: Identifiable, Hashable, Sendable {
         isFinished = s.isFinished
         isStalled = s.isStalled
         isSequentialDownload = s.isSequentialDownload
+        labels = s.labels
         canManualAnnounce = s.canManualAnnounce
         totalSize = s.totalSize
         sizeWhenDone = s.sizeWhenDone
@@ -746,6 +748,7 @@ struct TorrentItem: Identifiable, Hashable, Sendable {
         isFinished: Bool = false,
         isStalled: Bool = false,
         isSequentialDownload: Bool = false,
+        labels: [String] = [],
         canManualAnnounce: Bool = true,
         totalSize: UInt64,
         sizeWhenDone: UInt64,
@@ -818,6 +821,7 @@ struct TorrentItem: Identifiable, Hashable, Sendable {
         self.isFinished = isFinished
         self.isStalled = isStalled
         self.isSequentialDownload = isSequentialDownload
+        self.labels = labels
         self.canManualAnnounce = canManualAnnounce
         self.totalSize = totalSize
         self.sizeWhenDone = sizeWhenDone
@@ -1383,6 +1387,7 @@ struct SessionSettingsModel: Equatable, Sendable {
     var dhtEnabled: Bool = true
     var pexEnabled: Bool = true
     var utpEnabled: Bool = true
+    var prefersTCP: Bool = false
 
     var blocklistEnabled: Bool = false
     var blocklistURL: String = ""
@@ -1436,6 +1441,7 @@ struct SessionSettingsModel: Equatable, Sendable {
         dhtEnabled = s.dhtEnabled
         pexEnabled = s.pexEnabled
         utpEnabled = s.utpEnabled
+        prefersTCP = s.prefersTCP
         blocklistEnabled = s.blocklistEnabled
         blocklistURL = s.blocklistURL
         blocklistRuleCount = Int(s.blocklistRuleCount)
@@ -1487,6 +1493,7 @@ struct SessionSettingsModel: Equatable, Sendable {
         s.dhtEnabled = dhtEnabled
         s.pexEnabled = pexEnabled
         s.utpEnabled = utpEnabled
+        s.prefersTCP = prefersTCP
         s.blocklistEnabled = blocklistEnabled
         s.blocklistURL = blocklistURL
         s.rpcEnabled = rpcEnabled

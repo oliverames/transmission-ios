@@ -3,6 +3,7 @@
 #include <functional>
 #include <mutex>
 #include <string>
+#include <vector>
 
 struct tr_session;
 struct tr_torrent;
@@ -33,6 +34,12 @@ void TRClearStats(tr_session* session);
 
 /// The public API can set this but not read it. Hold the engine's lock.
 [[nodiscard]] bool TRIsSequential(tr_torrent const* torrent);
+
+/// Only the remote API can read and set these. Hold the engine's lock.
+[[nodiscard]] std::vector<std::string> TRLabels(tr_torrent const* torrent);
+
+/// Whether TCP is tried before µTP. False when only one of them is on. Hold the engine's lock.
+[[nodiscard]] bool TRPrefersTCP(tr_session const* session);
 
 /// Moves a transfer and its files on the session thread, saves the result, and reports it from that thread.
 /// The engine refuses if the folder has files with the same names, so check for them first to offer a choice.

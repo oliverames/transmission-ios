@@ -60,6 +60,17 @@ final class TransmissionStore {
 
     var selectedFilter: TransferFilter = .all
     var selectedGroupFilter: UUID? = nil
+    var selectedLabelFilter: String? = nil
+    /// The labels of all transfers, by name.
+    private(set) var labels: [String] = []
+    var isFiltered: Bool { selectedFilter != .all || selectedGroupFilter != nil || selectedLabelFilter != nil }
+
+    func clearFilters() {
+        selectedFilter = .all
+        selectedGroupFilter = nil
+        selectedLabelFilter = nil
+    }
+
     var sortOption: TransferSort = .queueOrder {
         didSet { defaults.set(sortOption.rawValue, forKey: Keys.sortOption) }
     }
@@ -466,12 +477,15 @@ final class TransmissionStore {
                 guard torrentGroupAssignments[item.hashString] == groupID else { return false }
             }
 
+            if let label = selectedLabelFilter, !item.labels.contains(label) { return false }
+
             // Search query
             if !query.isEmpty {
                 let nameMatch = item.name.lowercased().contains(query)
                 let hashMatch = item.hashString.lowercased().contains(query)
                 let trackerMatch = item.trackerHosts.contains { $0.lowercased().contains(query) }
-                guard nameMatch || hashMatch || trackerMatch else { return false }
+                let labelMatch = item.labels.contains { $0.lowercased().contains(query) }
+                guard nameMatch || hashMatch || trackerMatch || labelMatch else { return false }
             }
 
             return true
@@ -897,7 +911,10 @@ final class TransmissionStore {
         keepSpaceFree(answer.freeSpace, &items)
         let changed = items != torrents
         let wasIdle = counts.running == 0
-        if changed { torrents = items }
+        if changed {
+            torrents = items
+            noteLabels()
+        }
         if wasIdle && counts.running > 0 { startPolling() }
         warnAboutSpace()
         if answer.sessionStats != sessionStats { sessionStats = answer.sessionStats }
@@ -1126,6 +1143,13 @@ final class TransmissionStore {
         activeAlertMessage = String(
             localized: "\"\(item.name)\" needs \(TRFormat.bytes(item.leftUntilDone)), but only \(TRFormat.bytes(free)) is free. Free some space, or choose fewer files. The transfer stops when the space runs out.",
             comment: "The name of a download, the space it still needs, then the free space.")
+    }
+
+    private func noteLabels() {
+        let current = Set(torrents.flatMap(\.labels)).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        if current != labels { labels = current }
+        // Its last transfer is gone, and so is the way to turn it off.
+        if let label = selectedLabelFilter, !current.contains(label) { selectedLabelFilter = nil }
     }
 
     /// Marks downloads that have looked for a minute without finding anyone.
@@ -2025,6 +2049,44 @@ final class TransmissionStore {
         DownloadFolders(root: URL(filePath: downloadDirectory(forGroupID: nil), directoryHint: .isDirectory))
     }
 
+    func storageReport() async -> StorageReport {
+        if isDemoMode { return demoStorageReport }
+        return await storageScan()?.report() ?? StorageReport()
+    }
+
+    /// Returns the names of those that could not be deleted. Asks again what is used, because that may have changed.
+    func deleteLeftovers(_ leftovers: [StorageReport.Leftover]) async -> [String] {
+        guard !isDemoMode, let scan = await storageScan() else { return [] }
+        return await scan.delete(leftovers)
+    }
+
+    /// `nil` while the engine isn't running, because nobody can tell then what transfers use.
+    private func storageScan() async -> StorageScan? {
+        guard let bridge else { return nil }
+        let root = defaultDownloadDirectoryURL
+        var scan = StorageScan(root: root)
+        for group in groups where group.usesCustomSubfolder {
+            if let path = DownloadFolders(root: root).path(of: downloadDirectory(forGroupID: group.id)) { scan.keepFolder(path) }
+        }
+        let places = existingFiles
+        return await Self.addTransfers(to: scan, from: bridge, places: places)
+    }
+
+    @concurrent
+    private static func addTransfers(to scan: StorageScan, from bridge: TRSessionBridge, places: ExistingFiles) async -> StorageScan {
+        var scan = scan
+        for item in bridge.allTorrents().map({ TorrentItem(snapshot: $0) }) {
+            let files = bridge.files(forTorrentId: item.id, limit: .max).compactMap { $0.name.split(separator: "/").first.map(String.init) }
+            let place = places.place(of: item.hashString)
+            scan.add(
+                names: Set(files + [item.name]),
+                in: [item.downloadDir, item.currentDir, place?.original, place?.made].compactMap(\.self),
+                isComplete: item.isComplete
+            )
+        }
+        return scan
+    }
+
     /// The folders someone can choose, without the ones that are a transfer's own content.
     func choosableFolders() -> [DownloadFolders.Folder] {
         let folders = downloadFolders
@@ -2100,6 +2162,18 @@ final class TransmissionStore {
 
     func setSequentialDownload(_ enabled: Bool, for id: Int) {
         bridge?.setSequentialDownload(enabled, forTorrent: id)
+        refreshSnapshot()
+    }
+
+    /// Adds what was typed, where commas separate labels.
+    func addLabels(_ text: String, to item: TorrentItem) {
+        let new = text.split(separator: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        setLabels(item.labels + new.filter { !item.labels.contains($0) }, for: item)
+    }
+
+    func setLabels(_ labels: [String], for item: TorrentItem) {
+        guard labels != item.labels else { return }
+        bridge?.setLabels(labels, forTorrent: item.id)
         refreshSnapshot()
     }
 
@@ -2757,6 +2831,7 @@ final class TransmissionStore {
                 status: .seeding,
                 priority: .normal,
                 isFolder: true,
+                labels: ["Video", "4K"],
                 totalSize: 2_890_000_000,
                 sizeWhenDone: 2_890_000_000,
                 leftUntilDone: 0,
@@ -2875,6 +2950,7 @@ final class TransmissionStore {
             LogEntryItem(level: .info, timestamp: now.addingTimeInterval(-42), name: "Ubuntu 26.04.1 LTS Desktop (ARM64)", message: "Connected to 42 peers (19 sending, 6 receiving)"),
             LogEntryItem(level: .info, timestamp: now.addingTimeInterval(-18), name: "Blender Open Movie: Wing It!", message: "Tracker announce succeeded (142 seeders, 23 leechers)")
         ]
+        noteLabels()
     }
 
     private func tickDemoTelemetry() {
@@ -2892,6 +2968,13 @@ final class TransmissionStore {
         if let idx = torrents.firstIndex(where: { $0.id == id }) {
             torrents[idx] = transform(torrents[idx])
         }
+    }
+
+    private var demoStorageReport: StorageReport {
+        StorageReport(finished: 2_890_000_000, unfinished: 23_980_000_000, leftovers: [
+            .init(path: "Debian 13 DVD", size: 3_990_000_000, isFolder: true),
+            .init(path: "Media/Big Buck Bunny.mp4", size: 355_000_000, isFolder: false),
+        ])
     }
 
     private func demoFiles(for id: Int) -> [TorrentFileItem] {

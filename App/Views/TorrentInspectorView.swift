@@ -1409,6 +1409,10 @@ private struct InspectorOptionsSection: View {
                 }
             }
 
+            optionCard("Labels") {
+                LabelEditor(item: item)
+            }
+
             if !item.isComplete || store.finishedCopies.folder(for: item.hashString) != nil {
                 optionCard("When Finished") {
                     TransferCopyOptions(hash: item.hashString)
@@ -1428,6 +1432,51 @@ private struct InspectorOptionsSection: View {
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+}
+
+private struct LabelEditor: View {
+    let item: TorrentItem
+    @Environment(TransmissionStore.self) private var store
+    @State private var newLabel = ""
+
+    /// Labels of other transfers that this one doesn't have.
+    private var suggestions: [String] { store.labels.filter { !item.labels.contains($0) } }
+
+    var body: some View {
+        ForEach(item.labels, id: \.self) { label in
+            HStack {
+                Label(label, systemImage: "tag")
+                Spacer()
+                Button("Remove Label “\(label)”", systemImage: "xmark.circle.fill") {
+                    store.setLabels(item.labels.filter { $0 != label }, for: item)
+                }
+                .labelStyle(.iconOnly)
+                .foregroundStyle(.secondary)
+                .buttonStyle(.borderless)
+            }
+            Divider()
+        }
+        HStack {
+            TextField("Add Label", text: $newLabel)
+                .submitLabel(.done)
+                .onSubmit(add)
+            if !newLabel.isEmpty {
+                Button("Add", action: add)
+            } else if !suggestions.isEmpty {
+                Menu("Choose Label", systemImage: "tag") {
+                    ForEach(suggestions, id: \.self) { label in
+                        Button(label) { store.setLabels(item.labels + [label], for: item) }
+                    }
+                }
+                .labelStyle(.iconOnly)
+            }
+        }
+    }
+
+    private func add() {
+        store.addLabels(newLabel, to: item)
+        newLabel = ""
     }
 }
 
