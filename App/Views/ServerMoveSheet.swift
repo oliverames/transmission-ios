@@ -18,7 +18,7 @@ struct ServerMoveSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("/path/to/folder", text: $folder)
+                    TextField("/path/to/folder", text: $folder, axis: .vertical)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .font(.system(.callout, design: .monospaced))
@@ -62,7 +62,11 @@ struct ServerMoveSheet: View {
                 }
             }
             .onAppear { folder = items.first?.downloadDir ?? "" }
-            .onChange(of: folder) { problem = nil }
+            .onChange(of: folder) {
+                problem = nil
+                // Return ends typing, although the field has several lines.
+                if folder.contains("\n") { folder.replace("\n", with: "") }
+            }
         }
     }
 

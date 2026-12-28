@@ -1201,6 +1201,9 @@
     "Folder on the Server" : {
 
     },
+    "Folder on the server: %@" : {
+
+    },
     "Folder: %@" : {
 
     },
@@ -1872,6 +1875,9 @@
     "Operator" : {
 
     },
+    "Optional" : {
+
+    },
     "Options" : {
 
     },
@@ -2020,6 +2026,9 @@
 
     },
     "Pending metadata" : {
+
+    },
+    "People who already have everything don't ask for more." : {
 
     },
     "Per-Torrent Peer Limit: %lld" : {
@@ -3331,6 +3340,9 @@
       }
     },
     "Yellow" : {
+
+    },
+    "You can ask the tracker again, add another tracker, or find a link that more people share." : {
 
     },
     "You can delete Transmission's own file in %@ to free %@." : {

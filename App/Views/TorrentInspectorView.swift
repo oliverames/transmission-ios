@@ -294,6 +294,8 @@ struct TorrentInspectorView: View {
                 ? "Trackers tell Transmission who has the files. It keeps asking them, and a private torrent finds peers in no other way."
                 : "Trackers tell Transmission who has the files. It keeps asking them, and also looks for peers in other ways."
         case .tryingPeers: "Transmission knows of other people, but none of them has answered yet."
+        case .noPeersFound where store.isServer:
+            "You can ask the tracker again, add another tracker, or find a link that more people share."
         case .noPeersFound:
             """
             Transmission keeps looking while it is open. You can also ask the tracker again, add another tracker, \
@@ -304,7 +306,7 @@ struct TorrentInspectorView: View {
         case .finishing:
             "The last pieces often take longest, because each one is asked of one person at a time."
         case .seeding where item.peersGettingFromUs == 0:
-            "Others can download from you while Transmission is open. People who already have everything don't ask for more."
+            store.isServer ? "People who already have everything don't ask for more." : "Others can download from you while Transmission is open. People who already have everything don't ask for more."
         case .findingPeers: "This can take a few minutes."
         case .gettingDetails: "The name, size and files arrive from other people who have this link."
         default: nil
@@ -356,39 +358,42 @@ struct TorrentInspectorView: View {
     private func locationRow(_ item: TorrentItem) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Divider()
-            Button {
-                if let url = store.filesAppURL(for: item) { openURL(url) }
-            } label: {
-                HStack(spacing: 10) {
-                    Image(systemName: "folder")
-                        .foregroundStyle(TransmissionTheme.actionTint)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(store.shownFolder(item.currentDir))
-                            .font(.subheadline.weight(.semibold))
-                            .multilineTextAlignment(.leading)
-                        if !store.isServer {
+            if store.isServer {
+                Label(item.currentDir, systemImage: "folder")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+                    .accessibilityLabel("Folder on the server: \(item.currentDir)")
+            } else {
+                Button {
+                    if let url = store.filesAppURL(for: item) { openURL(url) }
+                } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "folder")
+                            .foregroundStyle(TransmissionTheme.actionTint)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(store.shownFolder(item.currentDir))
+                                .font(.subheadline.weight(.semibold))
+                                .multilineTextAlignment(.leading)
                             Text("Show in Files")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
-                    }
-                    Spacer(minLength: 8)
-                    if !store.isServer {
+                        Spacer(minLength: 8)
                         Image(systemName: "arrow.up.forward")
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(.tertiary)
                     }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
                 }
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .disabled(!item.hasMetadata)
-            .allowsHitTesting(!store.isServer)
+                .buttonStyle(.plain)
+                .disabled(!item.hasMetadata)
 
-            if item.isComplete && !store.isServer {
-                Button("Copy to Another Folder…", systemImage: "folder.badge.plus") { store.saveToFiles(item) }
-                    .glassButton()
+                if item.isComplete {
+                    Button("Copy to Another Folder…", systemImage: "folder.badge.plus") { store.saveToFiles(item) }
+                        .glassButton()
+                }
             }
         }
     }
@@ -1160,7 +1165,8 @@ private struct FileNodeRow: View {
             }
         }
         .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isButton)
+        // A file on a server can't be opened here.
+        .accessibilityAddTraits(node.isFolder || !store.isServer ? .isButton : [])
     }
 
     private var commands: FileCommands {

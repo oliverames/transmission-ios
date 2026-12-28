@@ -115,7 +115,7 @@ private struct ServerForm: View {
                 }
 
                 Section("Name") {
-                    TextField(edited?.name ?? "", text: $name)
+                    TextField(edited?.name ?? String(localized: "Optional"), text: $name)
                 }
             }
             .disabled(connecting != nil)
