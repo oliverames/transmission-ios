@@ -1820,14 +1820,16 @@ final class TransmissionBridgeTests: XCTestCase {
         }
         XCTAssertEqual(item()?.status, .checking)
         store.connectionChanged(isOnline: true, conditions: [.noVPN])
-        for _ in 0..<300 where item()?.status != .stopped {
-            XCTAssertEqual(item()?.status.isTransferring, false)
+        XCTAssertEqual(store.torrents.first?.heldBy, .noVPN, "It is held before the check ends")
+        // The app stops what runs at its next look, so the look that would find it running must not be thrown away.
+        var stoppedLooks = 0
+        for _ in 0..<1_500 where stoppedLooks < 20 {
+            let status = try XCTUnwrap(item()?.status)
+            XCTAssertFalse(status.isTransferring, "It started without the VPN")
+            stoppedLooks = status == .stopped ? stoppedLooks + 1 : 0
             try await Task.sleep(for: .milliseconds(20))
         }
-        for _ in 0..<20 {
-            XCTAssertEqual(item()?.status, .stopped)
-            try await Task.sleep(for: .milliseconds(20))
-        }
+        XCTAssertEqual(stoppedLooks, 20)
         XCTAssertEqual(item()?.heldBy, .noVPN)
         XCTAssertEqual(item()?.isComplete, true, "The check was finished")
 
