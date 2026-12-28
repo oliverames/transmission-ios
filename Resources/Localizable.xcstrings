@@ -487,6 +487,9 @@
     "Add Magnet" : {
 
     },
+    "Add Popular Trackers" : {
+
+    },
     "Add Rule" : {
 
     },
@@ -502,7 +505,7 @@
     "Added" : {
 
     },
-    "Added to every new public transfer." : {
+    "Added to every public transfer. Popular trackers come from the ngosang/trackerslist project on GitHub." : {
 
     },
     "Adding" : {
@@ -704,6 +707,9 @@
 
     },
     "Continue" : {
+
+    },
+    "Continue High Priority Transfers" : {
 
     },
     "Controls Transmission on this device from a web browser or Transmission Remote on your local network." : {
@@ -955,10 +961,19 @@
     "Downloads already has an item named \"%@\". Rename or move one of them, then try again." : {
 
     },
+    "Downloads continue when there is more free space. You can change how much to keep free in Settings under Transfers." : {
+
+    },
+    "Downloads paused to keep space free" : {
+
+    },
     "Downloads: %lld" : {
 
     },
     "Drop to Add" : {
+
+    },
+    "During a Focus" : {
 
     },
     "Edit" : {
@@ -1264,6 +1279,9 @@
     "KB/s" : {
 
     },
+    "Keep Free" : {
+
+    },
     "Keep New Folder" : {
 
     },
@@ -1328,6 +1346,9 @@
 
     },
     "Low" : {
+
+    },
+    "Low on Space" : {
 
     },
     "Low priority" : {
@@ -1540,7 +1561,10 @@
     "On" : {
 
     },
-    "On Cellular or a Hotspot" : {
+    "On a Personal Hotspot" : {
+
+    },
+    "On Cellular Data" : {
 
     },
     "Once removed, continuing the transfer will require the torrent file or magnet link." : {
@@ -1565,6 +1589,9 @@
 
     },
     "Only this device is allowed now. Add the addresses of your other devices, such as 192.168.1.*." : {
+
+    },
+    "Only Transfer With a VPN" : {
 
     },
     "Only With Several Files" : {
@@ -1645,7 +1672,7 @@
       "comment" : "Takes the place of a folder's name in \"They were copied to %1$@, and those copies stay.\""
     },
     "Other transfers are paused now (%@). This one starts anyway." : {
-      "comment" : "The variable is such as On Cellular or a Hotspot."
+      "comment" : "The variable is such as On Cellular Data."
     },
     "Others can download from you while Transmission is open. People who already have everything don't ask for more." : {
 
@@ -1692,6 +1719,9 @@
     "Pause Transfer" : {
 
     },
+    "Pause Transfers" : {
+
+    },
     "Paused" : {
 
     },
@@ -1699,6 +1729,9 @@
 
     },
     "Paused • %@" : {
+
+    },
+    "Paused • A Focus is on" : {
 
     },
     "Paused • Completed" : {
@@ -1710,10 +1743,22 @@
     "Paused • Low Data Mode is on" : {
 
     },
+    "Paused • Low on space" : {
+
+    },
     "Paused • Low Power Mode is on" : {
 
     },
+    "Paused • On a Personal Hotspot" : {
+
+    },
+    "Paused • Waiting for a VPN" : {
+
+    },
     "Paused • Waiting for Wi-Fi" : {
+
+    },
+    "Paused during a Focus" : {
 
     },
     "Paused in Low Data Mode" : {
@@ -1725,10 +1770,22 @@
     "Paused in the background" : {
 
     },
+    "Paused on a Personal Hotspot" : {
+
+    },
     "Paused on cellular data" : {
 
     },
+    "Paused without a VPN" : {
+
+    },
+    "Pauses downloads before this device has less free space than this, and continues them when there is room again. Seeding goes on." : {
+
+    },
     "Pauses every download and stops seeding." : {
+
+    },
+    "Pauses every transfer while no VPN is connected. This is a safeguard and not a guarantee, because a little data can still be sent in the moment a VPN stops. iCloud Private Relay is not a VPN." : {
 
     },
     "Pauses one transfer." : {
@@ -2172,7 +2229,16 @@
     "Slow Down" : {
 
     },
+    "Slow Down or Pause Transfers" : {
+
+    },
+    "Slow Down Transfers" : {
+
+    },
     "Slow Down uses the speeds of Speed Limit Mode. Transfers go back to normal by themselves, and you can always resume one by hand." : {
+
+    },
+    "Slows down or pauses transfers while this Focus is on." : {
 
     },
     "Slows transfers down when other apps need the connection." : {
@@ -2552,7 +2618,16 @@
     "Transfers" : {
 
     },
+    "Transfers Continue" : {
+
+    },
     "Transfers continue by themselves afterwards. You can resume one now, or change this in Settings under Network." : {
+
+    },
+    "Transfers continue when the Focus ends. You can resume one now, or change the Focus in the Settings app." : {
+
+    },
+    "Transfers continue when your VPN is connected. You can change this in Settings under Network." : {
 
     },
     "Transfers downloading: %lld, %@ complete. Transfers seeding: %lld." : {
@@ -2566,10 +2641,10 @@
       }
     },
     "Transfers paused: %@" : {
-      "comment" : "The variable is such as On Cellular or a Hotspot."
+      "comment" : "The variable is such as On Cellular Data."
     },
     "Transfers slowed down: %@" : {
-      "comment" : "The variable is such as On Cellular or a Hotspot."
+      "comment" : "The variable is such as On Cellular Data."
     },
     "Transmission" : {
       "shouldTranslate" : false
@@ -2717,6 +2792,9 @@
     "Uploaded" : {
 
     },
+    "Use a Free Public List" : {
+
+    },
     "Use Compact View" : {
 
     },
@@ -2767,6 +2845,9 @@
 
     },
     "Version" : {
+
+    },
+    "VPN" : {
 
     },
     "Waiting" : {
@@ -2844,6 +2925,9 @@
 
     },
     "While it's on, these limits replace the global ones. The turtle in the bar below your transfers turns it on and off too." : {
+
+    },
+    "Without a VPN" : {
 
     },
     "Working • %lld peers" : {
