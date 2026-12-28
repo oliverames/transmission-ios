@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <mutex>
 #include <string>
@@ -44,6 +46,17 @@ void TRClearStats(tr_session* session);
 /// Moves a transfer and its files on the session thread, saves the result, and reports it from that thread.
 /// The engine refuses if the folder has files with the same names, so check for them first to offer a choice.
 void TRMoveTransfer(tr_session* session, int torrent_id, std::string folder, std::function<void(bool, std::string)> done);
+
+/// Reports, from the session thread, how many bytes of a file are there without a gap from `offset` on, at most `limit`, or -1 if
+/// the transfer or file is gone. Only checked pieces count. With `asks_first`, what is missing at `offset` is downloaded next.
+void TRReadyBytes(
+    tr_session* session,
+    int torrent_id,
+    size_t file,
+    uint64_t offset,
+    uint64_t limit,
+    bool asks_first,
+    std::function<void(int64_t)> done);
 
 /// Where the engine keeps the .torrent and .magnet file of every transfer.
 [[nodiscard]] std::string TRTorrentFolder(tr_session const* session);

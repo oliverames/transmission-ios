@@ -409,6 +409,13 @@ NS_SWIFT_SENDABLE
 - (NSArray<NSNumber*>*)pieceCompletenessForTorrentId:(NSInteger)torrentId cellCount:(NSInteger)cellCount;
 - (NSArray<NSNumber*>*)pieceAvailabilityForTorrentId:(NSInteger)torrentId cellCount:(NSInteger)cellCount;
 - (nullable NSString*)filePathForTorrentId:(NSInteger)torrentId fileIndex:(NSUInteger)fileIndex;
+/// How much of a file has arrived without a gap from `offset` on, or -1 if it is gone. `asksFirst` downloads what is missing there next.
+- (void)readyBytesForTorrentId:(NSInteger)torrentId
+                     fileIndex:(NSUInteger)fileIndex
+                        offset:(uint64_t)offset
+                         limit:(uint64_t)limit
+                     asksFirst:(BOOL)asksFirst
+                    completion:(void (^)(int64_t ready))completion;
 - (nullable NSString*)torrentFilePathForTorrentId:(NSInteger)torrentId;
 - (nullable NSString*)magnetLinkForTorrentId:(NSInteger)torrentId;
 - (NSString*)trackerListStringForTorrentId:(NSInteger)torrentId;

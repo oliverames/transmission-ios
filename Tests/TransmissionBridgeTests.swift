@@ -1623,6 +1623,42 @@ final class TransmissionBridgeTests: XCTestCase {
         return pending.hashString
     }
 
+    /// A player must never get a piece that is missing or wrong.
+    @MainActor
+    func testOnlyCheckedPiecesOfAFileAreReady() async throws {
+        let contents = sample(seed: 5)
+        var onDisk = contents
+        onDisk[20_000] ^= 0xFF
+        let downloads = tempRoot.appending(path: "downloads", directoryHint: .isDirectory)
+        // A file that is there first would be left alone.
+        let id = add(torrent(name: "film.mp4", contents: contents), to: downloads)
+        try onDisk.write(to: downloads.appending(path: "film.mp4"))
+        bridge.verifyTorrent(id)
+        func ready(_ offset: UInt64, _ limit: UInt64 = 100_000, file: UInt = 0, of id: Int) async -> Int64 {
+            await withCheckedContinuation { continuation in
+                bridge.readyBytes(forTorrentId: id, fileIndex: file, offset: offset, limit: limit, asksFirst: true) {
+                    continuation.resume(returning: $0)
+                }
+            }
+        }
+        // Pieces have 16,384 bytes, and the second one is wrong.
+        for _ in 0..<100 where await ready(0, of: id) == 0 { try await Task.sleep(for: .milliseconds(100)) }
+        let start = await ready(0, of: id)
+        XCTAssertEqual(start, 16_384)
+        let middle = await ready(16_000, 100, of: id)
+        XCTAssertEqual(middle, 100)
+        let wrong = await ready(17_000, of: id)
+        XCTAssertEqual(wrong, 0)
+        let end = await ready(32_768, of: id)
+        XCTAssertEqual(end, 7_232)
+        let past = await ready(40_000, of: id)
+        XCTAssertEqual(past, 0)
+        let noFile = await ready(0, file: 1, of: id)
+        XCTAssertEqual(noFile, -1)
+        let noTransfer = await ready(0, of: id + 100)
+        XCTAssertEqual(noTransfer, -1)
+    }
+
     @MainActor
     func testPauseAllAndStartAllReachEveryTransfer() async throws {
         let store = try realStore()
@@ -2093,14 +2129,16 @@ final class TransmissionBridgeTests: XCTestCase {
 
     private func reopenFromWhatIsOnDisk() throws {
         let onDisk = tempRoot.appendingPathComponent("ended-\(UUID().uuidString)", isDirectory: true)
-        // The engine saves by renaming a new file, so one can disappear while they are copied.
+        // The engine saves by renaming a new file, so one can disappear or be left out while they are copied.
+        func resumeFiles(in folder: String) -> [String] {
+            ((try? FileManager.default.contentsOfDirectory(atPath: folder + "/resume")) ?? []).filter { $0.hasSuffix(".resume") }.sorted()
+        }
         for attempt in 1...5 {
             do {
                 try FileManager.default.copyItem(at: URL(fileURLWithPath: bridge.configDir), to: onDisk)
-                break
-            } catch CocoaError.fileNoSuchFile where attempt < 5 {
-                try? FileManager.default.removeItem(at: onDisk)
-            }
+                if attempt == 5 || resumeFiles(in: onDisk.path) == resumeFiles(in: bridge.configDir) { break }
+            } catch CocoaError.fileNoSuchFile where attempt < 5 {}
+            try? FileManager.default.removeItem(at: onDisk)
         }
         let downloadDir = bridge.defaultDownloadDir
         bridge.stop(withTimeout: 1.0)

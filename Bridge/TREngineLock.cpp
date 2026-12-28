@@ -208,6 +208,55 @@ void TRMoveTransfer(tr_session* session, int torrent_id, std::string folder, std
         });
 }
 
+void TRReadyBytes(
+    tr_session* session,
+    int torrent_id,
+    size_t file,
+    uint64_t offset,
+    uint64_t limit,
+    bool asks_first,
+    std::function<void(int64_t)> done)
+{
+    // A piece that has just arrived is checked on this thread, so none is seen before its check.
+    session->run_in_session_thread(
+        [session, torrent_id, file, offset, limit, asks_first, done = std::move(done)]()
+        {
+            auto const lock = TRLockEngine(session);
+            auto* const tor = tr_torrentFindFromId(session, static_cast<tr_torrent_id_t>(torrent_id));
+            if (tor == nullptr || file >= tor->file_count())
+            {
+                done(-1);
+                return;
+            }
+
+            // The files of a torrent follow each other without gaps.
+            auto file_begin = uint64_t{};
+            for (auto i = tr_file_index_t{}; i < file; ++i)
+            {
+                file_begin += tor->file_size(i);
+            }
+            auto const size = tor->file_size(static_cast<tr_file_index_t>(file));
+            auto const skipped = std::min(offset, size);
+            auto const begin = file_begin + skipped;
+            auto const end = begin + std::min(limit, size - skipped);
+            auto position = begin;
+            while (position < end)
+            {
+                auto const piece = tor->byte_loc(position).piece;
+                if (!tor->has_piece(piece))
+                {
+                    if (position == begin && asks_first)
+                    {
+                        tor->set_sequential_download_from_piece(piece);
+                    }
+                    break;
+                }
+                position = tor->piece_loc(piece).byte + tor->piece_size(piece);
+            }
+            done(static_cast<int64_t>(std::min(position, end) - begin));
+        });
+}
+
 std::string TRTorrentFolder(tr_session const* session)
 {
     return std::string{ session->torrentDir() };
