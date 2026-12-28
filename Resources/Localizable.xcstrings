@@ -1890,6 +1890,9 @@
     "Please enter a valid http, https, or magnet URL." : {
 
     },
+    "Point the camera at the QR code of a magnet link or torrent address." : {
+
+    },
     "Port" : {
 
     },
@@ -1936,6 +1939,12 @@
 
     },
     "Purple" : {
+
+    },
+    "QR Code" : {
+
+    },
+    "QR code of the magnet link" : {
 
     },
     "Queue Order" : {
@@ -2140,6 +2149,12 @@
     "Says how many transfers are running and how far along the downloads are." : {
 
     },
+    "Scan QR Code" : {
+
+    },
+    "Scan this with the camera of another device to add the transfer there." : {
+
+    },
     "Schedule" : {
 
     },
@@ -2241,6 +2256,9 @@
     "Share Log" : {
 
     },
+    "Share Magnet Link" : {
+
+    },
     "Share Ratio" : {
 
     },
@@ -2266,6 +2284,9 @@
 
     },
     "Show Pieces Bar" : {
+
+    },
+    "Show QR Code…" : {
 
     },
     "Show Standard Progress Bar" : {
@@ -2588,6 +2609,9 @@
     "This clears the totals for all sessions: downloaded, uploaded and running time. It can't be undone." : {
 
     },
+    "This code has no magnet link or torrent address." : {
+
+    },
     "This file can be opened when it has finished downloading." : {
 
     },
@@ -2632,6 +2656,9 @@
     },
     "To" : {
       "comment" : "End of a time window."
+    },
+    "To scan codes, allow the camera for Transmission in the Settings app." : {
+
     },
     "Torrent \"%@\" is already in the transfer list." : {
 

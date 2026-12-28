@@ -80,6 +80,9 @@ struct RootView: View {
         .sheet(item: $store.moveRequest, onDismiss: store.moveScreenClosed) { request in
             MoveToFolderSheet(request: request)
         }
+        .sheet(item: $store.shownCode) { code in
+            QRCodeSheet(code: code)
+        }
         .sheet(item: $store.filesToExport) { export in
             SaveToFilesView(urls: export.urls)
                 .ignoresSafeArea()
