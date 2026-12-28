@@ -1236,6 +1236,12 @@ struct TorrentWebSeedItem: Identifiable, Hashable, Sendable {
         isDownloading = s.isDownloading
         downloadBytesPerSec = s.downloadBytesPerSec
     }
+
+    init(url: String, isDownloading: Bool, downloadBytesPerSec: UInt64) {
+        self.url = url
+        self.isDownloading = isDownloading
+        self.downloadBytesPerSec = downloadBytesPerSec
+    }
 }
 
 // MARK: - Telemetry, Stats & Logs
