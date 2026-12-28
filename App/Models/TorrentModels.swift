@@ -1527,6 +1527,9 @@ struct PendingTorrentAdd: Identifiable, Sendable {
     let creator: String
     let trackers: [String]
     let files: [PendingTorrentFile]
+    /// The match in a feed that this came from, and the group its rule chose.
+    var feedMatchID: String?
+    var suggestedGroupID: UUID?
 
     struct PendingTorrentFile: Identifiable, Hashable, Sendable {
         let id: Int

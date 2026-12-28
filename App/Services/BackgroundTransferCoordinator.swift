@@ -178,8 +178,9 @@ final class BackgroundTransferCoordinator {
         refusals = 0
     }
 
-    func handleSceneDidEnterBackground(enabled: Bool, hasActiveTransfers: Bool) {
+    func handleSceneDidEnterBackground(enabled: Bool, hasActiveTransfers: Bool, checksFeeds: Bool) {
         pause = nil
+        if checksFeeds { scheduleAppRefresh() }
         guard enabled, hasActiveTransfers else { return }
 
         scheduleBackgroundProcessing()
@@ -306,14 +307,17 @@ final class BackgroundTransferCoordinator {
     }
 
     private func handleAppRefresh(_ task: BGAppRefreshTask) async {
-        guard let store, store.backgroundDownloadsEnabled else {
+        guard let store, store.backgroundDownloadsEnabled || store.feeds.isInUse else {
             task.setTaskCompleted(success: true)
             return
         }
         store.refreshSnapshot()
-        if store.activeTorrentCount > 0 { scheduleAppRefresh() }
+        let runsTransfers = store.backgroundDownloadsEnabled && store.activeTorrentCount > 0
+        if runsTransfers || store.feeds.isInUse { scheduleAppRefresh() }
         let work = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(20))
+            async let feeds: Void = store.checkFeedsIfDue()
+            if runsTransfers { try? await Task.sleep(for: .seconds(20)) }
+            await feeds
             self?.store?.refreshSnapshot()
             self?.store?.saveSessionState()
         }

@@ -67,6 +67,7 @@ struct RootView: View {
                 SettingsView()
                     .tint(TransmissionTheme.actionTint)
             }
+            .badge(store.feeds.unseenCount)
         }
         .tabViewStyle(.sidebarAdaptable)
         .tabBarMinimizeBehavior(.onScrollDown)
@@ -108,6 +109,9 @@ struct RootView: View {
         #endif
         .onChange(of: store.requestedAdd) { _, request in
             if request != nil { selectedTab = .transfers }
+        }
+        .onChange(of: store.requestedSettings, initial: true) { _, category in
+            if category != nil { selectedTab = .settings }
         }
         .onChange(of: store.openedTransferCount) {
             selectedTab = .transfers
