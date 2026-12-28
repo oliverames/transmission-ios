@@ -23,11 +23,11 @@ What the code and the README do not say. Open work is in the [issues](https://gi
 4. Upload it for internal testing only.
 5. Answer the encryption question: standard algorithms in addition to those in iOS, because the engine encrypts peer connections itself.
 
-## State of 4.2.0 (9), December 27, 2026
+## State of 4.2.0 (10), December 28, 2026
 
 **Checked on an open iPhone Duo, with build 3:** every settings switch, magnet and URL downloads, the transfer details, and pausing a stalled download in the background. A 1.33 GB download ran in the background from 17% to 99.9% with an earlier build.
 
-**Builds 4 to 9 were checked only in the simulator.** What still needs a device, such as whether "Task failed" is gone, is in [#5](https://github.com/oliverames/transmission-ios/issues/5).
+**Builds 4 to 10 were checked only in the simulator.** What still needs a device, such as whether "Task failed" is gone, is in [#5](https://github.com/oliverames/transmission-ios/issues/5).
 
 ## Things that cost time
 
