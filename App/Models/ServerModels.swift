@@ -211,6 +211,7 @@ extension SessionSettingsModel {
         peerLimitPerTorrent = o.int("peer_limit_per_torrent")
         dhtEnabled = o.flag("dht_enabled")
         pexEnabled = o.flag("pex_enabled")
+        lpdEnabled = o.flag("lpd_enabled")
         utpEnabled = o.flag("utp_enabled")
         blocklistEnabled = o.flag("blocklist_enabled")
         blocklistURL = o.text("blocklist_url")
@@ -234,7 +235,7 @@ extension SessionSettingsModel {
             "peer_port": min(65_535, max(1, peerPort)), "peer_port_random_on_start": peerPortRandomOnStart,
             "port_forwarding_enabled": portForwardingEnabled, "encryption": Self.encryptionNames[min(2, max(0, encryptionMode))],
             "peer_limit_global": max(1, peerLimitGlobal), "peer_limit_per_torrent": max(1, peerLimitPerTorrent),
-            "dht_enabled": dhtEnabled, "pex_enabled": pexEnabled, "utp_enabled": utpEnabled,
+            "dht_enabled": dhtEnabled, "pex_enabled": pexEnabled, "lpd_enabled": lpdEnabled, "utp_enabled": utpEnabled,
             "blocklist_enabled": blocklistEnabled, "blocklist_url": blocklistURL,
         ]
     }
@@ -297,6 +298,14 @@ extension ServerConnection {
         let answer = try await call("torrent_get", ["ids": hashes(ids), "fields": ["hash_string", "pieces", "piece_count"]])
         return Dictionary(answer[objects: "torrents"].map {
             (id(for: $0.text("hash_string")), Self.completeness($0, cellCount: cellCount))
+        }) { first, _ in first }
+    }
+
+    func availability(of ids: [Int], cellCount: Int) async throws -> [Int: [Int8]] {
+        guard !ids.isEmpty else { return [:] }
+        let answer = try await call("torrent_get", ["ids": hashes(ids), "fields": ["hash_string", "availability"]])
+        return Dictionary(answer[objects: "torrents"].map {
+            (id(for: $0.text("hash_string")), Self.availability($0, cellCount: cellCount))
         }) { first, _ in first }
     }
 

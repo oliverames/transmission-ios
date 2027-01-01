@@ -167,5 +167,19 @@ private struct TransferCommands: Commands {
             ))
             .keyboardShortcut("t", modifiers: [.command, .option])
         }
+        CommandGroup(after: .toolbar) {
+            Toggle("Use Groups", isOn: Binding(
+                get: { store.useGroupsInList },
+                set: { store.useGroupsInList = $0 }
+            ))
+            Picker("Progress Bar", selection: Binding(
+                get: { store.listBarStyle },
+                set: { store.listBarStyle = $0 }
+            )) {
+                ForEach(ListBarStyle.allCases) { style in
+                    Text(style.title).tag(style)
+                }
+            }
+        }
     }
 }

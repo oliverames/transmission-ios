@@ -27,7 +27,7 @@ extension PendingTorrentAdd {
         return try result.get()
     }
 
-    init(torrent data: Data, sourceFileURL: URL? = nil) throws {
+    init(torrent data: Data, sourceFileURL: URL? = nil, watchFolder: CopyFolder? = nil) throws {
         let preview = try TRSessionBridge.inspectTorrentData(data)
         self.init(
             data: data,
@@ -42,7 +42,8 @@ extension PendingTorrentAdd {
             comment: preview.comment,
             creator: preview.creator,
             trackers: preview.trackers,
-            files: preview.files.map { PendingTorrentFile(id: Int($0.index), path: $0.path, length: $0.length) }
+            files: preview.files.map { PendingTorrentFile(id: Int($0.index), path: $0.path, length: $0.length) },
+            watchFolder: watchFolder
         )
     }
 

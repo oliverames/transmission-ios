@@ -5,6 +5,8 @@ struct FolderChoices: View {
     @Binding var selection: String?
     /// Where the files are now. It is marked, and shows no difference when chosen.
     var current: String?
+    /// Whether the top-level `Downloads` folder itself is listed as a choice.
+    var includesRoot: Bool = true
 
     @Environment(TransmissionStore.self) private var store
     @State private var folders: [DownloadFolders.Folder] = []
@@ -84,7 +86,7 @@ struct FolderChoices: View {
             let index = all.lastIndex { $0.path == parent || $0.path.hasPrefix(parent + "/") } ?? all.count - 1
             all.insert(DownloadFolders.Folder(path: path), at: index + 1)
         }
-        folders = all
+        folders = includesRoot ? all : all.filter { !$0.path.isEmpty }
     }
 
     private func addFolder() {

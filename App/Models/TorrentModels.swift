@@ -124,9 +124,11 @@ enum TransferSort: String, CaseIterable, Identifiable, Sendable {
     case name = "Name"
     case state = "State"
     case progress = "Progress"
+    case eta = "ETA"
     case activity = "Activity"
     case dateAdded = "Date Added"
     case size = "Size"
+    case tracker = "Tracker"
     case ratio = "Ratio"
 
     var id: String { rawValue }
@@ -137,12 +139,114 @@ enum TransferSort: String, CaseIterable, Identifiable, Sendable {
         case .name: String(localized: "Name")
         case .state: String(localized: "State")
         case .progress: String(localized: "Progress")
+        case .eta: String(localized: "ETA")
         case .activity: String(localized: "Activity")
         case .dateAdded: String(localized: "Date Added")
         case .size: String(localized: "Size")
+        case .tracker: String(localized: "Tracker")
         case .ratio: String(localized: "Ratio")
         }
     }
+}
+
+enum GroupFilter: Hashable, Sendable {
+    case all
+    case none
+    case group(UUID)
+}
+
+enum ListBarStyle: String, CaseIterable, Identifiable, Sendable {
+    case standard = "Standard"
+    case pieces = "Pieces Bar"
+    case availability = "Availability"
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .standard: String(localized: "Standard Progress Bar")
+        case .pieces: String(localized: "Pieces Bar")
+        case .availability: String(localized: "Availability")
+        }
+    }
+}
+
+enum StatusBarMetric: String, CaseIterable, Identifiable, Sendable {
+    case totalRatio = "RatioTotal"
+    case sessionRatio = "RatioSession"
+    case totalTransfer = "TransferTotal"
+    case sessionTransfer = "TransferSession"
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .totalRatio: String(localized: "Total Ratio")
+        case .sessionRatio: String(localized: "Session Ratio")
+        case .totalTransfer: String(localized: "Total Transfer")
+        case .sessionTransfer: String(localized: "Session Transfer")
+        }
+    }
+}
+
+enum RemovalPromptMode: String, CaseIterable, Identifiable, Sendable {
+    case always = "Always"
+    case activeOnly = "Active Transfers"
+    case downloadingOnly = "Downloading Transfers"
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .always: String(localized: "Always")
+        case .activeOnly: String(localized: "Active Transfers")
+        case .downloadingOnly: String(localized: "Only Downloading")
+        }
+    }
+}
+
+enum PeerSortOption: String, CaseIterable, Identifiable, Sendable {
+    case downloadSpeed = "Download Speed"
+    case uploadSpeed = "Upload Speed"
+    case progress = "Progress"
+    case address = "IP Address"
+    case client = "Client"
+    case flags = "Flags"
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .downloadSpeed: String(localized: "Download Speed")
+        case .uploadSpeed: String(localized: "Upload Speed")
+        case .progress: String(localized: "Progress")
+        case .address: String(localized: "IP Address")
+        case .client: String(localized: "Client")
+        case .flags: String(localized: "Flags")
+        }
+    }
+}
+
+struct PeerFlagDescription: Identifiable, Sendable {
+    let code: String
+    let meaning: String
+    var id: String { code }
+
+    static let all: [PeerFlagDescription] = [
+        .init(code: "O", meaning: String(localized: "Optimistic unchoke")),
+        .init(code: "D", meaning: String(localized: "Downloading from this peer")),
+        .init(code: "d", meaning: String(localized: "We would download, but peer won't send")),
+        .init(code: "U", meaning: String(localized: "Uploading to this peer")),
+        .init(code: "u", meaning: String(localized: "Peer wants to download, but we aren't sending")),
+        .init(code: "K", meaning: String(localized: "Peer has unchoked us, but we are not interested")),
+        .init(code: "?", meaning: String(localized: "We unchoked this peer, but they are not interested")),
+        .init(code: "E", meaning: String(localized: "Encrypted connection")),
+        .init(code: "H", meaning: String(localized: "Peer discovered via DHT")),
+        .init(code: "h", meaning: String(localized: "Peer supports NAT holepunching")),
+        .init(code: "X", meaning: String(localized: "Peer discovered via Peer Exchange (PEX)")),
+        .init(code: "I", meaning: String(localized: "Incoming connection")),
+        .init(code: "T", meaning: String(localized: "Peer is connected over µTP")),
+    ]
 }
 
 enum TransferRowStyle: String, CaseIterable, Identifiable, Sendable {
@@ -197,8 +301,35 @@ enum GroupColorPreset: String, CaseIterable, Identifiable, Codable, Sendable {
     }
 }
 
+struct GroupColorRGBA: Codable, Hashable, Sendable {
+    var red: Double
+    var green: Double
+    var blue: Double
+    var alpha: Double = 1
+
+    var color: Color { Color(red: red, green: green, blue: blue, opacity: alpha) }
+
+    init(red: Double, green: Double, blue: Double, alpha: Double = 1) {
+        self.red = red
+        self.green = green
+        self.blue = blue
+        self.alpha = alpha
+    }
+
+    init?(color: Color) {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        guard UIColor(color).getRed(&r, green: &g, blue: &b, alpha: &a) else { return nil }
+        red = Double(r)
+        green = Double(g)
+        blue = Double(b)
+        alpha = Double(a)
+    }
+}
+
 enum GroupRuleField: String, CaseIterable, Identifiable, Codable, Sendable {
     case name = "Name"
+    case comment = "Comment"
+    case anyFile = "Any File"
     case tracker = "Tracker"
 
     var id: String { rawValue }
@@ -206,6 +337,8 @@ enum GroupRuleField: String, CaseIterable, Identifiable, Codable, Sendable {
     var title: String {
         switch self {
         case .name: String(localized: "Name")
+        case .comment: String(localized: "Comment")
+        case .anyFile: String(localized: "Any File")
         case .tracker: String(localized: "Tracker")
         }
     }
@@ -216,6 +349,8 @@ enum GroupRuleOperator: String, CaseIterable, Identifiable, Codable, Sendable {
     case startsWith = "Starts With"
     case endsWith = "Ends With"
     case equals = "Equals"
+    case notEquals = "Is Not"
+    case matches = "Matches"
 
     var id: String { rawValue }
 
@@ -224,19 +359,52 @@ enum GroupRuleOperator: String, CaseIterable, Identifiable, Codable, Sendable {
         case .contains: String(localized: "Contains")
         case .startsWith: String(localized: "Starts With")
         case .endsWith: String(localized: "Ends With")
-        case .equals: String(localized: "Equals")
+        case .equals: String(localized: "Is")
+        case .notEquals: String(localized: "Is Not")
+        case .matches: String(localized: "Matches")
         }
     }
 
     func matches(value: String, pattern: String) -> Bool {
+        let trimmed = pattern.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
         let lhs = value.lowercased()
-        let rhs = pattern.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !rhs.isEmpty else { return false }
+        let rhs = trimmed.lowercased()
         switch self {
         case .contains: return lhs.contains(rhs)
         case .startsWith: return lhs.hasPrefix(rhs)
         case .endsWith: return lhs.hasSuffix(rhs)
         case .equals: return lhs == rhs
+        case .notEquals: return lhs != rhs
+        case .matches:
+            guard let regex = try? NSRegularExpression(pattern: trimmed, options: [.caseInsensitive]) else { return false }
+            let range = NSRange(value.startIndex..<value.endIndex, in: value)
+            return regex.firstMatch(in: value, options: [], range: range) != nil
+        }
+    }
+}
+
+enum GroupRuleMatchMode: String, CaseIterable, Identifiable, Codable, Sendable {
+    case any = "Any"
+    case all = "All"
+    case none = "None"
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .any: String(localized: "Any")
+        case .all: String(localized: "All")
+        case .none: String(localized: "None")
+        }
+    }
+
+    func evaluate(_ results: [Bool]) -> Bool {
+        guard !results.isEmpty else { return false }
+        switch self {
+        case .any: return results.contains(true)
+        case .all: return results.allSatisfy { $0 }
+        case .none: return !results.contains(true)
         }
     }
 }
@@ -247,13 +415,35 @@ struct GroupAutoAssignRule: Identifiable, Codable, Hashable, Sendable {
     var op: GroupRuleOperator = .contains
     var value: String = ""
 
-    func matches(name: String, trackers: [String]) -> Bool {
+    func matches(name: String, trackers: [String], comment: String = "", files: [String] = []) -> Bool {
         switch field {
         case .name:
             return op.matches(value: name, pattern: value)
+        case .comment:
+            return op.matches(value: comment, pattern: value)
+        case .anyFile:
+            if op == .notEquals {
+                return !files.isEmpty && files.allSatisfy { op.matches(value: $0, pattern: value) }
+            }
+            return files.contains { op.matches(value: $0, pattern: value) }
         case .tracker:
+            if op == .notEquals {
+                return !trackers.isEmpty && trackers.allSatisfy { op.matches(value: $0, pattern: value) }
+            }
             return trackers.contains { op.matches(value: $0, pattern: value) }
         }
+    }
+}
+
+struct GroupRuleGroup: Identifiable, Codable, Hashable, Sendable {
+    var id: UUID = UUID()
+    var matchMode: GroupRuleMatchMode = .all
+    var rules: [GroupAutoAssignRule] = [GroupAutoAssignRule()]
+
+    func matches(name: String, trackers: [String], comment: String = "", files: [String] = []) -> Bool {
+        let active = rules.filter { !$0.value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        guard !active.isEmpty else { return false }
+        return matchMode.evaluate(active.map { $0.matches(name: name, trackers: trackers, comment: comment, files: files) })
     }
 }
 
@@ -261,19 +451,95 @@ struct TransferGroup: Identifiable, Codable, Hashable, Sendable {
     var id: UUID = UUID()
     var name: String
     var colorPreset: GroupColorPreset
+    var customColor: GroupColorRGBA? = nil
     var usesCustomSubfolder: Bool = false
     var customSubfolder: String = ""
     var usesAutoAssignRules: Bool = false
     var matchAllRules: Bool = false
+    var matchMode: GroupRuleMatchMode = .any
     var rules: [GroupAutoAssignRule] = []
+    var subGroups: [GroupRuleGroup] = []
 
-    func matchesAutoAssign(name: String, trackers: [String]) -> Bool {
-        guard usesAutoAssignRules, !rules.isEmpty else { return false }
-        if matchAllRules {
-            return rules.allSatisfy { $0.matches(name: name, trackers: trackers) }
-        } else {
-            return rules.contains { $0.matches(name: name, trackers: trackers) }
+    var displayColor: Color {
+        customColor?.color ?? colorPreset.color
+    }
+
+    var effectiveRuleCount: Int {
+        rules.count + subGroups.reduce(0) { $0 + $1.rules.count }
+    }
+
+    init(
+        id: UUID = UUID(),
+        name: String,
+        colorPreset: GroupColorPreset,
+        customColor: GroupColorRGBA? = nil,
+        usesCustomSubfolder: Bool = false,
+        customSubfolder: String = "",
+        usesAutoAssignRules: Bool = false,
+        matchAllRules: Bool = false,
+        matchMode: GroupRuleMatchMode = .any,
+        rules: [GroupAutoAssignRule] = [],
+        subGroups: [GroupRuleGroup] = []
+    ) {
+        self.id = id
+        self.name = name
+        self.colorPreset = colorPreset
+        self.customColor = customColor
+        self.usesCustomSubfolder = usesCustomSubfolder
+        self.customSubfolder = customSubfolder
+        self.usesAutoAssignRules = usesAutoAssignRules
+        let resolvedMode: GroupRuleMatchMode = (matchMode == .any && matchAllRules) ? .all : matchMode
+        self.matchMode = resolvedMode
+        self.matchAllRules = resolvedMode == .all
+        self.rules = rules
+        self.subGroups = subGroups
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, colorPreset, customColor, usesCustomSubfolder, customSubfolder
+        case usesAutoAssignRules, matchAllRules, matchMode, rules, subGroups
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        name = try c.decode(String.self, forKey: .name)
+        colorPreset = try c.decode(GroupColorPreset.self, forKey: .colorPreset)
+        customColor = try c.decodeIfPresent(GroupColorRGBA.self, forKey: .customColor)
+        usesCustomSubfolder = try c.decodeIfPresent(Bool.self, forKey: .usesCustomSubfolder) ?? false
+        customSubfolder = try c.decodeIfPresent(String.self, forKey: .customSubfolder) ?? ""
+        usesAutoAssignRules = try c.decodeIfPresent(Bool.self, forKey: .usesAutoAssignRules) ?? false
+        let legacyAll = try c.decodeIfPresent(Bool.self, forKey: .matchAllRules) ?? false
+        matchMode = try c.decodeIfPresent(GroupRuleMatchMode.self, forKey: .matchMode) ?? (legacyAll ? .all : .any)
+        matchAllRules = matchMode == .all
+        rules = try c.decodeIfPresent([GroupAutoAssignRule].self, forKey: .rules) ?? []
+        subGroups = try c.decodeIfPresent([GroupRuleGroup].self, forKey: .subGroups) ?? []
+    }
+
+    func matchesAutoAssign(
+        name: String,
+        trackers: [String],
+        comment: String = "",
+        files: [String] = [],
+        hasMetadata: Bool = true
+    ) -> Bool {
+        guard usesAutoAssignRules else { return false }
+        let activeTop = rules.filter { !$0.value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        let activeSubRules = subGroups.flatMap { group in
+            group.rules.filter { !$0.value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         }
+        // Magnets without metadata have no files or comment yet; wait until metadata arrives before matching rules that inspect them.
+        if !hasMetadata && (activeTop + activeSubRules).contains(where: { $0.field == .anyFile || $0.field == .comment }) {
+            return false
+        }
+        var results = activeTop.map { $0.matches(name: name, trackers: trackers, comment: comment, files: files) }
+        for sub in subGroups where !sub.rules.isEmpty {
+            let active = sub.rules.filter { !$0.value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+            if !active.isEmpty {
+                results.append(sub.matches(name: name, trackers: trackers, comment: comment, files: files))
+            }
+        }
+        return matchMode.evaluate(results)
     }
 }
 
@@ -555,7 +821,7 @@ struct TorrentItem: Identifiable, Hashable, Sendable {
         case .checkWait, .checking:
             return TransmissionTheme.checkingYellow
         case .downloadWait, .downloading:
-            return TransmissionTheme.downloadingBlue
+            return hasMetadata ? TransmissionTheme.downloadingBlue : TransmissionTheme.magnetRed
         case .seedWait, .seeding:
             return seedRatioPercentDone < 1.0 && ratioMode != 2
                 ? TransmissionTheme.ratioSeedLightGreen
@@ -1397,6 +1663,7 @@ struct SessionSettingsModel: Equatable, Sendable {
     var peerLimitPerTorrent: Int = 50
     var dhtEnabled: Bool = true
     var pexEnabled: Bool = true
+    var lpdEnabled: Bool = false
     var utpEnabled: Bool = true
     var prefersTCP: Bool = false
 
@@ -1536,6 +1803,8 @@ struct PendingTorrentAdd: Identifiable, Sendable {
     /// The match in a feed that this came from, and the group its rule chose.
     var feedMatchID: String?
     var suggestedGroupID: UUID?
+    /// Security-scoped watch folder holding `sourceFileURL`, if imported from an external watch folder.
+    var watchFolder: CopyFolder? = nil
 
     struct PendingTorrentFile: Identifiable, Hashable, Sendable {
         let id: Int

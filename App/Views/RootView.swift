@@ -437,8 +437,8 @@ struct GlobalSpeedAccessoryBar: View {
                 }
                 if showsCount {
                     Spacer(minLength: 4)
-                    Text(store.transferCountSummary)
-                        .font(.caption2)
+                    Text(store.statusBarMetricText)
+                        .font(.caption2.monospacedDigit())
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .fixedSize()
@@ -447,6 +447,14 @@ struct GlobalSpeedAccessoryBar: View {
                 Text(showsCount ? store.activitySummary : store.activityState)
                     .font(.caption.weight(.semibold))
                     .lineLimit(1)
+                if showsCount {
+                    Spacer(minLength: 4)
+                    Text(store.statusBarMetricText)
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .fixedSize()
+                }
             }
         }
     }
@@ -541,6 +549,16 @@ private struct GlobalQuickOptionsSheet: View {
                     if store.settings.idleLimited {
                         Stepper("\(store.settings.idleLimitMinutes) min", value: $store.editableSettings.idleLimitMinutes, in: 1...10_080, step: 5)
                     }
+                }
+
+                Section("Status Bar") {
+                    Picker("Show", selection: $store.statusBarMetric) {
+                        ForEach(StatusBarMetric.allCases) { metric in
+                            Text(metric.title).tag(metric)
+                        }
+                    }
+                    LabeledContent(store.statusBarMetric.title, value: store.statusBarMetricText)
+                        .monospacedDigit()
                 }
             }
             .navigationTitle("Speed Limits")

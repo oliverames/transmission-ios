@@ -3,8 +3,17 @@ import SwiftUI
 struct TransfersSettingsView: View {
     @Environment(TransmissionStore.self) private var store
     @State private var isAddingTrackers = false
+    @State private var isChoosingWatchFolder = false
+    @State private var watchFolderError: String?
 
     private static let gigabyte: UInt64 = 1_000_000_000
+
+    private var incompleteFolderBinding: Binding<String?> {
+        Binding(
+            get: { store.incompleteSubfolder },
+            set: { store.setIncompleteSubfolder($0) }
+        )
+    }
 
     var body: some View {
         @Bindable var store = store
@@ -14,10 +23,15 @@ struct TransfersSettingsView: View {
                 Toggle("Show Options for Torrent Files", isOn: $store.showAddOptionsSheet)
                 if store.showAddOptionsSheet {
                     Toggle("Only With Several Files", isOn: $store.showAddOptionsOnlyForSeveralFiles)
+                    Toggle("Only When Adding Manually", isOn: $store.showAddOptionsOnlyWhenManual)
                 }
                 Toggle("Show Options for Magnet Links", isOn: $store.showAddOptionsForMagnets)
                 Toggle("Start Added Transfers Automatically", isOn: $store.editableSettings.startAddedTorrents)
                 Toggle("Delete .torrent File After Adding", isOn: $store.trashSourceTorrentAfterAdd)
+            }
+
+            if !store.isServer {
+                watchFolderSection
             }
 
             if store.isServer {
@@ -34,6 +48,43 @@ struct TransfersSettingsView: View {
             Section {
                 Toggle("Append .part to Incomplete Files", isOn: $store.editableSettings.renamePartialFiles)
                 Toggle("Use Incomplete Folder", isOn: $store.editableSettings.incompleteDirEnabled)
+                if store.settings.incompleteDirEnabled {
+                    if store.isServer {
+                        CommittedTextField(String(localized: "Incomplete Folder on the Server"), text: $store.editableSettings.incompleteDir)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                    } else {
+                        NavigationLink {
+                            Form {
+                                Section {
+                                    Button {
+                                        store.setIncompleteSubfolder(nil)
+                                    } label: {
+                                        HStack {
+                                            Text("Default (.incomplete)")
+                                            Spacer()
+                                            if store.incompleteSubfolder == nil {
+                                                Image(systemName: "checkmark")
+                                                    .fontWeight(.semibold)
+                                                    .foregroundStyle(.tint)
+                                            }
+                                        }
+                                    }
+                                    .foregroundStyle(.primary)
+                                }
+                                FolderChoices(selection: incompleteFolderBinding, includesRoot: false)
+                            }
+                            .navigationTitle("Incomplete Folder")
+                            .navigationBarTitleDisplayMode(.inline)
+                        } label: {
+                            LabeledContent(
+                                "Incomplete Folder",
+                                value: store.incompleteSubfolder.map { DownloadFolders.Folder(path: $0).name }
+                                    ?? String(localized: "Default (.incomplete)")
+                            )
+                        }
+                    }
+                }
                 if !store.isServer { Toggle("Verify Data on Completion", isOn: $store.editableSettings.verifyOnCompletion) }
             } footer: {
                 if !store.isServer { Text("Verifying checks each finished download on this device again before it seeds or is copied.") }
@@ -92,6 +143,59 @@ struct TransfersSettingsView: View {
             }
         }
         .settingsPageTitle(.transfers)
+        .fileImporter(isPresented: $isChoosingWatchFolder, allowedContentTypes: [.folder]) { result in
+            do {
+                let url = try result.get()
+                guard store.downloadFolders.path(of: url.path) == nil else {
+                    watchFolderError = String(localized: "Choose a folder outside Transmission's Downloads folder, or use Transmission / Watch.")
+                    return
+                }
+                store.watchFolderLocation = .external(try CopyFolder(url: url))
+            } catch {
+                watchFolderError = error.localizedDescription
+            }
+        }
+        .alert("This Folder Can't Be Watched", item: $watchFolderError) { _ in
+            Button("OK", role: .cancel) {}
+        } message: { Text($0) }
+    }
+
+    @ViewBuilder
+    private var watchFolderSection: some View {
+        @Bindable var store = store
+
+        Section {
+            Toggle("Watch for Torrent Files", isOn: $store.watchFolderEnabled)
+            if store.watchFolderEnabled {
+                LabeledContent("Watched Folder") {
+                    Menu {
+                        Button("Transmission / Watch", systemImage: "folder") {
+                            store.watchFolderLocation = .builtIn
+                        }
+                        Button("Choose Another Folder…", systemImage: "folder.badge.plus") {
+                            isChoosingWatchFolder = true
+                        }
+                    } label: {
+                        Text(store.watchFolderLocation.isExternal ? store.watchFolderLocation.name : "Transmission / Watch")
+                    }
+                }
+                Button("Check Folder Now") {
+                    store.scanWatchFolder()
+                }
+            }
+        } header: {
+            Text("Auto Add")
+        } footer: {
+            if store.watchFolderEnabled {
+                if store.watchFolderLocation.isExternal {
+                    Text("New .torrent files placed in \"\(store.watchFolderLocation.name)\" are added when Transmission is open.")
+                } else {
+                    Text("Drop .torrent files into Transmission / Watch in the Files app under On My \(UIDevice.current.model) to add them automatically.")
+                }
+            } else {
+                Text("Automatically imports .torrent files dropped into a folder in the Files app.")
+            }
+        }
     }
 
     @ViewBuilder

@@ -19,23 +19,29 @@ struct TransferRowView: View {
         VStack(alignment: .leading, spacing: isCompact ? 6 : 9) {
             if stacksDetails {
                 HStack {
-                    statusBadge(groupColor: group?.colorPreset.color)
+                    statusBadge(groupColor: group?.displayColor)
                     Spacer(minLength: 4)
                     playPauseButton
                 }
                 nameAndSize(group: group, isCompact: isCompact)
             } else {
                 HStack(alignment: .top, spacing: 10) {
-                    statusBadge(groupColor: group?.colorPreset.color)
+                    statusBadge(groupColor: group?.displayColor)
                     nameAndSize(group: group, isCompact: isCompact)
                     Spacer(minLength: 4)
                     playPauseButton
                 }
             }
 
-            if store.showPiecesBarInList && item.hasMetadata {
+            if store.listBarStyle == .pieces && item.hasMetadata {
                 MiniPiecesBarView(
                     completeness: store.listPieces[item.id]?.cells ?? [],
+                    tintColor: item.barColor
+                )
+                .frame(height: isCompact ? 6 : 9)
+            } else if store.listBarStyle == .availability && item.hasMetadata {
+                MiniAvailabilityBarView(
+                    availability: store.listAvailability[item.id]?.cells ?? [],
                     tintColor: item.barColor
                 )
                 .frame(height: isCompact ? 6 : 9)
@@ -133,7 +139,7 @@ struct TransferRowView: View {
                     if let group {
                         HStack(spacing: 4) {
                             Circle()
-                                .fill(group.colorPreset.color)
+                                .fill(group.displayColor)
                                 .frame(width: 6, height: 6)
                             Text(group.name)
                                 .font(.caption2.weight(.semibold))
@@ -141,7 +147,7 @@ struct TransferRowView: View {
                         }
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
-                        .background(group.colorPreset.color.opacity(0.12), in: Capsule())
+                        .background(group.displayColor.opacity(0.12), in: Capsule())
                         .fixedSize(horizontal: true, vertical: false)
                     }
                     Group {

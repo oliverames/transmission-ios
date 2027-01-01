@@ -38,6 +38,7 @@ struct TorrentInspectorView: View {
 
     @State private var piecesMode: PiecesDisplayMode = .progress
     @State private var showsPiecesMap = false
+    @State private var showsPeerFlagLegend = false
     @State private var copiedHash = false
     @State private var pendingRemoval: RemovalRequest? = nil
     @State private var isShowingAddTracker = false
@@ -125,7 +126,19 @@ struct TorrentInspectorView: View {
                         TransferMenu(
                             state: store.menuState(for: item),
                             rename: { pendingRename = RenameRequest($0) },
-                            remove: { item in Task { pendingRemoval = await store.removalRequest(for: [item]) } }
+                            remove: { target in
+                                if store.shouldPromptBeforeRemoving([target]) {
+                                    Task { pendingRemoval = await store.removalRequest(for: [target]) }
+                                } else {
+                                    withAnimation(.snappy) { store.removeTorrent(target.id, deleteLocalData: false) }
+                                }
+                            },
+                            removeWithPrompt: { target in
+                                Task { pendingRemoval = await store.removalRequest(for: [target]) }
+                            },
+                            quickLook: { target in
+                                Task { await previewTransfer(target) }
+                            }
                         )
                         .equatable()
                     } label: {
@@ -815,7 +828,44 @@ struct TorrentInspectorView: View {
         }
     }
 
+    private func previewTransfer(_ item: TorrentItem) async {
+        guard let url = store.quickLookURL(for: item) else {
+            store.activeAlertMessage = String(localized: "Nothing of this transfer is ready to preview yet.")
+            return
+        }
+        if QLPreviewController.canPreview(url as NSURL) {
+            previewedFile = PreviewedFile(url: url)
+        } else if let text = await FilePreview.textCopy(of: url) {
+            previewedFile = PreviewedFile(url: text)
+        } else {
+            unshownFile = PreviewedFile(url: url)
+        }
+    }
+
     // MARK: - 3. Peers Tab
+
+    private func sortedPeers(_ peers: [TorrentPeerItem]) -> [TorrentPeerItem] {
+        peers.sorted { lhs, rhs in
+            let asc = store.peerSortAscending
+            func cmp<T: Comparable>(_ a: T, _ b: T) -> Bool {
+                if a == b { return lhs.address.localizedStandardCompare(rhs.address) == .orderedAscending }
+                return asc ? a < b : a > b
+            }
+            func cmpStr(_ a: String, _ b: String) -> Bool {
+                let order = a.localizedStandardCompare(b)
+                if order == .orderedSame { return lhs.address.localizedStandardCompare(rhs.address) == .orderedAscending }
+                return asc ? order == .orderedAscending : order == .orderedDescending
+            }
+            switch store.peerSortOption {
+            case .downloadSpeed: return cmp(lhs.rateToClient, rhs.rateToClient)
+            case .uploadSpeed: return cmp(lhs.rateToPeer, rhs.rateToPeer)
+            case .progress: return cmp(lhs.progress, rhs.progress)
+            case .address: return cmpStr(lhs.address, rhs.address)
+            case .client: return cmpStr(lhs.clientName, rhs.clientName)
+            case .flags: return cmpStr(lhs.flagString, rhs.flagString)
+            }
+        }
+    }
 
     private func peersSection(_ item: TorrentItem) -> some View {
         let webSeeds = details.webSeeds
@@ -849,71 +899,133 @@ struct TorrentInspectorView: View {
                 }
             }
 
-            if let peers = details.peers { infoCard(title: "Connected Peers (\(peers.count))") {
-                if peers.isEmpty {
-                    Text("No connected peers right now.")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                } else {
-                    ForEach(peers) { peer in
-                        VStack(alignment: .leading, spacing: 6) {
-                            HStack(spacing: 6) {
-                                Text(verbatim: "\(peer.address):\(peer.port)")
-                                    .font(.system(.caption, design: .monospaced).weight(.semibold))
-                                if peer.isEncrypted {
-                                    Image(systemName: "lock.fill")
+            if let rawPeers = details.peers {
+                let peers = sortedPeers(rawPeers)
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 10) {
+                        Text("Connected Peers (\(peers.count))")
+                            .font(.subheadline.weight(.semibold))
+                        Spacer()
+                        Button {
+                            withAnimation(.snappy) { showsPeerFlagLegend.toggle() }
+                        } label: {
+                            Image(systemName: showsPeerFlagLegend ? "info.circle.fill" : "info.circle")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Peer Flags Legend")
+
+                        Menu {
+                            ForEach(PeerSortOption.allCases) { option in
+                                MenuChoice(
+                                    option.title,
+                                    subtitle: store.peerSortOption == option
+                                        ? (store.peerSortAscending ? String(localized: "Ascending") : String(localized: "Descending"))
+                                        : nil,
+                                    isSelected: store.peerSortOption == option
+                                ) {
+                                    if store.peerSortOption == option {
+                                        store.peerSortAscending.toggle()
+                                    } else {
+                                        store.peerSortOption = option
+                                        store.peerSortAscending = [.address, .client, .flags].contains(option)
+                                    }
+                                }
+                            }
+                        } label: {
+                            Label(store.peerSortOption.title, systemImage: "arrow.up.arrow.down")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+
+                    if showsPeerFlagLegend {
+                        VStack(alignment: .leading, spacing: 4) {
+                            ForEach(PeerFlagDescription.all) { flag in
+                                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                    Text(flag.code)
+                                        .font(.system(.caption2, design: .monospaced).weight(.bold))
+                                        .frame(width: 18, alignment: .leading)
+                                    Text(flag.meaning)
                                         .font(.caption2)
                                         .foregroundStyle(.secondary)
                                 }
-                                if peer.isUTP {
-                                    Text("µTP")
-                                        .font(.caption2.weight(.semibold))
-                                        .padding(.horizontal, 5)
-                                        .padding(.vertical, 1)
-                                        .background(Color.primary.opacity(0.08), in: Capsule())
-                                }
-                                Spacer()
-                                Text(TRFormat.percent(peer.progress))
-                                    .font(.caption.monospacedDigit().weight(.semibold))
                             }
-
-                            HStack {
-                                Text(peer.clientName)
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                                if !peer.flagString.isEmpty {
-                                    Text(peer.flagString)
-                                        .font(.system(.caption2, design: .monospaced))
-                                        .foregroundStyle(.secondary)
-                                }
-                                Spacer()
-                                if peer.rateToClient > 0 {
-                                    Text(verbatim: "↓ \(TRFormat.compactSpeed(peer.rateToClient))")
-                                        .font(.caption2.monospacedDigit().weight(.semibold))
-                                        .foregroundStyle(TransmissionTheme.downloadingText)
-                                }
-                                if peer.rateToPeer > 0 {
-                                    Text(verbatim: "↑ \(TRFormat.compactSpeed(peer.rateToPeer))")
-                                        .font(.caption2.monospacedDigit().weight(.semibold))
-                                        .foregroundStyle(TransmissionTheme.seedingText)
-                                }
-                            }
-
-                            TransmissionProgressBar(
-                                progress: peer.progress,
-                                color: peer.isSeed ? TransmissionTheme.seedingGreen : TransmissionTheme.downloadingBlue,
-                                isCompact: true
-                            )
                         }
-                        .padding(.vertical, 4)
-                        if peer.id != peers.last?.id {
-                            Divider()
+                        .padding(10)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color(.tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    }
+
+                    if peers.isEmpty {
+                        Text("No connected peers right now.")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    } else {
+                        ForEach(peers) { peer in
+                            VStack(alignment: .leading, spacing: 6) {
+                                HStack(spacing: 6) {
+                                    Text(verbatim: "\(peer.address):\(peer.port)")
+                                        .font(.system(.caption, design: .monospaced).weight(.semibold))
+                                    if peer.isEncrypted {
+                                        Image(systemName: "lock.fill")
+                                            .font(.caption2)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    if peer.isUTP {
+                                        Text("µTP")
+                                            .font(.caption2.weight(.semibold))
+                                            .padding(.horizontal, 5)
+                                            .padding(.vertical, 1)
+                                            .background(Color.primary.opacity(0.08), in: Capsule())
+                                    }
+                                    Spacer()
+                                    Text(TRFormat.percent(peer.progress))
+                                        .font(.caption.monospacedDigit().weight(.semibold))
+                                }
+
+                                HStack {
+                                    Text(peer.clientName)
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                    if !peer.flagString.isEmpty {
+                                        Text(peer.flagString)
+                                            .font(.system(.caption2, design: .monospaced))
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                    if peer.rateToClient > 0 {
+                                        Text(verbatim: "↓ \(TRFormat.compactSpeed(peer.rateToClient))")
+                                            .font(.caption2.monospacedDigit().weight(.semibold))
+                                            .foregroundStyle(TransmissionTheme.downloadingText)
+                                    }
+                                    if peer.rateToPeer > 0 {
+                                        Text(verbatim: "↑ \(TRFormat.compactSpeed(peer.rateToPeer))")
+                                            .font(.caption2.monospacedDigit().weight(.semibold))
+                                            .foregroundStyle(TransmissionTheme.seedingText)
+                                    }
+                                }
+
+                                TransmissionProgressBar(
+                                    progress: peer.progress,
+                                    color: peer.isSeed ? TransmissionTheme.seedingGreen : TransmissionTheme.downloadingBlue,
+                                    isCompact: true
+                                )
+                            }
+                            .padding(.vertical, 4)
+                            if peer.id != peers.last?.id {
+                                Divider()
+                            }
                         }
                     }
                 }
-            } }
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            }
         }
     }
 

@@ -220,11 +220,19 @@ struct AddTorrentOptionsSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Add", systemImage: "checkmark", role: .confirm) {
-                        if lacksSpace { isShortOfSpace = true } else { add() }
+                        if lacksSpace && !store.isAlertSuppressed(.remainingSpace) {
+                            isShortOfSpace = true
+                        } else {
+                            add()
+                        }
                     }
                     .tint(TransmissionTheme.glassTint)
                     .alert("Not enough remaining disk space to download \"\(pending.name)\" completely.", isPresented: $isShortOfSpace) {
                         Button("Download Anyway") { add() }
+                        Button("Download Anyway and Don't Ask Again") {
+                            store.suppressAlert(.remainingSpace)
+                            add()
+                        }
                         Button("Cancel", role: .cancel) {}
                     } message: {
                         Text("Free some space, or choose fewer files. The transfer stops when the space runs out.")

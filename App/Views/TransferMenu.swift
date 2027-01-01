@@ -12,6 +12,8 @@ struct TransferMenu: View, Equatable {
         let canAskTracker: Bool
         let isComplete: Bool
         let hasMetadata: Bool
+        let hasLocalData: Bool
+        let promptsBeforeRemoving: Bool
         let isChecking: Bool
         let priority: TorrentPriorityLevel
         let groupID: UUID?
@@ -21,6 +23,8 @@ struct TransferMenu: View, Equatable {
     let state: State
     let rename: (TorrentItem) -> Void
     let remove: (TorrentItem) -> Void
+    var removeWithPrompt: ((TorrentItem) -> Void)? = nil
+    var quickLook: ((TorrentItem) -> Void)? = nil
 
     @Environment(TransmissionStore.self) private var store
     @Environment(\.openURL) private var openURL
@@ -40,6 +44,13 @@ struct TransferMenu: View, Equatable {
                 if let item, let url = store.filesAppURL(for: item) { openURL(url) }
             }
             .disabled(!state.hasMetadata)
+
+            if let quickLook {
+                Button("Quick Look", systemImage: "eye") {
+                    if let item { quickLook(item) }
+                }
+                .disabled(!state.hasMetadata || !state.hasLocalData)
+            }
         }
 
         Divider()
@@ -52,7 +63,7 @@ struct TransferMenu: View, Equatable {
             Menu("Group", systemImage: "tag") {
                 MenuChoice(String(localized: "None", comment: "No group."), isSelected: state.groupID == nil) { setGroup(nil) }
                 ForEach(state.groups) { group in
-                    MenuChoice(group.name, color: group.colorPreset.color, isSelected: state.groupID == group.id) {
+                    MenuChoice(group.name, color: group.displayColor, isSelected: state.groupID == group.id) {
                         setGroup(group.id)
                     }
                 }
@@ -95,7 +106,16 @@ struct TransferMenu: View, Equatable {
 
         Divider()
 
-        Button("Remove…", systemImage: "trash", role: .destructive) { if let item { remove(item) } }
+        if state.promptsBeforeRemoving {
+            Button("Remove…", systemImage: "trash", role: .destructive) { if let item { remove(item) } }
+        } else {
+            Button("Remove", systemImage: "trash", role: .destructive) { if let item { remove(item) } }
+            if let removeWithPrompt, state.hasLocalData {
+                Button("Remove and Delete Files…", systemImage: "trash.fill", role: .destructive) {
+                    if let item { removeWithPrompt(item) }
+                }
+            }
+        }
     }
 
     private func setGroup(_ id: UUID?) {
@@ -127,6 +147,8 @@ extension TransmissionStore {
             id: item.id, isActive: item.status.isActive,
             canResumeNow: [.downloadWait, .seedWait, .stopped].contains(item.status),
             canAskTracker: item.canManualAnnounce, isComplete: item.isComplete, hasMetadata: item.hasMetadata,
+            hasLocalData: item.haveValid + item.haveUnchecked > 0,
+            promptsBeforeRemoving: shouldPromptBeforeRemoving([item]),
             isChecking: isChecking, priority: item.priority, groupID: group(for: item)?.id, groups: groups
         )
     }

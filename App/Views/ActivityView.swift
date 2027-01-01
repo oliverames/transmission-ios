@@ -18,11 +18,19 @@ struct ActivityView: View {
             if !store.isServer {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Reset Statistics", systemImage: "arrow.counterclockwise", role: .destructive) {
-                        isConfirmingResetStats = true
+                        if store.isAlertSuppressed(.resetStats) {
+                            store.resetStats()
+                        } else {
+                            isConfirmingResetStats = true
+                        }
                     }
                     .tint(TransmissionTheme.glassTint)
                     .confirmationDialog("Reset Statistics?", isPresented: $isConfirmingResetStats, titleVisibility: .visible) {
                         Button("Reset", role: .destructive) { store.resetStats() }
+                        Button("Reset and Don't Ask Again", role: .destructive) {
+                            store.suppressAlert(.resetStats)
+                            store.resetStats()
+                        }
                         Button("Cancel", role: .cancel) {}
                     } message: {
                         Text("This clears the totals for all sessions: downloaded, uploaded and running time. It can't be undone.")

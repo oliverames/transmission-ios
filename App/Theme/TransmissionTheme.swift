@@ -16,6 +16,7 @@ enum TransmissionTheme {
 
     /// Classic Transmission progress bar colors (matching macosx/ProgressGradients.mm).
     static let downloadingBlue = Color(red: 0.22, green: 0.56, blue: 0.96)
+    static let magnetRed = Color(red: 0.84, green: 0.28, blue: 0.34)
     static let seedingGreen = Color(red: 0.24, green: 0.78, blue: 0.34)
     static let ratioSeedLightGreen = Color(red: 0.44, green: 0.87, blue: 0.48)
     static let checkingYellow = Color(red: 0.91, green: 0.72, blue: 0.14)

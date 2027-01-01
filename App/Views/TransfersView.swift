@@ -1,3 +1,4 @@
+import QuickLook
 import SwiftUI
 
 struct TransfersView: View {
@@ -13,6 +14,8 @@ struct TransfersView: View {
     @State private var pendingRemoval: RemovalRequest? = nil
     @State private var pendingRename: RenameRequest? = nil
     @State private var isConfirmingCleanup = false
+    @State private var isShowingBatchInspector = false
+    @State private var previewedURL: URL? = nil
 
     var body: some View {
         @Bindable var store = store
@@ -148,7 +151,11 @@ struct TransfersView: View {
                     }
 
                     Button {
-                        isConfirmingCleanup = true
+                        if store.isAlertSuppressed(.removeCompleted) {
+                            removeAllCompleted()
+                        } else {
+                            isConfirmingCleanup = true
+                        }
                     } label: {
                         Label("Remove All Completed From List…", systemImage: "checkmark.circle.badge.xmark")
                     }
@@ -165,12 +172,24 @@ struct TransfersView: View {
                         )
                     }
 
+                    Menu {
+                        ForEach(ListBarStyle.allCases) { style in
+                            MenuChoice(style.title, isSelected: store.listBarStyle == style) {
+                                store.listBarStyle = style
+                            }
+                        }
+                    } label: {
+                        Label("Progress Bar", systemImage: "square.grid.3x1.below.line.grid.1x2")
+                    }
+
                     Button {
-                        store.showPiecesBarInList.toggle()
+                        withAnimation(.snappy) {
+                            store.useGroupsInList.toggle()
+                        }
                     } label: {
                         Label(
-                            store.showPiecesBarInList ? "Show Standard Progress Bar" : "Show Pieces Bar",
-                            systemImage: "square.grid.3x1.below.line.grid.1x2"
+                            store.useGroupsInList ? "Ungroup Transfers" : "Use Groups",
+                            systemImage: "pin"
                         )
                     }
                 } label: {
@@ -182,16 +201,33 @@ struct TransfersView: View {
         }
         .modifier(RenameAlert(request: $pendingRename))
         .focusedSceneValue(\.selectedTransferIDs, isSelecting ? selectedIDs : nil)
+        .sheet(isPresented: $isShowingBatchInspector) {
+            BatchInspectorSheet(ids: Array(selectedIDs))
+        }
+        .fullScreenCover(
+            isPresented: Binding(get: { previewedURL != nil }, set: { if !$0 { previewedURL = nil } }),
+            onDismiss: FilePreview.removeTextCopies
+        ) {
+            if let previewedURL {
+                FilePreview(url: previewedURL).ignoresSafeArea()
+            }
+        }
         .alert("Remove \(store.completedTransfers.count) completed transfers from the list?", isPresented: $isConfirmingCleanup) {
-            Button("Remove From List") {
-                let ids = store.completedTransfers.map(\.id)
-                withAnimation(.snappy) {
-                    store.together { for id in ids { store.removeTorrent(id, deleteLocalData: false) } }
-                }
+            Button("Remove From List") { removeAllCompleted() }
+            Button("Remove and Don't Ask Again") {
+                store.suppressAlert(.removeCompleted)
+                removeAllCompleted()
             }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("Their files stay where they are. Transfers that are still seeding stay in the list.")
+        }
+    }
+
+    private func removeAllCompleted() {
+        let ids = store.completedTransfers.map(\.id)
+        withAnimation(.snappy) {
+            store.together { for id in ids { store.removeTorrent(id, deleteLocalData: false) } }
         }
     }
 
@@ -270,7 +306,7 @@ struct TransfersView: View {
 
     private var transfersScrollView: some View {
         let items = store.filteredTorrents
-        let canReorder = store.sortOption == .queueOrder && store.sortAscending && !store.isFiltered && store.searchText.isEmpty && !isSelecting
+        let canReorder = !store.useGroupsInList && store.sortOption == .queueOrder && store.sortAscending && !store.isFiltered && store.searchText.isEmpty && !isSelecting
 
         let added = items.first { $0.id == store.addedTorrentID }?.id
 
@@ -309,15 +345,27 @@ struct TransfersView: View {
                             .padding(.horizontal, 16)
                     }
 
-                    if let groupID = store.selectedGroupFilter,
+                    if case .group(let groupID) = store.groupFilter,
                        let group = store.groups.first(where: { $0.id == groupID }) {
                         HStack {
                             Label("Group: \(group.name)", systemImage: "circle.fill")
                                 .font(.caption.weight(.semibold))
-                                .foregroundStyle(group.colorPreset.color)
+                                .foregroundStyle(group.displayColor)
                             Spacer()
                             Button("Clear") {
-                                store.selectedGroupFilter = nil
+                                store.groupFilter = .all
+                            }
+                            .font(.caption.weight(.semibold))
+                        }
+                        .padding(.horizontal, 18)
+                    } else if store.groupFilter == .none {
+                        HStack {
+                            Label("Group: None", systemImage: "circle")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Button("Clear") {
+                                store.groupFilter = .all
                             }
                             .font(.caption.weight(.semibold))
                         }
@@ -363,51 +411,31 @@ struct TransfersView: View {
                             }
                         }
                         .padding(.top, 48)
+                    } else if store.useGroupsInList {
+                        LazyVStack(spacing: 10) {
+                            ForEach(store.groupedFilteredTorrents) { section in
+                                TransferGroupSectionHeader(
+                                    section: section,
+                                    isCollapsed: store.collapsedGroupSectionIDs.contains(section.id)
+                                ) {
+                                    withAnimation(.snappy) {
+                                        store.collapsedGroupSectionIDs.formSymmetricDifference([section.id])
+                                    }
+                                }
+                                if !store.collapsedGroupSectionIDs.contains(section.id) {
+                                    ForEach(section.items) { item in
+                                        transferRow(for: item)
+                                    }
+                                }
+                            }
+                        }
+                        .dropsTransfers()
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, isSelecting ? 84 : 24)
                     } else {
                         LazyVStack(spacing: 10) {
                             ForEach(items) { item in
-                                rowContainer(for: item)
-                                    .swipeActions(edge: .leading, allowsFullSwipe: true) {
-                                        Button {
-                                            store.togglePlayPause(item)
-                                        } label: {
-                                            Label(
-                                                item.status.isActive ? "Pause" : "Resume",
-                                                systemImage: item.status.isActive ? "pause.fill" : "play.fill"
-                                            )
-                                        }
-                                        .tint(item.status.isActive ? .orange : TransmissionTheme.downloadingBlue)
-
-                                        Button {
-                                            store.verifyTorrent(item.id)
-                                        } label: {
-                                            Label("Verify", systemImage: "checkmark.shield")
-                                        }
-                                        .tint(TransmissionTheme.checkingYellow)
-                                    }
-                                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                                        Button(role: .destructive) {
-                                            askAboutRemoving([item])
-                                        } label: {
-                                            Label("Remove", systemImage: "trash")
-                                        }
-
-                                        Button {
-                                            store.reannounceTorrent(item.id)
-                                        } label: {
-                                            Label("Update Tracker", systemImage: "antenna.radiowaves.left.and.right")
-                                        }
-                                        .tint(.indigo)
-                                        .disabled(!item.canManualAnnounce)
-                                    }
-                                    .contextMenu { menu(for: item) }
-                                    .overlay {
-                                        if !isSelecting, pendingRemoval?.ids == [item.id] {
-                                            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                                                .strokeBorder(TransmissionTheme.errorRed, lineWidth: 2)
-                                        }
-                                    }
-                                    .removalQuestion(isSelecting ? .constant(nil) : removal(of: [item.id]))
+                                transferRow(for: item)
                             }
                             .reorderable()
                         }
@@ -487,16 +515,88 @@ struct TransfersView: View {
         }
     }
 
+    private func transferRow(for item: TorrentItem) -> some View {
+        rowContainer(for: item)
+            .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                Button {
+                    store.togglePlayPause(item)
+                } label: {
+                    Label(
+                        item.status.isActive ? "Pause" : "Resume",
+                        systemImage: item.status.isActive ? "pause.fill" : "play.fill"
+                    )
+                }
+                .tint(item.status.isActive ? .orange : TransmissionTheme.downloadingBlue)
+
+                Button {
+                    store.verifyTorrent(item.id)
+                } label: {
+                    Label("Verify", systemImage: "checkmark.shield")
+                }
+                .tint(TransmissionTheme.checkingYellow)
+            }
+            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                Button(role: .destructive) {
+                    askAboutRemoving([item])
+                } label: {
+                    Label("Remove", systemImage: "trash")
+                }
+
+                Button {
+                    store.reannounceTorrent(item.id)
+                } label: {
+                    Label("Update Tracker", systemImage: "antenna.radiowaves.left.and.right")
+                }
+                .tint(.indigo)
+                .disabled(!item.canManualAnnounce)
+            }
+            .contextMenu { menu(for: item) }
+            .overlay {
+                if !isSelecting, pendingRemoval?.ids == [item.id] {
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .strokeBorder(TransmissionTheme.errorRed, lineWidth: 2)
+                }
+            }
+            .removalQuestion(isSelecting ? .constant(nil) : removal(of: [item.id]))
+    }
+
     private func menu(for item: TorrentItem) -> some View {
         TransferMenu(
             state: store.menuState(for: item),
             rename: { pendingRename = RenameRequest($0) },
-            remove: { askAboutRemoving([$0]) }
+            remove: { askAboutRemoving([$0]) },
+            removeWithPrompt: { askAboutRemoving([$0], forcePrompt: true) },
+            quickLook: { previewTransfer($0) }
         )
         .equatable()
     }
 
-    private func askAboutRemoving(_ items: [TorrentItem]) {
+    private func previewTransfer(_ item: TorrentItem) {
+        guard let url = store.quickLookURL(for: item) else {
+            store.activeAlertMessage = String(localized: "Nothing of this transfer is ready to preview yet.")
+            return
+        }
+        Task {
+            if QLPreviewController.canPreview(url as NSURL) {
+                previewedURL = url
+            } else if let copy = await FilePreview.textCopy(of: url) {
+                previewedURL = copy
+            } else {
+                store.activeAlertMessage = String(localized: "iOS can't preview this file directly. Open the transfer's Files tab to share or play it.")
+            }
+        }
+    }
+
+    private func askAboutRemoving(_ items: [TorrentItem], forcePrompt: Bool = false) {
+        guard forcePrompt || store.shouldPromptBeforeRemoving(items) else {
+            withAnimation(.snappy) {
+                store.together {
+                    for item in items { store.removeTorrent(item.id, deleteLocalData: false) }
+                }
+                if isSelecting { setSelecting(false) }
+            }
+            return
+        }
         Task { pendingRemoval = await store.removalRequest(for: items) }
     }
 
@@ -510,12 +610,12 @@ struct TransfersView: View {
 
     private var multiSelectActionBar: some View {
         GlassEffectContainer(spacing: 10) {
-            HStack(spacing: 4) {
+            HStack(spacing: 2) {
                 Button {
                     store.startTorrents(Array(selectedIDs))
                 } label: {
                     Image(systemName: "play.fill")
-                        .frame(width: 44, height: 44)
+                        .frame(width: 40, height: 44)
                         .contentShape(Rectangle())
                 }
                 .accessibilityLabel("Resume Selected")
@@ -524,7 +624,7 @@ struct TransfersView: View {
                     store.together { for id in selectedIDs { store.stopTorrent(id) } }
                 } label: {
                     Image(systemName: "pause.fill")
-                        .frame(width: 44, height: 44)
+                        .frame(width: 40, height: 44)
                         .contentShape(Rectangle())
                 }
                 .accessibilityLabel("Pause Selected")
@@ -533,7 +633,7 @@ struct TransfersView: View {
                     store.together { for id in selectedIDs { store.verifyTorrent(id) } }
                 } label: {
                     Image(systemName: "checkmark.shield")
-                        .frame(width: 44, height: 44)
+                        .frame(width: 40, height: 44)
                         .contentShape(Rectangle())
                 }
                 .accessibilityLabel("Verify Selected")
@@ -542,30 +642,45 @@ struct TransfersView: View {
                     store.requestMove(Array(selectedIDs))
                 } label: {
                     Image(systemName: "arrow.right.doc.on.clipboard")
-                        .frame(width: 44, height: 44)
+                        .frame(width: 40, height: 44)
                         .contentShape(Rectangle())
                 }
                 .accessibilityLabel("Move Selected Data Files")
 
-                Spacer()
+                Button {
+                    isShowingBatchInspector = true
+                } label: {
+                    Image(systemName: "info.circle")
+                        .frame(width: 40, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("Inspect Selected Transfers")
 
-                Text("\(selectedIDs.count) selected")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                Spacer(minLength: 4)
 
-                Spacer()
+                ViewThatFits(in: .horizontal) {
+                    Text("\(selectedIDs.count) selected")
+                        .fixedSize()
+                    Text(selectedIDs.count.formatted())
+                        .fixedSize()
+                }
+                .font(.caption.monospacedDigit().weight(.semibold))
+                .foregroundStyle(.secondary)
+                .accessibilityLabel("\(selectedIDs.count) selected")
+
+                Spacer(minLength: 4)
 
                 Button(role: .destructive) {
                     askAboutRemoving(store.torrents.filter { selectedIDs.contains($0.id) })
                 } label: {
                     Image(systemName: "trash")
-                        .frame(width: 44, height: 44)
+                        .frame(width: 40, height: 44)
                         .contentShape(Rectangle())
                 }
                 .accessibilityLabel("Remove Selected")
                 .removalQuestion($pendingRemoval) { setSelecting(false) }
             }
-            .padding(.horizontal, 10)
+            .padding(.horizontal, 8)
             .padding(.vertical, 4)
             .tint(TransmissionTheme.glassTint)
             .glassEffect(.regular.interactive(), in: .capsule)
@@ -743,12 +858,15 @@ private struct SortAndFilterMenu: View, Equatable {
 
             if !store.groups.isEmpty {
                 Section("Group Filter") {
-                    MenuChoice(String(localized: "All Groups"), isSelected: store.selectedGroupFilter == nil) {
-                        store.selectedGroupFilter = nil
+                    MenuChoice(String(localized: "All Groups"), isSelected: store.groupFilter == .all) {
+                        store.groupFilter = .all
+                    }
+                    MenuChoice(String(localized: "None", comment: "Ungrouped transfers."), isSelected: store.groupFilter == .none) {
+                        store.groupFilter = .none
                     }
                     ForEach(store.groups) { group in
-                        MenuChoice(group.name, color: group.colorPreset.color, isSelected: store.selectedGroupFilter == group.id) {
-                            store.selectedGroupFilter = group.id
+                        MenuChoice(group.name, color: group.displayColor, isSelected: store.groupFilter == .group(group.id)) {
+                            store.groupFilter = .group(group.id)
                         }
                     }
                 }
@@ -811,5 +929,65 @@ private struct PauseNote: View {
         }
         .padding(14)
         .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 18))
+    }
+}
+
+/// Collapsible section header for Mac-style "Use Groups" view in the transfer list.
+private struct TransferGroupSectionHeader: View {
+    let section: TransferGroupSection
+    let isCollapsed: Bool
+    let toggle: () -> Void
+
+    var body: some View {
+        Button(action: toggle) {
+            HStack(spacing: 8) {
+                Circle()
+                    .fill(section.group?.displayColor ?? Color.secondary.opacity(0.45))
+                    .frame(width: 9, height: 9)
+
+                Text(section.title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+
+                Text(section.items.count.formatted())
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 1)
+                    .background(Color.primary.opacity(0.07), in: Capsule())
+
+                Spacer(minLength: 4)
+
+                if section.downloadSpeed > 0 || section.uploadSpeed > 0 {
+                    HStack(spacing: 6) {
+                        if section.downloadSpeed > 0 {
+                            Text("↓ \(TRFormat.compactSpeed(section.downloadSpeed))")
+                                .foregroundStyle(TransmissionTheme.downloadingText)
+                        }
+                        if section.uploadSpeed > 0 {
+                            Text("↑ \(TRFormat.compactSpeed(section.uploadSpeed))")
+                                .foregroundStyle(TransmissionTheme.seedingText)
+                        }
+                    }
+                    .font(.caption2.monospacedDigit().weight(.semibold))
+                } else if section.ratio >= 0 {
+                    Text("Ratio \(TRFormat.ratio(section.ratio))")
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+
+                Image(systemName: "chevron.down")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+                    .rotationEffect(.degrees(isCollapsed ? -90 : 0))
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(section.title), \(section.items.count) transfers")
+        .accessibilityValue(isCollapsed ? "Collapsed" : "Expanded")
     }
 }

@@ -28,6 +28,39 @@ struct ListPieces: Equatable, Sendable {
     let cells: [Float]
 }
 
+/// A transfer's availability bar in the list, refreshed when its progress or connected peers change.
+struct ListAvailability: Equatable, Sendable {
+    static let cellCount = 72
+
+    let stateKey: String
+    let cells: [Int8]
+}
+
+/// A group section shown when the transfer list is grouped by Transfer Group.
+struct TransferGroupSection: Identifiable {
+    let id: String
+    let group: TransferGroup?
+    let items: [TorrentItem]
+
+    var title: String { group?.name ?? String(localized: "No Group") }
+
+    var ratio: Double {
+        let downloaded = items.reduce(UInt64(0)) { $0 + $1.downloadedEver }
+        let uploaded = items.reduce(UInt64(0)) { $0 + $1.uploadedEver }
+        guard downloaded > 0 else { return uploaded > 0 ? -2 : -1 }
+        return Double(uploaded) / Double(downloaded)
+    }
+
+    var downloadSpeed: UInt64 { items.reduce(0) { $0 + $1.downloadSpeed } }
+    var uploadSpeed: UInt64 { items.reduce(0) { $0 + $1.uploadSpeed } }
+}
+
+enum SuppressibleAlert: String, CaseIterable, Sendable {
+    case removeCompleted
+    case remainingSpace
+    case resetStats
+}
+
 @MainActor
 @Observable
 final class TransmissionStore {
@@ -44,6 +77,8 @@ final class TransmissionStore {
     private(set) var changeCount = 0
     /// The pieces bars of the list, while Settings shows them.
     private(set) var listPieces: [Int: ListPieces] = [:]
+    /// The availability bars of the list, when Availability bar mode is enabled.
+    private(set) var listAvailability: [Int: ListAvailability] = [:]
     private(set) var settings = SessionSettingsModel()
     private(set) var sessionStats = SessionStatsModel()
     private(set) var cumulativeStats = SessionStatsModel()
@@ -59,15 +94,15 @@ final class TransmissionStore {
     // MARK: - UI & Filter State
 
     var selectedFilter: TransferFilter = .all
-    var selectedGroupFilter: UUID? = nil
+    var groupFilter: GroupFilter = .all
     var selectedLabelFilter: String? = nil
     /// The labels of all transfers, by name.
     private(set) var labels: [String] = []
-    var isFiltered: Bool { selectedFilter != .all || selectedGroupFilter != nil || selectedLabelFilter != nil }
+    var isFiltered: Bool { selectedFilter != .all || groupFilter != .all || selectedLabelFilter != nil }
 
     func clearFilters() {
         selectedFilter = .all
-        selectedGroupFilter = nil
+        groupFilter = .all
         selectedLabelFilter = nil
     }
 
@@ -118,11 +153,35 @@ final class TransmissionStore {
     var rowStyle: TransferRowStyle = .detailed {
         didSet { defaults.set(rowStyle.rawValue, forKey: Keys.rowStyle) }
     }
-    var showPiecesBarInList: Bool = false {
+    var listBarStyle: ListBarStyle = .standard {
         didSet {
-            defaults.set(showPiecesBarInList, forKey: Keys.showPiecesBar)
+            defaults.set(listBarStyle.rawValue, forKey: Keys.listBarStyle)
+            defaults.set(listBarStyle == .pieces, forKey: Keys.showPiecesBar)
             if hasLoadedPreferences { startPolling() }
         }
+    }
+    var showPiecesBarInList: Bool {
+        get { listBarStyle == .pieces }
+        set { listBarStyle = newValue ? .pieces : .standard }
+    }
+    var useGroupsInList: Bool = false {
+        didSet { defaults.set(useGroupsInList, forKey: Keys.useGroupsInList) }
+    }
+    var collapsedGroupSectionIDs: Set<String> = []
+    var statusBarMetric: StatusBarMetric = .totalRatio {
+        didSet { defaults.set(statusBarMetric.rawValue, forKey: Keys.statusBarMetric) }
+    }
+    var removalPromptMode: RemovalPromptMode = .always {
+        didSet { defaults.set(removalPromptMode.rawValue, forKey: Keys.removalPromptMode) }
+    }
+    var suppressedAlerts: Set<String> = [] {
+        didSet { defaults.set(Array(suppressedAlerts), forKey: Keys.suppressedAlerts) }
+    }
+    var peerSortOption: PeerSortOption = .downloadSpeed {
+        didSet { defaults.set(peerSortOption.rawValue, forKey: Keys.peerSortOption) }
+    }
+    var peerSortAscending: Bool = false {
+        didSet { defaults.set(peerSortAscending, forKey: Keys.peerSortAscending) }
     }
     var showAddOptionsSheet: Bool = true {
         didSet { defaults.set(showAddOptionsSheet, forKey: Keys.showAddOptions) }
@@ -131,8 +190,23 @@ final class TransmissionStore {
     var showAddOptionsOnlyForSeveralFiles: Bool = false {
         didSet { defaults.set(showAddOptionsOnlyForSeveralFiles, forKey: Keys.showAddOptionsOnlyForSeveralFiles) }
     }
+    var showAddOptionsOnlyWhenManual: Bool = false {
+        didSet { defaults.set(showAddOptionsOnlyWhenManual, forKey: Keys.showAddOptionsOnlyWhenManual) }
+    }
     var showAddOptionsForMagnets: Bool = true {
         didSet { defaults.set(showAddOptionsForMagnets, forKey: Keys.showAddOptionsForMagnets) }
+    }
+    var watchFolderEnabled: Bool = false {
+        didSet {
+            defaults.set(watchFolderEnabled, forKey: Keys.watchFolderEnabled)
+            if hasLoadedPreferences { configureWatchFolder() }
+        }
+    }
+    var watchFolderLocation: WatchFolderLocation = .builtIn {
+        didSet {
+            defaults.set(try? JSONEncoder().encode(watchFolderLocation), forKey: Keys.watchFolderLocation)
+            if hasLoadedPreferences { configureWatchFolder() }
+        }
     }
     var updatesBlocklistWeekly: Bool = false {
         didSet {
@@ -198,6 +272,20 @@ final class TransmissionStore {
                 Task { await requestNotificationPermission() }
             }
         }
+    }
+    var seedingNotificationsEnabled: Bool = false {
+        didSet {
+            defaults.set(seedingNotificationsEnabled, forKey: Keys.seedingNotifications)
+            if seedingNotificationsEnabled {
+                Task { await requestNotificationPermission() }
+            }
+        }
+    }
+    var downloadCompleteSound: CompletionSound = .systemDefault {
+        didSet { defaults.set(downloadCompleteSound.rawValue, forKey: Keys.downloadCompleteSound) }
+    }
+    var seedingCompleteSound: CompletionSound = .systemDefault {
+        didSet { defaults.set(seedingCompleteSound.rawValue, forKey: Keys.seedingCompleteSound) }
     }
     var keepScreenAwakeWhileActive: Bool = false {
         didSet {
@@ -366,16 +454,43 @@ final class TransmissionStore {
     @ObservationIgnored private var removedOnceCopied: Set<String> = [] {
         didSet { if removedOnceCopied != oldValue { defaults.set(Array(removedOnceCopied), forKey: Keys.removedOnceCopied) } }
     }
+    @ObservationIgnored private let watchMonitor = WatchFolderMonitor()
+    /// Insertion-ordered fingerprints of files already seen in the watch folder (oldest trimmed beyond 500).
+    @ObservationIgnored private var seenWatchedFiles: [String] = [] {
+        didSet {
+            if seenWatchedFiles.count > 500 {
+                seenWatchedFiles = Array(seenWatchedFiles.suffix(500))
+            }
+            if seenWatchedFiles != oldValue {
+                defaults.set(seenWatchedFiles, forKey: Keys.seenWatchedFiles)
+            }
+        }
+    }
+    @ObservationIgnored private var lastWatchScan = Date.distantPast
     @ObservationIgnored private var heldOrder: (key: String, places: [Int: Int], since: Date)?
 
     private enum Keys {
         static let rowStyle = "tr.ios.rowStyle"
         static let showPiecesBar = "tr.ios.showPiecesBar"
+        static let listBarStyle = "tr.ios.listBarStyle"
+        static let useGroupsInList = "tr.ios.useGroupsInList"
+        static let statusBarMetric = "tr.ios.statusBarMetric"
+        static let removalPromptMode = "tr.ios.removalPromptMode"
+        static let suppressedAlerts = "tr.ios.suppressedAlerts"
+        static let peerSortOption = "tr.ios.peerSortOption"
+        static let peerSortAscending = "tr.ios.peerSortAscending"
         static let showAddOptions = "tr.ios.showAddOptions"
+        static let showAddOptionsOnlyWhenManual = "tr.ios.showAddOptionsOnlyWhenManual"
+        static let watchFolderEnabled = "tr.ios.watchFolderEnabled"
+        static let watchFolderLocation = "tr.ios.watchFolderLocation"
+        static let seenWatchedFiles = "tr.ios.seenWatchedFiles"
         static let trashSourceTorrent = "tr.ios.trashSourceTorrent"
         static let backgroundDownloads = "tr.ios.backgroundDownloads"
         static let liveActivities = "tr.ios.liveActivities"
         static let completionNotifications = "tr.ios.completionNotifications"
+        static let seedingNotifications = "tr.ios.seedingNotifications"
+        static let downloadCompleteSound = "tr.ios.downloadCompleteSound"
+        static let seedingCompleteSound = "tr.ios.seedingCompleteSound"
         static let keepScreenAwake = "tr.ios.keepScreenAwake"
         static let removeWhenFinishedSeedingDefault = "tr.ios.removeWhenFinishedSeedingDefault"
         static let removeWhenFinishedSeedingHashes = "tr.ios.removeWhenFinishedSeedingHashes"
@@ -485,6 +600,68 @@ final class TransmissionStore {
         return docs.appendingPathComponent("Downloads", isDirectory: true)
     }
 
+    var defaultWatchDirectoryURL: URL {
+        if let testFolder { return testFolder.appending(path: "Watch", directoryHint: .isDirectory) }
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+            ?? URL(fileURLWithPath: NSTemporaryDirectory())
+        return docs.appendingPathComponent("Watch", isDirectory: true)
+    }
+
+    var statusBarMetricText: String {
+        switch statusBarMetric {
+        case .totalRatio:
+            String(localized: "Ratio \(TRFormat.ratio(cumulativeStats.ratio))")
+        case .sessionRatio:
+            String(localized: "Session \(TRFormat.ratio(sessionStats.ratio))")
+        case .totalTransfer:
+            String(localized: "↓ \(TRFormat.bytes(cumulativeStats.downloadedBytes)) · ↑ \(TRFormat.bytes(cumulativeStats.uploadedBytes))")
+        case .sessionTransfer:
+            String(localized: "↓ \(TRFormat.bytes(sessionStats.downloadedBytes)) · ↑ \(TRFormat.bytes(sessionStats.uploadedBytes))")
+        }
+    }
+
+    var hasSuppressedAlerts: Bool { !suppressedAlerts.isEmpty }
+
+    func isAlertSuppressed(_ alert: SuppressibleAlert) -> Bool {
+        suppressedAlerts.contains(alert.rawValue)
+    }
+
+    func suppressAlert(_ alert: SuppressibleAlert) {
+        suppressedAlerts.insert(alert.rawValue)
+    }
+
+    func resetAllAlerts() {
+        suppressedAlerts.removeAll()
+    }
+
+    func shouldPromptBeforeRemoving(_ items: [TorrentItem]) -> Bool {
+        switch removalPromptMode {
+        case .always: true
+        case .activeOnly: items.contains { $0.status.isActive }
+        case .downloadingOnly: items.contains { $0.status == .downloading || $0.status == .downloadWait }
+        }
+    }
+
+    /// Relative path inside Downloads for the local incomplete folder, or `nil` when using the hidden `.incomplete` default.
+    var incompleteSubfolder: String? {
+        guard !isServer, !settings.incompleteDir.isEmpty else { return nil }
+        guard let relative = downloadFolders.path(of: settings.incompleteDir),
+              !relative.isEmpty, relative != StorageScan.incompleteFolder else { return nil }
+        return relative
+    }
+
+    func setIncompleteSubfolder(_ path: String?) {
+        guard !isServer else { return }
+        if let path, let cleaned = DownloadFolders.cleaned(path), !cleaned.isEmpty,
+           let url = downloadFolders.url(for: cleaned) {
+            try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+            editableSettings.incompleteDir = url.path
+        } else {
+            editableSettings.incompleteDir = defaultDownloadDirectoryURL
+                .appendingPathComponent(StorageScan.incompleteFolder, isDirectory: true).path
+        }
+    }
+
     var configDirectoryURL: URL {
         if let testFolder { return testFolder.appending(path: "Transmission", directoryHint: .isDirectory) }
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
@@ -499,7 +676,12 @@ final class TransmissionStore {
             guard selectedFilter.includes(item) else { return false }
 
             // Group filter
-            if let groupID = selectedGroupFilter {
+            switch groupFilter {
+            case .all:
+                break
+            case .none:
+                guard group(for: item) == nil else { return false }
+            case .group(let groupID):
                 guard torrentGroupAssignments[item.hashString] == groupID else { return false }
             }
 
@@ -520,6 +702,31 @@ final class TransmissionStore {
         return holdingOrder(of: filtered.sorted { sortAscending ? precedes($0, $1) : precedes($1, $0) })
     }
 
+    /// `filteredTorrents` split into sections matching Mac's "Use Groups" view, in group order with ungrouped transfers last.
+    var groupedFilteredTorrents: [TransferGroupSection] {
+        let items = filteredTorrents
+        var byGroup: [UUID: [TorrentItem]] = [:]
+        var ungrouped: [TorrentItem] = []
+        let validIDs = Set(groups.map(\.id))
+        for item in items {
+            if let id = torrentGroupAssignments[item.hashString], validIDs.contains(id) {
+                byGroup[id, default: []].append(item)
+            } else {
+                ungrouped.append(item)
+            }
+        }
+        var sections: [TransferGroupSection] = []
+        for group in groups {
+            if let list = byGroup[group.id], !list.isEmpty {
+                sections.append(TransferGroupSection(id: group.id.uuidString, group: group, items: list))
+            }
+        }
+        if !ungrouped.isEmpty {
+            sections.append(TransferGroupSection(id: "none", group: nil, items: ungrouped))
+        }
+        return sections
+    }
+
     private func precedes(_ lhs: TorrentItem, _ rhs: TorrentItem) -> Bool {
         func byName() -> Bool {
             let order = lhs.name.localizedStandardCompare(rhs.name)
@@ -530,6 +737,10 @@ final class TransmissionStore {
         case .name: return byName()
         case .state: return lhs.status == rhs.status ? byName() : lhs.status.rawValue > rhs.status.rawValue
         case .progress: return lhs.displayProgress == rhs.displayProgress ? byName() : lhs.displayProgress < rhs.displayProgress
+        case .eta:
+            let left = lhs.eta >= 0 ? lhs.eta : Int.max
+            let right = rhs.eta >= 0 ? rhs.eta : Int.max
+            return left == right ? byName() : left < right
         case .activity:
             let (left, right) = (lhs.downloadSpeed + lhs.uploadSpeed, rhs.downloadSpeed + rhs.uploadSpeed)
             return left == right ? byName() : left > right
@@ -537,13 +748,19 @@ final class TransmissionStore {
             let (left, right) = (lhs.addedDate ?? .distantPast, rhs.addedDate ?? .distantPast)
             return left == right ? byName() : left > right
         case .size: return lhs.totalSize == rhs.totalSize ? byName() : lhs.totalSize > rhs.totalSize
+        case .tracker:
+            let left = lhs.trackerHosts.first ?? ""
+            let right = rhs.trackerHosts.first ?? ""
+            if left.isEmpty != right.isEmpty { return !left.isEmpty }
+            let order = left.localizedStandardCompare(right)
+            return order == .orderedSame ? byName() : order == .orderedAscending
         case .ratio: return lhs.uploadRatio == rhs.uploadRatio ? byName() : lhs.uploadRatio > rhs.uploadRatio
         }
     }
 
     /// Speeds and progress change every second. Rows change places at most every ten, so they don't move under a finger.
     private func holdingOrder(of sorted: [TorrentItem], at now: Date = .now) -> [TorrentItem] {
-        guard [.activity, .progress, .ratio].contains(sortOption) else { return sorted }
+        guard [.activity, .progress, .ratio, .eta].contains(sortOption) else { return sorted }
         let key = "\(sortOption.rawValue) \(sortAscending)"
         guard let held = heldOrder, held.key == key, now.timeIntervalSince(held.since) < 10,
               sorted.allSatisfy({ held.places[$0.id] != nil })
@@ -594,7 +811,7 @@ final class TransmissionStore {
         finishedCopies = FinishedCopies(defaults: defaults)
         feeds = Feeds(defaults: nil)
         // The list starts out looking as it does for this device.
-        for key in [Keys.rowStyle, Keys.showPiecesBar, Keys.showAddOptions, Keys.showAddOptionsOnlyForSeveralFiles, Keys.showAddOptionsForMagnets]
+        for key in [Keys.rowStyle, Keys.showPiecesBar, Keys.listBarStyle, Keys.useGroupsInList, Keys.statusBarMetric, Keys.removalPromptMode, Keys.showAddOptions, Keys.showAddOptionsOnlyForSeveralFiles, Keys.showAddOptionsOnlyWhenManual, Keys.showAddOptionsForMagnets]
         where defaults.object(forKey: key) == nil {
             defaults.set(UserDefaults.standard.object(forKey: key), forKey: key)
         }
@@ -626,8 +843,24 @@ final class TransmissionStore {
         if let raw = ud.string(forKey: Keys.rowStyle), let style = TransferRowStyle(rawValue: raw) {
             rowStyle = style
         }
-        if ud.object(forKey: Keys.showPiecesBar) != nil {
-            showPiecesBarInList = ud.bool(forKey: Keys.showPiecesBar)
+        if let raw = ud.string(forKey: Keys.listBarStyle), let style = ListBarStyle(rawValue: raw) {
+            listBarStyle = style
+        } else if ud.object(forKey: Keys.showPiecesBar) != nil {
+            listBarStyle = ud.bool(forKey: Keys.showPiecesBar) ? .pieces : .standard
+        }
+        useGroupsInList = ud.bool(forKey: Keys.useGroupsInList)
+        if let raw = ud.string(forKey: Keys.statusBarMetric), let metric = StatusBarMetric(rawValue: raw) {
+            statusBarMetric = metric
+        }
+        if let raw = ud.string(forKey: Keys.removalPromptMode), let mode = RemovalPromptMode(rawValue: raw) {
+            removalPromptMode = mode
+        }
+        suppressedAlerts = Set(ud.stringArray(forKey: Keys.suppressedAlerts) ?? [])
+        if let raw = ud.string(forKey: Keys.peerSortOption), let sort = PeerSortOption(rawValue: raw) {
+            peerSortOption = sort
+        }
+        if ud.object(forKey: Keys.peerSortAscending) != nil {
+            peerSortAscending = ud.bool(forKey: Keys.peerSortAscending)
         }
         if ud.object(forKey: Keys.showAddOptions) != nil {
             showAddOptionsSheet = ud.bool(forKey: Keys.showAddOptions)
@@ -636,8 +869,15 @@ final class TransmissionStore {
             trashSourceTorrentAfterAdd = ud.bool(forKey: Keys.trashSourceTorrent)
         }
         showAddOptionsOnlyForSeveralFiles = ud.bool(forKey: Keys.showAddOptionsOnlyForSeveralFiles)
+        showAddOptionsOnlyWhenManual = ud.bool(forKey: Keys.showAddOptionsOnlyWhenManual)
         // Until this choice was added, one setting covered both.
         showAddOptionsForMagnets = ud.object(forKey: Keys.showAddOptionsForMagnets) as? Bool ?? showAddOptionsSheet
+        watchFolderEnabled = ud.bool(forKey: Keys.watchFolderEnabled)
+        if let data = ud.data(forKey: Keys.watchFolderLocation),
+           let decoded = try? JSONDecoder().decode(WatchFolderLocation.self, from: data) {
+            watchFolderLocation = decoded
+        }
+        seenWatchedFiles = ud.stringArray(forKey: Keys.seenWatchedFiles) ?? []
         stopsSeedingAfterCopy = ud.bool(forKey: Keys.stopsSeedingAfterCopy)
         updatesBlocklistWeekly = ud.bool(forKey: Keys.updatesBlocklistWeekly)
         blocklistUpdatedAt = ud.object(forKey: Keys.blocklistUpdatedAt) as? Date
@@ -665,6 +905,13 @@ final class TransmissionStore {
         }
         if ud.object(forKey: Keys.completionNotifications) != nil {
             completionNotificationsEnabled = ud.bool(forKey: Keys.completionNotifications)
+        }
+        seedingNotificationsEnabled = ud.bool(forKey: Keys.seedingNotifications)
+        if let raw = ud.string(forKey: Keys.downloadCompleteSound), let sound = CompletionSound(rawValue: raw) {
+            downloadCompleteSound = sound
+        }
+        if let raw = ud.string(forKey: Keys.seedingCompleteSound), let sound = CompletionSound(rawValue: raw) {
+            seedingCompleteSound = sound
         }
         if ud.object(forKey: Keys.keepScreenAwake) != nil {
             keepScreenAwakeWhileActive = ud.bool(forKey: Keys.keepScreenAwake)
@@ -827,7 +1074,48 @@ final class TransmissionStore {
         }
         resumeExistingFilesChecks()
         Task { await noteCopyFoldersInDownloads() }
+        configureWatchFolder()
         startPolling()
+    }
+
+    func configureWatchFolder() {
+        guard !isDemoMode, !isServer else { return }
+        guard watchFolderEnabled else {
+            watchMonitor.stop()
+            return
+        }
+        if case .builtIn = watchFolderLocation {
+            watchMonitor.startWatching(url: defaultWatchDirectoryURL) { [weak self] in
+                self?.scanWatchFolder()
+            }
+        } else {
+            watchMonitor.stop()
+        }
+        scanWatchFolder()
+    }
+
+    func scanWatchFolder() {
+        guard !isDemoMode, !isServer, watchFolderEnabled else { return }
+        lastWatchScan = .now
+        opening { store in
+            guard store.watchFolderEnabled else { return }
+            let location = store.watchFolderLocation
+            let builtIn = store.defaultWatchDirectoryURL
+            let seen = Set(store.seenWatchedFiles)
+            let files = await WatchFolderMonitor.scan(location: location, builtInURL: builtIn, seen: seen)
+            guard store.watchFolderEnabled else { return }
+            var seenNow = Set(store.seenWatchedFiles)
+            for file in files where seenNow.insert(file.fingerprint).inserted {
+                store.seenWatchedFiles.append(file.fingerprint)
+                store.prepareAddTorrentData(
+                    file.data,
+                    sourceURL: file.url,
+                    watchFolder: file.externalFolder,
+                    asks: true,
+                    manual: false
+                )
+            }
+        }
     }
 
     func saveSessionState() {
@@ -838,6 +1126,7 @@ final class TransmissionStore {
     }
 
     func shutdownEngine() {
+        watchMonitor.stop()
         pollTask?.cancel()
         pollTask = nil
         liveActivity.endAll()
@@ -877,6 +1166,8 @@ final class TransmissionStore {
         var checkedHashes: [String] = []
         /// The pieces the list shows already, or `nil` when it shows none.
         var knownPieces: [Int: UInt64]?
+        /// The availability bars the list shows already, or `nil` when it shows none.
+        var knownAvailability: [Int: String]?
         /// Where to look for free space, if it matters now.
         var folders: DownloadFolders?
     }
@@ -887,6 +1178,7 @@ final class TransmissionStore {
         var trackers: [Int: [TorrentTrackerItem]] = [:]
         var checks: [String: Double] = [:]
         var pieces: [Int: ListPieces] = [:]
+        var availability: [Int: ListAvailability] = [:]
         var sessionStats = SessionStatsModel()
         var cumulativeStats = SessionStatsModel()
         var portForwardingState = TRPortForwardingState.unmapped
@@ -903,6 +1195,15 @@ final class TransmissionStore {
             for item in answer.torrents where item.hasMetadata && known[item.id] != item.doneBytes {
                 let cells = bridge.pieceCompleteness(forTorrentId: item.id, cellCount: ListPieces.cellCount).map(\.floatValue)
                 answer.pieces[item.id] = ListPieces(bytes: item.doneBytes, cells: cells)
+            }
+        }
+        if let known = question.knownAvailability {
+            for item in answer.torrents where item.hasMetadata {
+                let key = "\(item.doneBytes)|\(item.peersConnected)"
+                if known[item.id] != key {
+                    let cells = bridge.pieceAvailability(forTorrentId: item.id, cellCount: ListAvailability.cellCount).map(\.int8Value)
+                    answer.availability[item.id] = ListAvailability(stateKey: key, cells: cells)
+                }
             }
         }
         answer.sessionStats = SessionStatsModel(snapshot: bridge.sessionStats())
@@ -934,7 +1235,8 @@ final class TransmissionStore {
         }
         var question = question()
         if minimumFreeSpace > 0, counts[.downloading] > 0 || !spaceHold.paused.isEmpty { question.folders = downloadFolders }
-        if showPiecesBarInList { question.knownPieces = listPieces.mapValues(\.bytes) }
+        if listBarStyle == .pieces { question.knownPieces = listPieces.mapValues(\.bytes) }
+        if listBarStyle == .availability { question.knownAvailability = listAvailability.mapValues(\.stateKey) }
         let asked = changeCount
         let answer = await Self.askInBackground(bridge, question)
         if !answer.log.isEmpty { log(answer.log) }
@@ -943,9 +1245,17 @@ final class TransmissionStore {
         take(answer)
 
         let ids = Set(answer.torrents.map(\.id))
-        var pieces = showPiecesBarInList ? listPieces.filter { ids.contains($0.key) } : [:]
+        var pieces = listBarStyle == .pieces ? listPieces.filter { ids.contains($0.key) } : [:]
         pieces.merge(answer.pieces) { $1 }
         if pieces != listPieces { listPieces = pieces }
+
+        var avail = listBarStyle == .availability ? listAvailability.filter { ids.contains($0.key) } : [:]
+        avail.merge(answer.availability) { $1 }
+        if avail != listAvailability { listAvailability = avail }
+
+        if watchFolderEnabled, Date.now.timeIntervalSince(lastWatchScan) >= 15 {
+            scanWatchFolder()
+        }
     }
 
     private func poll(_ remote: ServerEngine) async {
@@ -971,20 +1281,37 @@ final class TransmissionStore {
             recordSpeeds(at: .now)
             let offers = offersWaitingForServer
             offersWaitingForServer = []
-            for offer in offers { self.offer(offer.pending, asks: offer.asks) }
+            for offer in offers { self.offer(offer.pending, asks: offer.asks, manual: offer.manual) }
 
-            guard showPiecesBarInList else {
-                if !listPieces.isEmpty { listPieces = [:] }
-                return
-            }
-            let changed = answer.torrents.filter { $0.hasMetadata && listPieces[$0.id]?.bytes != $0.doneBytes }
-            let cells = try await remote.connection.pieces(of: changed.map(\.id), cellCount: ListPieces.cellCount)
-            guard !Task.isCancelled else { return }
-            var pieces = listPieces
-            for item in changed { pieces[item.id] = cells[item.id].map { ListPieces(bytes: item.doneBytes, cells: $0) } }
             let ids = Set(answer.torrents.map(\.id))
-            pieces = pieces.filter { ids.contains($0.key) }
-            if pieces != listPieces { listPieces = pieces }
+            if listBarStyle == .pieces {
+                let changed = answer.torrents.filter { $0.hasMetadata && listPieces[$0.id]?.bytes != $0.doneBytes }
+                let cells = try await remote.connection.pieces(of: changed.map(\.id), cellCount: ListPieces.cellCount)
+                guard !Task.isCancelled else { return }
+                var pieces = listPieces
+                for item in changed { pieces[item.id] = cells[item.id].map { ListPieces(bytes: item.doneBytes, cells: $0) } }
+                pieces = pieces.filter { ids.contains($0.key) }
+                if pieces != listPieces { listPieces = pieces }
+            } else if !listPieces.isEmpty {
+                listPieces = [:]
+            }
+
+            if listBarStyle == .availability {
+                let changed = answer.torrents.filter { item in
+                    item.hasMetadata && listAvailability[item.id]?.stateKey != "\(item.doneBytes)|\(item.peersConnected)"
+                }
+                let cells = try await remote.connection.availability(of: changed.map(\.id), cellCount: ListAvailability.cellCount)
+                guard !Task.isCancelled else { return }
+                var avail = listAvailability
+                for item in changed {
+                    let key = "\(item.doneBytes)|\(item.peersConnected)"
+                    avail[item.id] = cells[item.id].map { ListAvailability(stateKey: key, cells: $0) }
+                }
+                avail = avail.filter { ids.contains($0.key) }
+                if avail != listAvailability { listAvailability = avail }
+            } else if !listAvailability.isEmpty {
+                listAvailability = [:]
+            }
         } catch {
             guard !Task.isCancelled, (error as? URLError)?.code != .cancelled else { return }
             serverProblem = error.localizedDescription
@@ -1323,7 +1650,9 @@ final class TransmissionStore {
 
     private func handleFinishedSeeding(torrentId: Int) {
         refreshSnapshot()
-        guard let item = torrents.first(where: { $0.id == torrentId }), shouldRemoveWhenFinishedSeeding(for: item) else { return }
+        guard let item = torrents.first(where: { $0.id == torrentId }) else { return }
+        postSeedingCompleteNotification(for: item)
+        guard shouldRemoveWhenFinishedSeeding(for: item) else { return }
         if finishedCopies.folder(for: item.hashString) == nil {
             removeTorrent(torrentId, deleteLocalData: false)
         } else {
@@ -1564,6 +1893,7 @@ final class TransmissionStore {
             }
             // What was shared goes to the server when one is shown.
             if !Servers.shared.store.isServer { addSharedLinks() }
+            if watchFolderEnabled { scanWatchFolder() }
             refreshSnapshot()
             Task { await checkFeedsIfDue() }
             if mayHaveNewFiles { Task { await pauseTransfersWithMissingFiles() } }
@@ -1657,9 +1987,15 @@ final class TransmissionStore {
 
     /// - Returns: Whether the data is a torrent.
     @discardableResult
-    func prepareAddTorrentData(_ data: Data, sourceURL: URL? = nil, asks: Bool = true) -> Bool {
+    func prepareAddTorrentData(
+        _ data: Data,
+        sourceURL: URL? = nil,
+        watchFolder: CopyFolder? = nil,
+        asks: Bool = true,
+        manual: Bool = true
+    ) -> Bool {
         do {
-            offer(try PendingTorrentAdd(torrent: data, sourceFileURL: sourceURL), asks: asks)
+            offer(try PendingTorrentAdd(torrent: data, sourceFileURL: sourceURL, watchFolder: watchFolder), asks: asks, manual: manual)
             return true
         } catch {
             activeAlertMessage = error.localizedDescription
@@ -1667,9 +2003,9 @@ final class TransmissionStore {
         }
     }
 
-    func prepareAddMagnet(_ link: String, asks: Bool = true) {
+    func prepareAddMagnet(_ link: String, asks: Bool = true, manual: Bool = true) {
         do {
-            offer(try PendingTorrentAdd(magnet: link), asks: asks)
+            offer(try PendingTorrentAdd(magnet: link), asks: asks, manual: manual)
         } catch {
             activeAlertMessage = error.localizedDescription
         }
@@ -1677,17 +2013,20 @@ final class TransmissionStore {
 
     /// Opens the options sheet or adds the transfer at once, as set in Settings.
     /// - Parameter asks: Whether someone is there to answer. A shortcut can run without anyone looking.
-    func offer(_ pending: PendingTorrentAdd, asks: Bool = true) {
+    /// - Parameter manual: False when added automatically (such as from a watched folder).
+    func offer(_ pending: PendingTorrentAdd, asks: Bool = true, manual: Bool = true) {
         // Its folder and whether to start come from the server's settings.
         if isServer, !hasReachedServer {
-            offersWaitingForServer.append((pending, asks))
+            offersWaitingForServer.append((pending, asks, manual))
             return
         }
         let isMagnet = pending.magnetLink != nil
         let autoGroup = suggestedGroup(for: pending)
         let showsOptions = isMagnet
             ? showAddOptionsForMagnets
-            : showAddOptionsSheet && (!showAddOptionsOnlyForSeveralFiles || pending.files.count > 1)
+            : showAddOptionsSheet
+                && (!showAddOptionsOnlyForSeveralFiles || pending.files.count > 1)
+                && (!showAddOptionsOnlyWhenManual || manual)
         if showsOptions || (asks && useOfName(of: pending, groupID: autoGroup?.id) == .files) {
             present(pending)
         } else {
@@ -1703,7 +2042,7 @@ final class TransmissionStore {
                 trashSourceFile: !isMagnet && trashSourceTorrentAfterAdd,
                 asks: asks,
                 // A shortcut runs without anyone looking, so a rule still holds what it adds.
-                byHand: asks
+                byHand: asks && manual
             )
         }
     }
@@ -1742,7 +2081,7 @@ final class TransmissionStore {
 
     /// Shows the options sheet now, or after the sheets already waiting when several files arrive at once.
     /// What was opened before the server first answered.
-    @ObservationIgnored private var offersWaitingForServer: [(pending: PendingTorrentAdd, asks: Bool)] = []
+    @ObservationIgnored private var offersWaitingForServer: [(pending: PendingTorrentAdd, asks: Bool, manual: Bool)] = []
 
     private func present(_ pending: PendingTorrentAdd) {
         if pendingAdd == nil {
@@ -1764,7 +2103,14 @@ final class TransmissionStore {
     }
 
     func suggestedGroup(for pending: PendingTorrentAdd) -> TransferGroup? {
-        groups.first { $0.id == pending.suggestedGroupID } ?? autoAssignedGroup(name: pending.name, trackers: pending.trackers)
+        groups.first { $0.id == pending.suggestedGroupID }
+            ?? autoAssignedGroup(
+                name: pending.name,
+                trackers: pending.trackers,
+                comment: pending.comment,
+                files: pending.files.map(\.path),
+                hasMetadata: pending.magnetLink == nil
+            )
     }
 
     /// Adds what a feed had, as if its link was opened. The match goes away once the transfer is in the list.
@@ -1779,8 +2125,14 @@ final class TransmissionStore {
         }
     }
 
-    func autoAssignedGroup(name: String, trackers: [String]) -> TransferGroup? {
-        groups.first { $0.matchesAutoAssign(name: name, trackers: trackers) }
+    func autoAssignedGroup(
+        name: String,
+        trackers: [String],
+        comment: String = "",
+        files: [String] = [],
+        hasMetadata: Bool = true
+    ) -> TransferGroup? {
+        groups.first { $0.matchesAutoAssign(name: name, trackers: trackers, comment: comment, files: files, hasMetadata: hasMetadata) }
     }
 
     func downloadDirectory(forGroupID groupID: UUID?) -> String {
@@ -1913,7 +2265,14 @@ final class TransmissionStore {
             check(addedID, pending.hashString, in: ExistingFiles.Place(original: targetDir, made: made), starts: shouldStart)
         } else if pending.magnetLink != nil {
             unmeasuredDownloads.insert(pending.hashString)
-            if groupID == nil, autoAssignedGroup(name: pending.name, trackers: pending.trackers) == nil {
+            if groupID == nil,
+               autoAssignedGroup(
+                   name: pending.name,
+                   trackers: pending.trackers,
+                   comment: pending.comment,
+                   files: pending.files.map(\.path),
+                   hasMetadata: false
+               ) == nil {
                 ungroupedMagnets.insert(pending.hashString)
             }
             existingFiles.set(usesExistingFiles ? .usesWhenNamed(starts: shouldStart) : asks ? .asksWhenNamed : nil, for: pending.hashString)
@@ -1950,6 +2309,13 @@ final class TransmissionStore {
 
     private func deleteSource(of pending: PendingTorrentAdd) {
         guard let sourceURL = pending.sourceFileURL else { return }
+        if let watchFolder = pending.watchFolder {
+            try? watchFolder.withAccess { folder in
+                let target = folder.appendingPathComponent(sourceURL.lastPathComponent)
+                try? FileManager.default.removeItem(at: target)
+            }
+            return
+        }
         let accessed = sourceURL.startAccessingSecurityScopedResource()
         try? FileManager.default.removeItem(at: sourceURL)
         if accessed { sourceURL.stopAccessingSecurityScopedResource() }
@@ -1992,7 +2358,14 @@ final class TransmissionStore {
     private func groupByRules(_ id: Int, isNew: Bool) {
         guard let item = torrents.first(where: { $0.id == id }) else { return }
         guard ungroupedMagnets.remove(item.hashString) != nil || isNew, torrentGroupAssignments[item.hashString] == nil else { return }
-        guard let group = autoAssignedGroup(name: item.name, trackers: trackers(for: id).map(\.announceURL)) else {
+        let filePaths = item.hasMetadata ? files(for: id).map(\.name) : []
+        guard let group = autoAssignedGroup(
+            name: item.name,
+            trackers: trackers(for: id).map(\.announceURL),
+            comment: item.comment,
+            files: filePaths,
+            hasMetadata: item.hasMetadata
+        ) else {
             if !item.hasMetadata { ungroupedMagnets.insert(item.hashString) }
             return
         }
@@ -2362,6 +2735,14 @@ final class TransmissionStore {
         for group in groups where group.usesCustomSubfolder {
             if let path = DownloadFolders(root: root).path(of: downloadDirectory(forGroupID: group.id)) { scan.keepFolder(path) }
         }
+        if let incompletePath = incompleteSubfolder {
+            scan.keepFolder(incompletePath)
+        }
+        if let externalWatch = watchFolderLocation.externalFolder {
+            for path in await Self.paths(of: [externalWatch], in: root) {
+                scan.leaveAlone(path)
+            }
+        }
         let places = existingFiles
         return await Self.addTransfers(to: scan, from: bridge, places: places)
     }
@@ -2682,6 +3063,19 @@ final class TransmissionStore {
         return FileManager.default.fileExists(atPath: path) ? url : nil
     }
 
+    /// The primary existing file URL for list-level Quick Look, or `nil` if nothing is ready on disk.
+    func quickLookURL(for item: TorrentItem) -> URL? {
+        guard !isServer, item.hasMetadata else { return nil }
+        let itemFiles = files(for: item.id)
+        if let finished = itemFiles.first(where: { $0.isFinished }), let url = fileURL(for: item.id, fileIndex: finished.id) {
+            return url
+        }
+        for file in itemFiles where file.wanted {
+            if let url = fileURL(for: item.id, fileIndex: file.id) { return url }
+        }
+        return nil
+    }
+
     /// A film or song to play while it downloads. What it needs is downloaded first, and a paused transfer starts.
     func fileToPlay(_ file: TorrentFileItem, of item: TorrentItem) -> ArrivingFile? {
         guard bridge != nil else { return nil }
@@ -2931,6 +3325,7 @@ final class TransmissionStore {
     }
 
     func checkPeerPortOpen() async {
+        guard !isDemoMode else { return }
         let port = settings.peerPort
         portCheckStatus = .checking
         if let remote {
@@ -3072,11 +3467,24 @@ final class TransmissionStore {
         let content = UNMutableNotificationContent()
         content.title = String(localized: "Download Complete")
         content.body = "\(item.name) (\(TRFormat.bytes(item.sizeWhenDone)))"
-        content.sound = .default
+        content.sound = downloadCompleteSound.notificationSound
         content.userInfo = ["hash": item.hashString]
         content.threadIdentifier = "downloads"
 
         let request = UNNotificationRequest(identifier: "tr-done-\(item.hashString)", content: content, trigger: nil)
+        UNUserNotificationCenter.current().add(request)
+    }
+
+    private func postSeedingCompleteNotification(for item: TorrentItem) {
+        guard seedingNotificationsEnabled else { return }
+        let content = UNMutableNotificationContent()
+        content.title = String(localized: "Seeding Complete")
+        content.body = "\(item.name) (\(String(localized: "Ratio \(TRFormat.ratio(item.uploadRatio))")))"
+        content.sound = seedingCompleteSound.notificationSound
+        content.userInfo = ["hash": item.hashString]
+        content.threadIdentifier = "seeding"
+
+        let request = UNNotificationRequest(identifier: "tr-seeded-\(item.hashString)", content: content, trigger: nil)
         UNUserNotificationCenter.current().add(request)
     }
 
@@ -3374,7 +3782,10 @@ final class TransmissionStore {
             )
         }
         torrentSpeedHistory[1] = globalSpeedHistory
-        for item in torrents { listPieces[item.id] = ListPieces(bytes: 0, cells: demoPieceCompleteness(for: item.id, count: ListPieces.cellCount)) }
+        for item in torrents {
+            listPieces[item.id] = ListPieces(bytes: 0, cells: demoPieceCompleteness(for: item.id, count: ListPieces.cellCount))
+            listAvailability[item.id] = ListAvailability(stateKey: "demo", cells: demoPieceAvailability(for: item.id, count: ListAvailability.cellCount))
+        }
 
         logEntries = [
             LogEntryItem(level: .info, timestamp: now.addingTimeInterval(-120), name: "Transmission", message: "Transmission 4.2.0-dev started on iOS 27"),

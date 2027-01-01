@@ -13,7 +13,7 @@ struct GroupsSettingsView: View {
                 } label: {
                     HStack(spacing: 12) {
                         Circle()
-                            .fill(group.colorPreset.color)
+                            .fill(group.displayColor)
                             .frame(width: 14, height: 14)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(group.name)
@@ -88,8 +88,8 @@ struct GroupsSettingsView: View {
         if group.usesCustomSubfolder, !group.customSubfolder.isEmpty {
             parts.append(String(localized: "Folder: \(group.customSubfolder)"))
         }
-        if group.usesAutoAssignRules, !group.rules.isEmpty {
-            parts.append(String(localized: "\(group.rules.count) auto-assign rules"))
+        if group.usesAutoAssignRules, group.effectiveRuleCount > 0 {
+            parts.append(String(localized: "\(group.effectiveRuleCount) auto-assign rules"))
         }
         return parts.joined(separator: " • ")
     }
@@ -108,20 +108,36 @@ private struct GroupEditorSheet: View {
         )
     }
 
+    private var colorBinding: Binding<Color> {
+        Binding(
+            get: { group.displayColor },
+            set: { newColor in
+                group.customColor = GroupColorRGBA(color: newColor)
+            }
+        )
+    }
+
     var body: some View {
         NavigationStack {
             Form {
                 Section("Group") {
                     TextField("Group Name", text: $group.name)
-                    Picker("Color", selection: $group.colorPreset) {
+                    Picker("Preset Color", selection: Binding(
+                        get: { group.colorPreset },
+                        set: { preset in
+                            group.colorPreset = preset
+                            group.customColor = nil
+                        }
+                    )) {
                         ForEach(GroupColorPreset.allCases) { preset in
                             Label(preset.title, systemImage: "circle.fill")
                                 .foregroundStyle(preset.color)
                                 .tag(preset)
                         }
                     }
-                    // The menu button draws its label in the picker's tint.
-                    .tint(group.colorPreset.color)
+                    .tint(group.displayColor)
+
+                    ColorPicker("Custom Color", selection: colorBinding, supportsOpacity: false)
                 }
 
                 Section {
@@ -145,30 +161,19 @@ private struct GroupEditorSheet: View {
                 Section {
                     Toggle("Auto-Assign Matching Transfers", isOn: $group.usesAutoAssignRules)
                         .onChange(of: group.usesAutoAssignRules) { _, isOn in
-                            if isOn, group.rules.isEmpty { group.rules = [GroupAutoAssignRule()] }
+                            if isOn, group.rules.isEmpty, group.subGroups.isEmpty {
+                                group.rules = [GroupAutoAssignRule()]
+                            }
                         }
                     if group.usesAutoAssignRules {
-                        Picker("Match", selection: $group.matchAllRules) {
-                            Text("Any Rule").tag(false)
-                            Text("All Rules").tag(true)
+                        Picker("Match", selection: $group.matchMode) {
+                            ForEach(GroupRuleMatchMode.allCases) { mode in
+                                Text("\(mode.title) of the Following").tag(mode)
+                            }
                         }
 
                         ForEach($group.rules) { $rule in
-                            VStack(alignment: .leading, spacing: 8) {
-                                HStack {
-                                    Picker("Field", selection: $rule.field) {
-                                        ForEach(GroupRuleField.allCases) { f in Text(f.title).tag(f) }
-                                    }
-                                    .labelsHidden()
-                                    Picker("Operator", selection: $rule.op) {
-                                        ForEach(GroupRuleOperator.allCases) { o in Text(o.title).tag(o) }
-                                    }
-                                    .labelsHidden()
-                                }
-                                TextField("Match text (e.g. ubuntu or .iso)", text: $rule.value)
-                                    .textInputAutocapitalization(.never)
-                                    .autocorrectionDisabled()
-                            }
+                            RuleRowEditor(rule: $rule)
                         }
                         .onDelete { offsets in
                             group.rules.remove(atOffsets: offsets)
@@ -179,9 +184,49 @@ private struct GroupEditorSheet: View {
                         } label: {
                             Label("Add Rule", systemImage: "plus.circle")
                         }
+
+                        Button {
+                            group.subGroups.append(GroupRuleGroup())
+                        } label: {
+                            Label("Add Nested Rule Group", systemImage: "folder.badge.plus")
+                        }
                     }
                 } header: {
                     Text("Auto-Assign Rules")
+                } footer: {
+                    if group.usesAutoAssignRules {
+                        Text("Transfers are assigned to the first group whose rules match. “Matches” uses regular expressions.")
+                    }
+                }
+
+                if group.usesAutoAssignRules {
+                    ForEach($group.subGroups) { $subGroup in
+                        Section {
+                            Picker("Match", selection: $subGroup.matchMode) {
+                                ForEach(GroupRuleMatchMode.allCases) { mode in
+                                    Text("\(mode.title) of the Following").tag(mode)
+                                }
+                            }
+                            ForEach($subGroup.rules) { $rule in
+                                RuleRowEditor(rule: $rule)
+                            }
+                            .onDelete { offsets in
+                                subGroup.rules.remove(atOffsets: offsets)
+                            }
+                            Button {
+                                subGroup.rules.append(GroupAutoAssignRule())
+                            } label: {
+                                Label("Add Rule", systemImage: "plus.circle")
+                            }
+                            Button(role: .destructive) {
+                                group.subGroups.removeAll { $0.id == subGroup.id }
+                            } label: {
+                                Label("Remove Rule Group", systemImage: "trash")
+                            }
+                        } header: {
+                            Text("Nested Rule Group")
+                        }
+                    }
                 }
             }
             .navigationTitle(isNew ? "New Group" : "Edit Group")
@@ -193,9 +238,13 @@ private struct GroupEditorSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save", systemImage: "checkmark", role: .confirm) {
-                        // A rule without text matches nothing, so with "All Rules" it would block the others.
                         group.rules.removeAll { $0.value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-                        if group.rules.isEmpty { group.usesAutoAssignRules = false }
+                        for idx in group.subGroups.indices {
+                            group.subGroups[idx].rules.removeAll { $0.value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+                        }
+                        group.subGroups.removeAll { $0.rules.isEmpty }
+                        if group.rules.isEmpty && group.subGroups.isEmpty { group.usesAutoAssignRules = false }
+                        group.matchAllRules = group.matchMode == .all
                         onSave(group)
                         dismiss()
                     }
@@ -203,6 +252,37 @@ private struct GroupEditorSheet: View {
                     .disabled(group.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
+        }
+    }
+}
+
+private struct RuleRowEditor: View {
+    @Binding var rule: GroupAutoAssignRule
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Picker("Field", selection: $rule.field) {
+                    ForEach(GroupRuleField.allCases) { f in Text(f.title).tag(f) }
+                }
+                .labelsHidden()
+                Picker("Operator", selection: $rule.op) {
+                    ForEach(GroupRuleOperator.allCases) { o in Text(o.title).tag(o) }
+                }
+                .labelsHidden()
+            }
+            TextField(placeholder, text: $rule.value)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+        }
+    }
+
+    private var placeholder: LocalizedStringKey {
+        switch rule.field {
+        case .name: "Match name (e.g. ubuntu)"
+        case .comment: "Match comment text"
+        case .anyFile: "Match file path (e.g. .iso)"
+        case .tracker: "Match tracker URL"
         }
     }
 }

@@ -57,6 +57,7 @@ targets:
       - sdk: QuickLook.framework
       - sdk: UniformTypeIdentifiers.framework
       - sdk: Network.framework
+      - sdk: AVFoundation.framework
       - target: TransmissionShare
       - target: TransmissionSafari
     settings:

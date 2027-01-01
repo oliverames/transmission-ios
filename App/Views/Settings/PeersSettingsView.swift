@@ -15,6 +15,9 @@ struct PeersSettingsView: View {
             Section {
                 Toggle("Distributed Hash Table (DHT)", isOn: $store.editableSettings.dhtEnabled)
                 Toggle("Peer Exchange (PEX)", isOn: $store.editableSettings.pexEnabled)
+                if store.isServer {
+                    Toggle("Local Peer Discovery (LPD)", isOn: $store.editableSettings.lpdEnabled)
+                }
             } header: {
                 Text("Finding Peers")
             } footer: {

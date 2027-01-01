@@ -43,6 +43,13 @@ struct NetworkSettingsView: View {
             if !store.isServer { deviceSections }
         }
         .settingsPageTitle(.network)
+        .task(id: "\(store.settings.peerPort)-\(store.settings.portForwardingEnabled)-\(store.hasReachedServer)") {
+            guard !store.isServer || store.hasReachedServer else { return }
+            // Brief settle delay when port or UPnP mapping changes, matching Mac PrefsController.
+            try? await Task.sleep(for: .milliseconds(600))
+            guard !Task.isCancelled else { return }
+            await store.checkPeerPortOpen()
+        }
     }
 
     @ViewBuilder

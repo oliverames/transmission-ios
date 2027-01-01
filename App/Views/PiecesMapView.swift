@@ -31,6 +31,43 @@ struct MiniPiecesBarView: View {
     }
 }
 
+/// Horizontal Transmission Availability Bar for the transfer list row (matching Mac View > Availability).
+struct MiniAvailabilityBarView: View {
+    let availability: [Int8]
+    let tintColor: Color
+
+    var body: some View {
+        Canvas { context, size in
+            let rect = CGRect(origin: .zero, size: size)
+            context.fill(Path(roundedRect: rect, cornerRadius: size.height / 2), with: .color(Color.primary.opacity(0.09)))
+
+            guard !availability.isEmpty else { return }
+            let count = availability.count
+            let cellWidth = size.width / CGFloat(count)
+            let clipPath = Path(roundedRect: rect, cornerRadius: size.height / 2)
+
+            context.clip(to: clipPath)
+            for idx in 0..<count {
+                let avail = availability[idx]
+                let cellRect = CGRect(
+                    x: CGFloat(idx) * cellWidth,
+                    y: 0,
+                    width: ceil(cellWidth),
+                    height: size.height
+                )
+                if avail == -1 {
+                    context.fill(Path(cellRect), with: .color(tintColor))
+                } else if avail == 0 {
+                    context.fill(Path(cellRect), with: .color(TransmissionTheme.errorRed.opacity(0.65)))
+                } else {
+                    let fraction = min(1.0, Double(avail) / 10.0)
+                    context.fill(Path(cellRect), with: .color(TransmissionTheme.seedingGreen.opacity(0.25 + 0.65 * fraction)))
+                }
+            }
+        }
+    }
+}
+
 enum PiecesDisplayMode: String, CaseIterable, Identifiable {
     case progress = "Progress"
     case availability = "Availability"
