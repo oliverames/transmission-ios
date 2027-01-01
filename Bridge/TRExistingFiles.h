@@ -23,7 +23,7 @@ struct TRFileChecker;
 [[nodiscard]] double TRCheckProgress(TRFileChecker const& checker, std::string const& hash);
 void TRCancelCheck(TRFileChecker& checker, tr_torrent const* tor);
 /// Immediately drops cached comparison state and cancels any active verification on a background thread.
-void TRCancelCheckAsync(std::shared_ptr<TRFileChecker> checker, tr_torrent const* tor);
+void TRCancelCheckAsync(std::shared_ptr<TRFileChecker> const& checker, tr_torrent const* tor);
 
 // Hold the engine's lock while calling these. Only the last one writes to files that were there before.
 

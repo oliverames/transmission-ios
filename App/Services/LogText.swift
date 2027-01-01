@@ -26,25 +26,39 @@ enum LogText {
             aliasByName[name] = "Transfer \(index + 1)"
         }
         // Longer names come first so a shorter name inside a longer one does not leave a tail behind.
+        let sortedNames = names.sorted { $0.count > $1.count }
         let aliasPattern: NSRegularExpression? = {
-            guard !names.isEmpty else { return nil }
-            let escaped = names.sorted { $0.count > $1.count }.map(NSRegularExpression.escapedPattern(for:))
+            guard !sortedNames.isEmpty else { return nil }
+            let escaped = sortedNames.map(NSRegularExpression.escapedPattern(for:))
             return try? NSRegularExpression(pattern: escaped.joined(separator: "|"))
         }()
 
         func replaceAliases(in text: String) -> String {
-            guard let aliasPattern else { return text }
-            let ns = text as NSString
-            let matches = aliasPattern.matches(in: text, range: NSRange(location: 0, length: ns.length))
-            guard !matches.isEmpty else { return text }
-            let result = NSMutableString(string: text)
-            for match in matches.reversed() {
-                let matched = ns.substring(with: match.range)
-                if let alias = aliasByName[matched] {
-                    result.replaceCharacters(in: match.range, with: alias)
+            guard !sortedNames.isEmpty else { return text }
+            if let aliasPattern {
+                let ns = text as NSString
+                let matches = aliasPattern.matches(in: text, range: NSRange(location: 0, length: ns.length))
+                guard !matches.isEmpty else { return text }
+                let result = NSMutableString(string: text)
+                for match in matches.reversed() {
+                    let matched = ns.substring(with: match.range)
+                    if let alias = aliasByName[matched] {
+                        result.replaceCharacters(in: match.range, with: alias)
+                    }
                 }
+                return result as String
             }
-            return result as String
+            var text = text
+            var tokens: [(String, String)] = []
+            for (index, name) in sortedNames.enumerated() where text.contains(name) {
+                let token = "\u{E000}\(index)\u{E001}"
+                text = text.replacingOccurrences(of: name, with: token)
+                if let alias = aliasByName[name] { tokens.append((token, alias)) }
+            }
+            for (token, alias) in tokens {
+                text = text.replacingOccurrences(of: token, with: alias)
+            }
+            return text
         }
 
         func redactText(_ input: String) -> String {

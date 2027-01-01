@@ -222,12 +222,14 @@ final class BackgroundTransferCoordinator {
         task.expirationHandler = { @Sendable [weak self, weak download] in
             Task { @MainActor in
                 guard let self, let download, self.download === download else { return }
+                let rescheduleTime = BackgroundTime(name: "RescheduleBackground", endsEarly: false)
                 self.declinedDownloadIDs.formUnion(self.store?.torrents.map(\.id) ?? [])
                 self.retriesWhenActive = true
                 self.store?.note(String(localized: "iOS ended the background time"), about: "Background")
-                await self.scheduleBackgroundProcessing()
                 self.pauseInBackground(.endedBySystem)
                 self.backgroundStatusSummary = String(localized: "Ready (Standard)")
+                await self.scheduleBackgroundProcessing()
+                rescheduleTime.end()
             }
         }
 

@@ -115,7 +115,7 @@ enum BoundedDownload {
                 delegate.start(task: task, continuation: continuation)
             }
         } onCancel: {
-            task.cancel()
+            delegate.cancel()
         }
     }
 
@@ -123,7 +123,10 @@ enum BoundedDownload {
         private let limit: Int
         private let oversizeError: AddProblem
         private let lock = NSLock()
+        private var task: URLSessionDataTask?
         private var continuation: CheckedContinuation<Data, any Error>?
+        private var completedResult: Result<Data, any Error>?
+        private var isCancelled = false
         private var data = Data()
         private var rejectedError: (any Error)?
 
@@ -134,17 +137,47 @@ enum BoundedDownload {
 
         func start(task: URLSessionDataTask, continuation: CheckedContinuation<Data, any Error>) {
             lock.lock()
+            self.task = task
+            if let completedResult {
+                self.completedResult = nil
+                lock.unlock()
+                continuation.resume(with: completedResult)
+                return
+            }
+            if isCancelled {
+                lock.unlock()
+                task.cancel()
+                continuation.resume(throwing: CancellationError())
+                return
+            }
             self.continuation = continuation
             lock.unlock()
             task.resume()
         }
 
-        private func finish(_ result: Result<Data, any Error>) {
+        func cancel() {
             lock.lock()
+            isCancelled = true
+            let task = self.task
             let cont = continuation
             continuation = nil
             lock.unlock()
-            cont?.resume(with: result)
+            task?.cancel()
+            cont?.resume(throwing: CancellationError())
+        }
+
+        private func finish(_ result: Result<Data, any Error>) {
+            lock.lock()
+            if let cont = continuation {
+                continuation = nil
+                lock.unlock()
+                cont.resume(with: result)
+            } else if !isCancelled {
+                completedResult = result
+                lock.unlock()
+            } else {
+                lock.unlock()
+            }
         }
 
         func urlSession(

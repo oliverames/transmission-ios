@@ -243,6 +243,7 @@ final class TransmissionStore {
     var usageRules = UsageRules() {
         didSet {
             defaults.set(try? JSONEncoder().encode(usageRules), forKey: Keys.usageRules)
+            syncRPCStartBlock()
             if hasLoadedPreferences { refreshSnapshot() }
         }
     }
@@ -347,7 +348,10 @@ final class TransmissionStore {
 
     /// Where a new transfer also saves its finished files, unless the add sheet picks another folder.
     var defaultCopyFolder: CopyFolder? {
-        didSet { defaults.set(try? JSONEncoder().encode(defaultCopyFolder), forKey: Keys.defaultCopyFolder) }
+        didSet {
+            defaults.set(try? JSONEncoder().encode(defaultCopyFolder), forKey: Keys.defaultCopyFolder)
+            if let defaultCopyFolder { rememberCopyFolder(defaultCopyFolder) }
+        }
     }
     /// Whether a new transfer stops seeding once it is copied, unless the add sheet says otherwise.
     var stopsSeedingAfterCopy: Bool = false {
@@ -1066,6 +1070,7 @@ final class TransmissionStore {
         }
 
         sessionBridge.setLogLevel(TRLogLevel(rawValue: logLevel.rawValue) ?? .info)
+        sessionBridge.setBlocksRPCStart(waitsForVPN)
         // Nobody knows yet whether there is a VPN, and the engine starts saved transfers while it loads them.
         let started: Bool
         if usageRules.requiresVPN, let running = sessionBridge.startWithTransfersPaused() {
@@ -1148,8 +1153,11 @@ final class TransmissionStore {
         // What waits here would be lost if iOS ends the app.
         let pending = waitingSettings
         waitingSettings = nil
+        let version = settingsVersion
         if let bridge, let pending {
-            bridge.applySessionSettings(pending.toSnapshot())
+            bridge.applySessionSettings(pending.toSnapshot(), version: version)
+        } else if let bridge, settingsWork != nil {
+            bridge.applySessionSettings(settings.toSnapshot(), version: version)
         } else {
             bridge?.saveSettings()
         }
@@ -1502,11 +1510,16 @@ final class TransmissionStore {
         self.isOnline = isOnline
         guard isOnline, connectionConditions != conditions else { return }
         connectionConditions = conditions
+        syncRPCStartBlock()
         // Nothing should be sent outside a VPN until the next regular look.
         if usageRules.requiresVPN {
             note(conditions.contains(.noVPN) ? "No VPN found" : "VPN found", about: "usage")
             refreshSnapshot()
         }
+    }
+
+    private func syncRPCStartBlock() {
+        bridge?.setBlocksRPCStart(waitsForVPN)
     }
 
     /// Whether no transfer may start because the VPN is missing or nobody knows yet.
@@ -1781,14 +1794,16 @@ final class TransmissionStore {
 
     /// Saves and shows what an intent changed before the intent returns, because iOS may end the app right after it.
     func finishSystemRequest() async {
+        await settingsWork?.value
         let bridge = self.bridge
         let pending = waitingSettings
         waitingSettings = nil
+        let version = settingsVersion
         if let bridge {
             await Task.detached(priority: .userInitiated) {
                 bridge.waitForQueuedWork()
                 if let pending {
-                    bridge.applySessionSettings(pending.toSnapshot())
+                    bridge.applySessionSettings(pending.toSnapshot(), version: version)
                 } else {
                     bridge.saveSettings()
                 }
@@ -2348,6 +2363,7 @@ final class TransmissionStore {
         }
         if !pending.hashString.isEmpty {
             finishedCopies.setFolder(copyFolder, stopsSeeding: stopsSeedingAfterCopy, for: pending.hashString)
+            if let copyFolder { rememberCopyFolder(copyFolder) }
         }
         if removeWhenFinishedSeedingDefault, !pending.hashString.isEmpty {
             removeWhenFinishedSeedingHashes.insert(pending.hashString)
@@ -2827,6 +2843,16 @@ final class TransmissionStore {
         return await Self.addTransfers(to: scan, from: bridge, places: places)
     }
 
+    private func rememberCopyFolder(_ folder: CopyFolder) {
+        let saved = (defaults.data(forKey: Keys.copyFolderBookmarks).flatMap {
+            try? JSONDecoder().decode([CopyFolder].self, from: $0)
+        }) ?? []
+        var updated = Set(saved)
+        if updated.insert(folder).inserted, let encoded = try? JSONEncoder().encode(Array(updated)) {
+            defaults.set(encoded, forKey: Keys.copyFolderBookmarks)
+        }
+    }
+
     /// The folders in Downloads that finished files were ever copied to. The copy may be all that is left of a transfer
     /// that was removed. New folders there can't be chosen anymore, but earlier versions allowed it.
     @discardableResult
@@ -2835,10 +2861,18 @@ final class TransmissionStore {
             try? JSONDecoder().decode([CopyFolder].self, from: $0)
         }) ?? []
         let chosen = Set(savedBookmarks + finishedCopies.allFolders + [defaultCopyFolder].compactMap(\.self))
-        if chosen.count != savedBookmarks.count, let encoded = try? JSONEncoder().encode(Array(chosen)) {
+        var refreshed = Set<CopyFolder>()
+        for folder in chosen {
+            if let renewed = await folder.renewedIfStale() {
+                refreshed.insert(renewed)
+            } else {
+                refreshed.insert(folder)
+            }
+        }
+        if refreshed != Set(savedBookmarks), let encoded = try? JSONEncoder().encode(Array(refreshed)) {
             defaults.set(encoded, forKey: Keys.copyFolderBookmarks)
         }
-        let found = await Self.paths(of: chosen, in: defaultDownloadDirectoryURL)
+        let found = await Self.paths(of: refreshed, in: defaultDownloadDirectoryURL)
         let known = Set(defaults.stringArray(forKey: Keys.copyFoldersInDownloads) ?? [])
         let all = known.union(found)
         if all != known { defaults.set(Array(all), forKey: Keys.copyFoldersInDownloads) }
@@ -3362,7 +3396,7 @@ final class TransmissionStore {
         while let bridge, let waiting = waitingSettings {
             waitingSettings = nil
             let version = settingsVersion
-            let current = await Self.give(waiting, to: bridge)
+            let current = await Self.give(waiting, version: version, to: bridge)
             // The engine corrects some values. Anything changed since is newer than this answer.
             if version == settingsVersion, settings != current { settings = current }
         }
@@ -3371,8 +3405,8 @@ final class TransmissionStore {
     }
 
     @concurrent
-    private static func give(_ settings: SessionSettingsModel, to bridge: TRSessionBridge) async -> SessionSettingsModel {
-        bridge.applySessionSettings(settings.toSnapshot())
+    private static func give(_ settings: SessionSettingsModel, version: Int, to bridge: TRSessionBridge) async -> SessionSettingsModel {
+        bridge.applySessionSettings(settings.toSnapshot(), version: version)
         return SessionSettingsModel(snapshot: bridge.sessionSettings())
     }
 

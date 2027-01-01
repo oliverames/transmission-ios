@@ -1814,6 +1814,22 @@ final class TransmissionBridgeTests: XCTestCase {
     }
 
     @MainActor
+    func testRenamedEarlierCopyFolderInDownloadsIsNotLeftover() async throws {
+        let store = try realStore()
+        let done = store.defaultDownloadDirectoryURL.appending(path: "Done", directoryHint: .isDirectory)
+        let renamed = store.defaultDownloadDirectoryURL.appending(path: "Renamed Done", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: done, withIntermediateDirectories: true)
+        for folder in [done, store.defaultDownloadDirectoryURL] { try sample(seed: 1).write(to: folder.appending(path: "a.bin")) }
+
+        store.defaultCopyFolder = try CopyFolder(url: done)
+        store.defaultCopyFolder = nil
+        try FileManager.default.moveItem(at: done, to: renamed)
+
+        let report = await store.storageReport()
+        XCTAssertEqual(report.leftovers.map(\.path), ["a.bin"])
+    }
+
+    @MainActor
     func testExistingFilesAreUsedOnceTheVPNIsBack() async throws {
         let store = try realStore()
         store.usageRules.requiresVPN = true
@@ -2431,6 +2447,86 @@ final class TransmissionBridgeTests: XCTestCase {
         )
         let snap = stopped.sessionSettings()
         XCTAssertEqual(snap.defaultTrackers, "")
+    }
+
+    @MainActor
+    func testRPCStartWithoutVPNMakesNoTrackerConnection() async throws {
+        let tracker = try TrackerTrap()
+        let trackerPort = try await tracker.start()
+        defer { tracker.stop() }
+        let announce = "http://127.0.0.1:\(trackerPort)/announce"
+
+        let store = try realStore()
+        store.editableSettings.rpcEnabled = true
+        store.editableSettings.rpcPort = Int.random(in: 20_000...40_000)
+        await store.waitForSettings()
+
+        let first = Data("d8:announce\(announce.utf8.count):\(announce)4:info".utf8)
+            + info(name: "vpn-a.bin", contents: sample(seed: 11)) + Data("e".utf8)
+        let second = Data("d8:announce\(announce.utf8.count):\(announce)4:info".utf8)
+            + info(name: "vpn-b.bin", contents: sample(seed: 12)) + Data("e".utf8)
+        let pending = try PendingTorrentAdd(torrent: first, sourceFileURL: nil)
+        XCTAssertTrue(store.confirmAdd(
+            pending, unwantedFileIndexes: [], groupID: nil, priority: .normal, startImmediately: false,
+            copyFolder: nil, trashSourceFile: false
+        ))
+        store.refreshSnapshot()
+        let id = try XCTUnwrap(store.torrents.first { $0.hashString == pending.hashString }?.id)
+
+        store.usageRules.requiresVPN = true
+        store.connectionChanged(isOnline: true, conditions: [.noVPN])
+
+        let remote = RemoteAccess(url: try XCTUnwrap(URL(string: "http://127.0.0.1:\(store.settings.rpcPort)/transmission/rpc")))
+        try await remote.call("torrent-start", ["ids": [id]], succeeds: false)
+        try await remote.call("torrent-start-now", ["ids": [id]], succeeds: false)
+        try await remote.call("torrent-reannounce", ["ids": [id]], succeeds: false)
+        try await remote.call("torrent-add", ["metainfo": second.base64EncodedString(), "paused": false])
+
+        try await Task.sleep(for: .milliseconds(500))
+        store.refreshSnapshot()
+        XCTAssertEqual(store.torrents.count, 2)
+        for item in store.torrents {
+            XCTAssertEqual(item.status, .stopped, "\(item.name) must stay stopped without a VPN")
+        }
+        XCTAssertEqual(tracker.connections, 0, "No tracker connection may be made without a VPN")
+
+        // Once the VPN connects, RPC start is allowed again.
+        store.connectionChanged(isOnline: true, conditions: [])
+        try await remote.call("torrent-start", ["ids": [id]])
+    }
+}
+
+private final class TrackerTrap: @unchecked Sendable {
+    private let listener: NWListener
+    private let lock = NSLock()
+    private var count = 0
+
+    var connections: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return count
+    }
+
+    init() throws {
+        listener = try NWListener(using: .tcp, on: .any)
+    }
+
+    func start() async throws -> UInt16 {
+        let ready = XCTestExpectation(description: "The trap tracker is listening")
+        listener.stateUpdateHandler = { if case .ready = $0 { ready.fulfill() } }
+        listener.newConnectionHandler = { [self] connection in
+            lock.lock()
+            count += 1
+            lock.unlock()
+            connection.cancel()
+        }
+        listener.start(queue: .global())
+        await XCTWaiter().fulfillment(of: [ready], timeout: 10)
+        return try XCTUnwrap(listener.port).rawValue
+    }
+
+    func stop() {
+        listener.cancel()
     }
 }
 

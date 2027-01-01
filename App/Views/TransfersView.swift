@@ -836,12 +836,11 @@ struct TransfersView: View {
 private struct SpokenTransfer: ViewModifier {
     let item: TorrentItem
     let group: String?
-    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
 
     func body(content: Content) -> some View {
         content
             .accessibilityLabel(item.name)
-            .accessibilityValue(voiceOverEnabled ? details.formatted(.list(type: .and, width: .narrow)) : "")
+            .accessibilityValue(details.formatted(.list(type: .and, width: .narrow)))
     }
 
     private var details: [String] {

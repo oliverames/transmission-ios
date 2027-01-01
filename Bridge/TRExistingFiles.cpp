@@ -2,6 +2,9 @@
 
 #include <algorithm>
 #include <cctype>
+#include <condition_variable>
+#include <cstdint>
+#include <deque>
 #include <filesystem>
 #include <map>
 #include <mutex>
@@ -178,12 +181,84 @@ struct TRFileChecker
         bool operator==(Compared const&) const = default;
     };
 
+    struct CancelItem
+    {
+        tr_sha1_digest_t info_hash;
+        uint64_t generation;
+    };
+
+    TRFileChecker() = default;
+
+    ~TRFileChecker()
+    {
+        {
+            auto const lock = std::lock_guard{ cancel_mutex };
+            stopping = true;
+        }
+        cancel_cv.notify_one();
+        if (cancel_thread.joinable())
+        {
+            cancel_thread.join();
+        }
+    }
+
+    void enqueueCancel(tr_sha1_digest_t info_hash, uint64_t generation)
+    {
+        auto const lock = std::lock_guard{ cancel_mutex };
+        if (stopping)
+        {
+            return;
+        }
+        if (!cancel_thread.joinable())
+        {
+            cancel_thread = std::thread([this]() { runCancelLoop(); });
+        }
+        cancel_queue.push_back(CancelItem{ info_hash, generation });
+        cancel_cv.notify_one();
+    }
+
+    void runCancelLoop()
+    {
+        for (;;)
+        {
+            CancelItem item{};
+            {
+                auto lock = std::unique_lock{ cancel_mutex };
+                cancel_cv.wait(lock, [this]() { return stopping || !cancel_queue.empty(); });
+                if (stopping)
+                {
+                    return;
+                }
+                item = cancel_queue.front();
+                cancel_queue.pop_front();
+            }
+
+            auto const ops_lock = std::lock_guard{ worker_ops_mutex };
+            {
+                auto const lock = std::lock_guard{ mutex };
+                auto const iter = generations.find(item.info_hash);
+                if (iter != generations.end() && iter->second != item.generation)
+                {
+                    continue;
+                }
+            }
+            worker.remove(item.info_hash);
+        }
+    }
+
     std::mutex mutex;
     std::map<std::string, double> progress;
     /// What was compared for each transfer whose files didn't match. Nothing else may be overwritten.
     std::map<std::string, Compared> compared;
-    // Last, so its thread ends before the rest is gone.
+    std::map<tr_sha1_digest_t, uint64_t> generations;
+    std::mutex worker_ops_mutex;
+    std::mutex cancel_mutex;
+    std::condition_variable cancel_cv;
+    std::deque<CancelItem> cancel_queue;
+    bool stopping = false;
+    // `cancel_thread` is joined in ~TRFileChecker before `worker` is destroyed, so both end before the rest is gone.
     tr_verify_worker worker;
+    std::thread cancel_thread;
 };
 
 namespace
@@ -336,6 +411,11 @@ void compare(
                 done(static_cast<int>(id), share);
             });
     };
+    auto const ops_lock = std::lock_guard{ checker->worker_ops_mutex };
+    {
+        auto const lock = std::lock_guard{ checker->mutex };
+        ++checker->generations[tor->info_hash()];
+    }
     checker->worker.remove(tor->info_hash());
     checker->worker.add(
         std::make_unique<Comparison>(*checker, tr_torrent::VerifyMediator{ tor }.metainfo(), folder, std::move(finish)),
@@ -358,13 +438,14 @@ double TRCheckProgress(TRFileChecker const& checker, std::string const& hash)
 
 void TRCancelCheck(TRFileChecker& checker, tr_torrent const* tor)
 {
+    auto const ops_lock = std::lock_guard{ checker.worker_ops_mutex };
     checker.worker.remove(tor->info_hash());
     auto const lock = std::lock_guard{ checker.mutex };
     checker.progress.erase(std::string{ tor->info_hash_string() });
     checker.compared.erase(std::string{ tor->info_hash_string() });
 }
 
-void TRCancelCheckAsync(std::shared_ptr<TRFileChecker> checker, tr_torrent const* tor)
+void TRCancelCheckAsync(std::shared_ptr<TRFileChecker> const& checker, tr_torrent const* tor)
 {
     if (!checker || tor == nullptr)
     {
@@ -372,12 +453,14 @@ void TRCancelCheckAsync(std::shared_ptr<TRFileChecker> checker, tr_torrent const
     }
     auto const hash_string = std::string{ tor->info_hash_string() };
     auto const info_hash = tor->info_hash();
+    uint64_t generation = 0;
     {
         auto const lock = std::lock_guard{ checker->mutex };
         checker->progress.erase(hash_string);
         checker->compared.erase(hash_string);
+        generation = checker->generations[info_hash];
     }
-    std::thread([checker = std::move(checker), info_hash]() { checker->worker.remove(info_hash); }).detach();
+    checker->enqueueCancel(info_hash, generation);
 }
 
 std::string_view TRTopName(tr_torrent const* tor)

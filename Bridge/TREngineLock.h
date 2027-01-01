@@ -49,6 +49,9 @@ void TRSetLabels(tr_torrent* torrent, std::vector<std::string> const& labels);
 [[nodiscard]] bool TRPrefersTCP(tr_session const* session);
 void TRSetPrefersTCP(tr_session* session, bool prefers_tcp);
 
+/// Refuses RPC requests that would start a transfer or fetch a torrent URL, and forces RPC adds to stay paused.
+void TRSetBlocksRPCStart(tr_session* session, bool blocked);
+
 /// Moves a transfer and its files on the session thread, saves the result, and reports it from that thread.
 /// The engine refuses if the folder has files with the same names, so check for them first to offer a choice.
 void TRMoveTransfer(tr_session* session, int torrent_id, std::string folder, std::function<void(bool, std::string)> done);

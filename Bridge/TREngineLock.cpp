@@ -151,6 +151,15 @@ void TRSetPrefersTCP(tr_session* session, bool prefers_tcp)
     session->load_preferred_transports(tr_variant{ std::move(list) });
 }
 
+void TRSetBlocksRPCStart(tr_session* session, bool blocked)
+{
+    if (session == nullptr)
+    {
+        return;
+    }
+    session->set_rpc_start_blocked(blocked);
+}
+
 void TRSaveTransfersAfterQueuedWork(tr_session* session)
 {
     if (session != nullptr)

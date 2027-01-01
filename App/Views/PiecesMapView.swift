@@ -113,7 +113,6 @@ struct PiecesMapView: View {
 
     private let maxAcross = 18
     @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiatesWithoutColor
-    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -189,7 +188,7 @@ struct PiecesMapView: View {
             }
             .accessibilityElement()
             .accessibilityLabel(mode == .progress ? "Pieces map, progress" : "Pieces map, availability")
-            .accessibilityValue(voiceOverEnabled ? accessibilitySummary : "")
+            .accessibilityValue(accessibilitySummary)
             .aspectRatio(CGFloat(across) / CGFloat(rows), contentMode: .fit)
             .frame(maxWidth: .infinity, maxHeight: 340)
             .padding(10)

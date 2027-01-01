@@ -462,7 +462,9 @@ NS_SWIFT_SENDABLE
 // Session settings & tools
 - (TRSessionSettingsSnapshot*)sessionSettings;
 - (void)applySessionSettings:(TRSessionSettingsSnapshot*)settings;
+- (void)applySessionSettings:(TRSessionSettingsSnapshot*)settings version:(NSInteger)version;
 - (void)setAltSpeedEnabled:(BOOL)enabled;
+- (void)setBlocksRPCStart:(BOOL)blocked;
 - (uint16_t)randomizePeerPort;
 - (TRPortForwardingState)portForwardingState;
 

@@ -59,7 +59,7 @@ final class FileServer {
         }
     }
 
-    private func servingTime(for file: ArrivingFile, in player: OtherPlayer) -> ServingTime {
+    private func servingTime(for file: ArrivingFile, in player: OtherPlayer) -> ServingTime? {
         // The address stays, so opening Transmission again is enough to go on.
         ServingTime(fileName: file.name, player: player) { [weak self] in self?.time = nil }
     }
@@ -338,7 +338,7 @@ private final class ServingTime {
     private var lastProgressUpdate = Date.distantPast
     private var watch: Task<Void, Never>?
 
-    init(fileName: String, player: OtherPlayer, whenOver: @escaping () -> Void) {
+    init?(fileName: String, player: OtherPlayer, whenOver: @escaping () -> Void) {
         title = fileName
         subtitle = String(localized: "Playing in \(player.rawValue)")
         self.whenOver = whenOver
@@ -348,10 +348,7 @@ private final class ServingTime {
                 self.begin(task)
             }
         }
-        guard registered else {
-            end()
-            return
-        }
+        guard registered else { return nil }
         let request = BGContinuedProcessingTaskRequest(identifier: identifier, title: title, subtitle: subtitle)
         request.strategy = .queue
         let id = identifier

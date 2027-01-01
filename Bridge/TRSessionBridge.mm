@@ -577,6 +577,9 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
 @implementation TRSessionBridge
 {
     std::shared_mutex _sessionMutex;
+    std::mutex _settingsApplyMutex;
+    NSInteger _appliedSettingsVersion;
+    std::atomic<bool> _blocksRPCStart;
     tr_session* _session;
     NSString* _configDir;
     NSString* _defaultDownloadDir;
@@ -601,6 +604,8 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
         _configDir = [configDir copy];
         _defaultDownloadDir = [downloadDir copy];
         _session = nullptr;
+        _appliedSettingsVersion = 0;
+        _blocksRPCStart = false;
         _logLevel = TRLogLevelInfo;
     }
     return self;
@@ -718,6 +723,7 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
         return NO;
     }
 
+    TRSetBlocksRPCStart(_session, _blocksRPCStart.load(std::memory_order_relaxed));
     _checker = TRMakeFileChecker();
 
     // Wire session callbacks under the engine lock before loading torrents or handling early RPC/metadata events.
@@ -795,7 +801,7 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
 
         tr_sessionSetRPCCallback(
             _session,
-            [weakSelf, session = _session, configDir = _configDir, checker = _checker](tr_rpc_callback_type type, std::optional<tr_torrent_id_t> tor_id) -> tr_rpc_callback_status
+            [weakSelf, session = _session, configDir = _configDir, weakChecker = std::weak_ptr{ _checker }](tr_rpc_callback_type type, std::optional<tr_torrent_id_t> tor_id) -> tr_rpc_callback_status
             {
                 // This runs on the session thread, right after the engine added the transfer.
                 if (type == TR_RPC_TORRENT_ADDED && tor_id)
@@ -813,7 +819,10 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
                     auto const engineLock = TRLockEngine(session);
                     if (auto const* tor = tr_torrentFindFromId(session, *tor_id); tor != nullptr)
                     {
-                        TRCancelCheckAsync(checker, tor);
+                        if (auto const checker = weakChecker.lock())
+                        {
+                            TRCancelCheckAsync(checker, tor);
+                        }
                         TRForgetMagnetMark(configDir, tor);
                     }
                 }
@@ -875,6 +884,7 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
         auto const lock = std::unique_lock{ _sessionMutex };
         sessionToClose = _session;
         _session = nullptr;
+        _appliedSettingsVersion = 0;
         // Ends a check that is running, before the session it reports to is gone.
         _checker.reset();
         configDir = _configDir;
@@ -2293,10 +2303,24 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
 
 - (void)applySessionSettings:(TRSessionSettingsSnapshot*)s
 {
+    [self applySessionSettings:s version:0];
+}
+
+- (void)applySessionSettings:(TRSessionSettingsSnapshot*)s version:(NSInteger)version
+{
     auto const lock = std::shared_lock{ _sessionMutex };
+    auto const applyLock = std::lock_guard{ _settingsApplyMutex };
     if (_session == nullptr)
     {
         return;
+    }
+    if (version > 0)
+    {
+        if (version < _appliedSettingsVersion)
+        {
+            return;
+        }
+        _appliedSettingsVersion = version;
     }
 
     // The engine reads these on its own thread. Without its lock it could see half of the changes, or a text while it is replaced.
@@ -2411,6 +2435,14 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
     {
         tr_sessionUseAltSpeed(_session, enabled ? true : false);
     }
+}
+
+- (void)setBlocksRPCStart:(BOOL)blocked
+{
+    auto const lock = std::shared_lock{ _sessionMutex };
+    bool const flag = blocked ? true : false;
+    _blocksRPCStart.store(flag, std::memory_order_relaxed);
+    TRSetBlocksRPCStart(_session, flag);
 }
 
 - (uint16_t)randomizePeerPort

@@ -183,6 +183,108 @@ index 805ca460a..a69a06c8f 100644
          {
              return 0;
          }
+diff --git a/libtransmission/peer-mgr-wishlist.cc b/libtransmission/peer-mgr-wishlist.cc
+index 68bbf6494..982cf6c9c 100644
+--- a/libtransmission/peer-mgr-wishlist.cc
++++ b/libtransmission/peer-mgr-wishlist.cc
+@@ -3,7 +3,7 @@
+ // or any future license endorsed by Mnemosyne LLC.
+ // License text can be found in the licenses/ folder.
+ 
+-#include <algorithm> // std::adjacent_find, std::sort
++#include <algorithm> // std::min
+ #include <array>
+ #include <cstddef>
+ #include <functional>
+@@ -23,28 +23,49 @@
+ 
+ namespace
+ {
+-[[nodiscard]] TR_CONSTEXPR_VEC std::vector<tr_block_span_t> make_spans(small::vector<tr_block_index_t> const& blocks)
++struct RankedBlock
++{
++    tr_block_index_t block;
++    size_t rank;
++};
++
++struct RankedSpan
++{
++    tr_block_span_t span;
++    size_t rank;
++};
++
++[[nodiscard]] TR_CONSTEXPR_VEC std::vector<tr_block_span_t> make_spans(small::vector<RankedBlock> const& blocks)
+ {
+     if (std::empty(blocks))
+     {
+         return {};
+     }
+ 
+-    auto spans = std::vector<tr_block_span_t>{};
+-    spans.reserve(std::size(blocks));
++    auto ranked_spans = std::vector<RankedSpan>{};
++    ranked_spans.reserve(std::size(blocks));
+     for (auto span_begin = std::begin(blocks), end = std::end(blocks); span_begin != end;)
+     {
+-        auto constexpr NotAdjacent = [](tr_block_index_t const lhs, tr_block_index_t const rhs)
++        auto min_rank = span_begin->rank;
++        auto span_end = span_begin;
++        for (auto next = std::next(span_begin); next != end && span_end->block + 1U == next->block; span_end = next, ++next)
+         {
+-            return lhs + 1U != rhs;
+-        };
+-
+-        auto const span_end = std::min(std::adjacent_find(span_begin, end, NotAdjacent), std::prev(end));
+-        spans.push_back({ .begin = *span_begin, .end = *span_end + 1U });
++            min_rank = std::min(min_rank, next->rank);
++        }
+ 
++        ranked_spans.push_back({ .span = { .begin = span_begin->block, .end = span_end->block + 1U }, .rank = min_rank });
+         span_begin = std::next(span_end);
+     }
+ 
++    std::ranges::sort(ranked_spans, {}, &RankedSpan::rank);
++
++    auto spans = std::vector<tr_block_span_t>{};
++    spans.reserve(std::size(ranked_spans));
++    for (auto const& ranked_span : ranked_spans)
++    {
++        spans.push_back(ranked_span.span);
++    }
++
+     return spans;
+ }
+ } // namespace
+@@ -79,7 +100,7 @@ std::vector<tr_block_span_t> Wishlist::next(
+         return {};
+     }
+ 
+-    auto blocks = small::vector<tr_block_index_t>{};
++    auto blocks = small::vector<RankedBlock>{};
+     blocks.reserve(n_wanted_blocks);
+     for (auto const& candidate : candidates_)
+     {
+@@ -100,12 +121,16 @@ std::vector<tr_block_span_t> Wishlist::next(
+ 
+         // walk the blocks in this piece that we don't have or not requested
+         auto const n_to_add = std::min(std::size(candidate.unrequested), n_wanted_blocks - n_added);
+-        std::copy_n(std::rbegin(candidate.unrequested), n_to_add, std::back_inserter(blocks));
++        auto it = std::rbegin(candidate.unrequested);
++        for (size_t i = 0U; i < n_to_add; ++i, ++it)
++        {
++            blocks.push_back({ .block = *it, .rank = std::size(blocks) });
++        }
+     }
+ 
+-    // Ensure the list of blocks are sorted
+-    // The list needs to be unique as well, but that should come naturally
+-    std::ranges::sort(blocks);
++    // Coalesce adjacent blocks into contiguous spans, then order the spans
++    // by the earliest wishlist position of any block they contain.
++    std::ranges::sort(blocks, {}, &RankedBlock::block);
+     return make_spans(blocks);
+ }
+ 
 diff --git a/libtransmission/quark.cc b/libtransmission/quark.cc
 index 52391f54a..f9c4ff7d2 100644
 --- a/libtransmission/quark.cc
@@ -252,10 +354,46 @@ index 501b8ed97..8b816d0fb 100644
  auto inline constexpr All = ~fields_t{ 0 };
  
 diff --git a/libtransmission/rpcimpl.cc b/libtransmission/rpcimpl.cc
-index 840380c0e..c5b29e9d0 100644
+index 840380c0e..5e7b874bf 100644
 --- a/libtransmission/rpcimpl.cc
 +++ b/libtransmission/rpcimpl.cc
-@@ -1423,32 +1423,57 @@ namespace make_torrent_field_helpers
+@@ -355,6 +355,11 @@ void notifyBatchQueueChange(tr_session* session, std::vector<tr_torrent*> const&
+     tr_variant::Map const& args_in,
+     tr_variant::Map& /*args_out*/)
+ {
++    if (session->is_rpc_start_blocked())
++    {
++        return { JsonRpc::Error::SYSTEM_ERROR, "transfers cannot start right now"s };
++    }
++
+     auto torrents = getTorrents(session, args_in);
+     std::ranges::sort(torrents, tr_torrent::CompareQueuePosition);
+     for (auto* tor : torrents)
+@@ -374,6 +379,11 @@ void notifyBatchQueueChange(tr_session* session, std::vector<tr_torrent*> const&
+     tr_variant::Map const& args_in,
+     tr_variant::Map& /*args_out*/)
+ {
++    if (session->is_rpc_start_blocked())
++    {
++        return { JsonRpc::Error::SYSTEM_ERROR, "transfers cannot start right now"s };
++    }
++
+     auto torrents = getTorrents(session, args_in);
+     std::ranges::sort(torrents, tr_torrent::CompareQueuePosition);
+     for (auto* tor : torrents)
+@@ -429,6 +439,11 @@ void notifyBatchQueueChange(tr_session* session, std::vector<tr_torrent*> const&
+     tr_variant::Map const& args_in,
+     tr_variant::Map& /*args_out*/)
+ {
++    if (session->is_rpc_start_blocked())
++    {
++        return { JsonRpc::Error::SYSTEM_ERROR, "transfers cannot start right now"s };
++    }
++
+     for (auto* tor : getTorrents(session, args_in))
+     {
+         if (tr_torrentCanManualUpdate(tor))
+@@ -1423,32 +1438,57 @@ namespace make_torrent_field_helpers
      return { err, std::move(errmsg) };
  }
  
@@ -280,15 +418,15 @@ index 840380c0e..c5b29e9d0 100644
 -        return { Error::PATH_NOT_ABSOLUTE, "new location path is not absolute"s };
 +        tr_rpc_idle_done(idle_data, Error::PATH_NOT_ABSOLUTE, "new location path is not absolute"sv);
 +        return;
-     }
- 
++    }
++
 +    auto const torrents = getTorrents(session, args_in);
 +    if (std::empty(torrents))
 +    {
 +        tr_rpc_idle_done(idle_data, Error::SUCCESS, {});
 +        return;
-+    }
-+
+     }
+ 
 +    // Answer after the last torrent is done, with the first error, if any.
 +    struct Progress
 +    {
@@ -323,7 +461,32 @@ index 840380c0e..c5b29e9d0 100644
  }
  
  // ---
-@@ -2806,7 +2831,7 @@ using SessionAccessors = std::pair<SessionGetter, SessionSetter>;
+@@ -1669,6 +1709,11 @@ void add_torrent_impl(struct tr_rpc_idle_data* data, tr_ctor& ctor)
+ {
+     using namespace JsonRpc;
+ 
++    if (data->session->is_rpc_start_blocked())
++    {
++        ctor.set_paused(TR_FORCE, true);
++    }
++
+     tr_torrent* duplicate_of = nullptr;
+     tr_torrent* tor = tr_torrentNew(&ctor, &duplicate_of);
+ 
+@@ -1868,6 +1913,12 @@ void torrentAdd(tr_session* session, tr_variant::Map const& args_in, tr_rpc_idle
+ 
+     if (isCurlURL(filename))
+     {
++        if (session->is_rpc_start_blocked())
++        {
++            tr_rpc_idle_done(idle_data, Error::SYSTEM_ERROR, "transfers cannot start right now"sv);
++            return;
++        }
++
+         auto* const d = new add_torrent_idle_data{ idle_data, std::move(ctor) };
+         auto options = tr_web::FetchOptions{
+             filename,
+@@ -2806,7 +2857,7 @@ using SessionAccessors = std::pair<SessionGetter, SessionSetter>;
  
  using SyncHandler = std::pair<JsonRpc::Error::Code, std::string> (*)(tr_session*, tr_variant::Map const&, tr_variant::Map&);
  
@@ -332,7 +495,7 @@ index 840380c0e..c5b29e9d0 100644
      { TR_KEY_free_space, { freeSpace, false } },
      { TR_KEY_group_get, { groupGet, false } },
      { TR_KEY_group_set, { groupSet, true } },
-@@ -2822,7 +2847,6 @@ auto const sync_handlers = small::max_size_map<tr_quark, std::pair<SyncHandler,
+@@ -2822,7 +2873,6 @@ auto const sync_handlers = small::max_size_map<tr_quark, std::pair<SyncHandler,
      { TR_KEY_torrent_reannounce, { torrentReannounce, true } },
      { TR_KEY_torrent_remove, { torrentRemove, true } },
      { TR_KEY_torrent_set, { torrentSet, true } },
@@ -340,7 +503,7 @@ index 840380c0e..c5b29e9d0 100644
      { TR_KEY_torrent_start, { torrentStart, true } },
      { TR_KEY_torrent_start_now, { torrentStartNow, true } },
      { TR_KEY_torrent_stop, { torrentStop, true } },
-@@ -2831,11 +2855,12 @@ auto const sync_handlers = small::max_size_map<tr_quark, std::pair<SyncHandler,
+@@ -2831,11 +2881,12 @@ auto const sync_handlers = small::max_size_map<tr_quark, std::pair<SyncHandler,
  
  using AsyncHandler = void (*)(tr_session*, tr_variant::Map const&, tr_rpc_idle_data*);
  
@@ -373,10 +536,18 @@ index 97b2d0215..0a5ecfc53 100644
  
  bool tr_session::LpdMediator::onPeerFound(std::string_view info_hash_str, tr_address address, tr_port port)
 diff --git a/libtransmission/session.h b/libtransmission/session.h
-index 7dc6d6f05..04c506aa3 100644
+index 7dc6d6f05..88799451e 100644
 --- a/libtransmission/session.h
 +++ b/libtransmission/session.h
-@@ -245,6 +245,7 @@ private:
+@@ -12,6 +12,7 @@
+ #define TR_NAME "Transmission"
+ 
+ #include <array>
++#include <atomic>
+ #include <chrono>
+ #include <cstddef> // size_t
+ #include <cstdint> // uintX_t
+@@ -245,6 +246,7 @@ private:
          }
  
          [[nodiscard]] std::string store_filename(tr_torrent_id_t id) const override;
@@ -384,6 +555,32 @@ index 7dc6d6f05..04c506aa3 100644
  
      private:
          tr_session& session_;
+@@ -924,6 +926,16 @@ public:
+         return TR_RPC_OK;
+     }
+ 
++    void set_rpc_start_blocked(bool blocked) noexcept
++    {
++        rpc_start_blocked_.store(blocked, std::memory_order_relaxed);
++    }
++
++    [[nodiscard]] bool is_rpc_start_blocked() const noexcept
++    {
++        return rpc_start_blocked_.load(std::memory_order_relaxed);
++    }
++
+     [[nodiscard]] TR_CONSTEXPR23 auto get_anti_brute_force_limit() const noexcept
+     {
+         return rpc_server_->get_anti_brute_force_limit();
+@@ -1249,6 +1261,8 @@ private:
+ 
+     bool is_closing_ = false;
+ 
++    std::atomic<bool> rpc_start_blocked_{ false };
++
+     /// fields that aren't trivial,
+     /// but are self-contained / don't hold references to others
+ 
 diff --git a/libtransmission/subprocess-posix.cc b/libtransmission/subprocess-posix.cc
 index cc78d4cdb..e0d601c49 100644
 --- a/libtransmission/subprocess-posix.cc
@@ -2096,6 +2293,95 @@ index 223728701..e42e09876 100644
 +}
 +
  } // namespace tr::test
+diff --git a/tests/libtransmission/peer-mgr-wishlist-test.cc b/tests/libtransmission/peer-mgr-wishlist-test.cc
+index 9b0d73801..6c299a7cc 100644
+--- a/tests/libtransmission/peer-mgr-wishlist-test.cc
++++ b/tests/libtransmission/peer-mgr-wishlist-test.cc
+@@ -2512,3 +2512,84 @@ TEST_F(PeerMgrWishlistTest, unalignedTorrentSelected2ConsecutivePieces)
+         EXPECT_TRUE(requested.has_all());
+     }
+ }
++
++TEST_F(PeerMgrWishlistTest, sequentialDownloadOrdersSpansByWishlistPriority)
++{
++    auto mediator = MockMediator{};
++
++    // Piece 0 is already requested; the short last piece comes before piece 1.
++    mediator.block_span_[0] = { .begin = 0, .end = 100 };
++    mediator.block_span_[1] = { .begin = 100, .end = 200 };
++    mediator.block_span_[2] = { .begin = 200, .end = 300 };
++    mediator.block_span_[3] = { .begin = 300, .end = 310 };
++
++    for (tr_piece_index_t i = 0; i < mediator.piece_count(); ++i)
++    {
++        mediator.piece_replication_[i] = 1;
++        mediator.client_wants_piece_.insert(i);
++    }
++
++    mediator.is_sequential_download_ = true;
++
++    auto wishlist = Wishlist{ mediator };
++    wishlist.on_sent_request(mediator.block_span_[0]);
++
++    auto const spans = wishlist.next(64, PeerHasAllPieces);
++    ASSERT_EQ(2U, std::size(spans));
++    EXPECT_EQ(300U, spans[0].begin);
++    EXPECT_EQ(310U, spans[0].end);
++    EXPECT_EQ(100U, spans[1].begin);
++    EXPECT_EQ(154U, spans[1].end);
++}
++
++TEST_F(PeerMgrWishlistTest, ordersSpansByPriorityAndCoalescesAdjacentBlocks)
++{
++    // A high-priority piece at the end should come before lower-offset normal pieces.
++    {
++        auto mediator = MockMediator{};
++        mediator.block_span_[0] = { .begin = 0, .end = 100 };
++        mediator.block_span_[1] = { .begin = 100, .end = 200 };
++        mediator.block_span_[2] = { .begin = 200, .end = 220 };
++
++        for (tr_piece_index_t i = 0; i < mediator.piece_count(); ++i)
++        {
++            mediator.piece_replication_[i] = 1;
++            mediator.client_wants_piece_.insert(i);
++        }
++
++        mediator.piece_priority_[0] = TR_PRI_NORMAL;
++        mediator.piece_priority_[1] = TR_PRI_NORMAL;
++        mediator.piece_priority_[2] = TR_PRI_HIGH;
++
++        auto const spans = Wishlist{ mediator }.next(64, PeerHasAllPieces);
++        ASSERT_EQ(2U, std::size(spans));
++        EXPECT_EQ(200U, spans[0].begin);
++        EXPECT_EQ(220U, spans[0].end);
++        EXPECT_EQ(44U, spans[1].end - spans[1].begin);
++    }
++
++    // Coalescing piece 0 with later pieces keeps piece 0's earliest wishlist rank.
++    {
++        auto mediator = MockMediator{};
++        mediator.block_span_[0] = { .begin = 0, .end = 16 };
++        mediator.block_span_[1] = { .begin = 16, .end = 32 };
++        mediator.block_span_[2] = { .begin = 32, .end = 48 };
++        mediator.block_span_[3] = { .begin = 48, .end = 64 };
++        mediator.block_span_[4] = { .begin = 64, .end = 74 };
++
++        for (tr_piece_index_t i = 0; i < mediator.piece_count(); ++i)
++        {
++            mediator.piece_replication_[i] = 1;
++            mediator.client_wants_piece_.insert(i);
++        }
++
++        mediator.is_sequential_download_ = true;
++
++        auto const spans = Wishlist{ mediator }.next(64, PeerHasAllPieces);
++        ASSERT_EQ(2U, std::size(spans));
++        EXPECT_EQ(0U, spans[0].begin);
++        EXPECT_EQ(54U, spans[0].end);
++        EXPECT_EQ(64U, spans[1].begin);
++        EXPECT_EQ(74U, spans[1].end);
++    }
++}
 diff --git a/tests/libtransmission/rename-test.cc b/tests/libtransmission/rename-test.cc
 index cf5525e88..dad247bf9 100644
 --- a/tests/libtransmission/rename-test.cc

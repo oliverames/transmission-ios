@@ -4,7 +4,6 @@ import SwiftUI
 /// Download and upload over the last minutes. The upload line is dashed, so color is not the only difference.
 struct SpeedChart: View, Equatable {
     let samples: [SpeedSample]
-    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.samples == rhs.samples
@@ -37,7 +36,7 @@ struct SpeedChart: View, Equatable {
         // Hundreds of points are no use to hear one by one.
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Speed graph")
-        .accessibilityValue(voiceOverEnabled ? summary(peakDown: peakDown, peakUp: peakUp) : "")
+        .accessibilityValue(summary(peakDown: peakDown, peakUp: peakUp))
     }
 
     @ChartContentBuilder
