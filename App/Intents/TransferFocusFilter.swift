@@ -43,6 +43,7 @@ struct TransferFocusFilter: SetFocusFilterIntent {
     @MainActor
     func perform() async throws -> some IntentResult {
         TransmissionStore.shared.focusRule = rule
+        await TransmissionStore.shared.finishSystemRequest()
         return .result()
     }
 }

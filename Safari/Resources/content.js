@@ -39,7 +39,8 @@ browser.runtime.onMessage.addListener((message, sender, respond) => {
         if (link.protocol !== "magnet:" && !isTorrentFile(link)) continue;
         if (!found.has(link.href)) {
             found.set(link.href, { name: nameOf(link).slice(0, 300), address: appAddress(link), isMagnet: link.protocol === "magnet:" });
+            if (found.size >= 500) break;
         }
     }
-    respond([...found.values()].slice(0, 500));
+    respond([...found.values()]);
 });

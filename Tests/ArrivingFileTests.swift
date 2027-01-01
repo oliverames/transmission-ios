@@ -16,11 +16,12 @@ final class ArrivingFileTests: XCTestCase {
             FileRequest("GET /x HTTP/1.1\r\nHost: a\r\nrange: \(text)\r\n\r\n")?.range(ofSize: 100)
         }
         XCTAssertEqual(range("bytes=0-0"), 0..<1)
+        XCTAssertEqual(range("BYTES=0-9"), 0..<10)
         XCTAssertEqual(range("bytes=10-"), 10..<100)
         XCTAssertEqual(range("bytes=90-500"), 90..<100)
         XCTAssertEqual(range("bytes=-30"), 70..<100)
         XCTAssertEqual(range("bytes=-300"), 0..<100)
-        for wrong in ["bytes=100-", "bytes=9-3", "bytes=-0", "bytes=-", "bytes=1-2,4-5", "items=1-2", "bytes=18446744073709551615-"] {
+        for wrong in ["bytes=100-", "bytes=9-3", "bytes=-0", "bytes=-", "bytes=0-abc", "bytes=abc-500", "bytes=1-2,4-5", "items=1-2", "bytes=18446744073709551615-"] {
             XCTAssertNil(range(wrong), wrong)
         }
         XCTAssertEqual(try XCTUnwrap(FileRequest("HEAD /x HTTP/1.1\r\n\r\n")).range(ofSize: 5), 0..<5)

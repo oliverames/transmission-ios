@@ -4,11 +4,13 @@ import UniformTypeIdentifiers
 /// Takes a torrent file, magnet link or web address from the share sheet and keeps it for the app.
 final class ShareViewController: UIViewController {
     private let result = ShareResult()
+    private var saveTask: Task<Void, Never>?
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        isModalInPresentation = true
         let host = UIHostingController(rootView: ShareResultView(result: result) { [weak self] in
-            self?.extensionContext?.completeRequest(returningItems: nil)
+            self?.finish()
         })
         addChild(host)
         host.view.frame = view.bounds
@@ -17,22 +19,28 @@ final class ShareViewController: UIViewController {
         host.didMove(toParent: self)
 
         let providers = (extensionContext?.inputItems as? [NSExtensionItem] ?? []).flatMap { $0.attachments ?? [] }
-        Task { result.state = await save(providers) }
+        saveTask = Task { result.state = await save(providers) }
+    }
+
+    private func finish() {
+        saveTask?.cancel()
+        extensionContext?.completeRequest(returningItems: nil)
     }
 
     private func save(_ providers: [NSItemProvider]) async -> ShareResult.State {
         var count = 0
+        var firstError: String?
         defer { if count > 0 { SharedLinks.announce() } }
         for provider in providers {
+            if Task.isCancelled { break }
             do {
                 if try await save(provider) { count += 1 }
             } catch {
-                return .failed(error.localizedDescription)
+                if firstError == nil { firstError = error.localizedDescription }
             }
         }
-        return count > 0
-            ? .saved(count)
-            : .failed(String(localized: "Transmission can add torrent files, magnet links and web addresses of torrent files."))
+        if count > 0 { return .saved(count) }
+        return .failed(firstError ?? String(localized: "Transmission can add torrent files, magnet links and web addresses of torrent files."))
     }
 
     /// - Returns: Whether it was something Transmission can add.
@@ -59,7 +67,10 @@ final class ShareViewController: UIViewController {
             let url: URL? = await withCheckedContinuation { continuation in
                 _ = provider.loadObject(ofClass: URL.self) { url, _ in continuation.resume(returning: url) }
             }
-            if let url, let scheme = url.scheme?.lowercased(), ["magnet", "http", "https"].contains(scheme) { return url }
+            if let url, let scheme = url.scheme?.lowercased(),
+               scheme == "magnet" || (["http", "https"].contains(scheme) && url.host()?.isEmpty == false) {
+                return url
+            }
         }
         guard provider.canLoadObject(ofClass: String.self) else { return nil }
         let text: String? = await withCheckedContinuation { continuation in
@@ -104,6 +115,9 @@ private struct ShareResultView: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done", action: done)
+                        .disabled({
+                            if case .working = result.state { true } else { false }
+                        }())
                 }
             }
             .navigationTitle("Transmission")

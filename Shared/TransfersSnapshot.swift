@@ -22,12 +22,12 @@ struct TransfersSnapshot: Codable, Equatable, Sendable {
     var speedLimitsEnabled = false
     var updatedAt = Date.distantPast
 
-    private static var fileURL: URL? {
+    private static let fileURL: URL? = {
         guard let group = Bundle.main.object(forInfoDictionaryKey: "TRAppGroupIdentifier") as? String else { return nil }
         return FileManager.default
             .containerURL(forSecurityApplicationGroupIdentifier: group)?
             .appending(path: "transfers.json")
-    }
+    }()
 
     /// Nil until the app has run once, or when it was signed without its app group.
     static func load() -> TransfersSnapshot? {

@@ -28,7 +28,7 @@ private struct TransfersProvider: TimelineProvider {
     func getTimeline(in context: Context, completion: @escaping (Timeline<TransfersEntry>) -> Void) {
         let now = TransfersEntry(date: .now, snapshot: .load())
         var entries = [now]
-        if let snapshot = now.snapshot, !now.isOutdated {
+        if let snapshot = now.snapshot, snapshot.downloadingCount + snapshot.seedingCount > 0, !now.isOutdated {
             entries.append(TransfersEntry(date: snapshot.updatedAt.addingTimeInterval(TransfersEntry.freshFor), snapshot: snapshot))
         }
         completion(Timeline(entries: entries, policy: .never))
@@ -76,11 +76,14 @@ private struct TransfersWidgetView: View {
                 systemImage: "arrow.up.arrow.down"
             )
         case .accessoryCircular:
-            Gauge(value: snapshot.downloadingCount > 0 ? snapshot.overallProgress : 0) {
+            let showsProgress = isAvailable && !isOutdated && snapshot.downloadingCount > 0
+            Gauge(value: showsProgress ? snapshot.overallProgress : 0) {
                 Image(systemName: "arrow.down")
             } currentValueLabel: {
-                if snapshot.downloadingCount > 0 {
+                if showsProgress {
                     Text(wholePercent(snapshot.overallProgress))
+                } else if !isAvailable || isOutdated {
+                    Image(systemName: "arrow.up.arrow.down")
                 } else {
                     Image(systemName: snapshot.seedingCount > 0 ? "arrow.up" : "pause.fill")
                 }

@@ -2266,6 +2266,172 @@ final class TransmissionBridgeTests: XCTestCase {
         XCTAssertTrue(group.matchesAutoAssign(name: "Release ISO", trackers: ["torrent.ubuntu.com:443"]))
         XCTAssertFalse(group.matchesAutoAssign(name: "Fedora 44", trackers: ["fedoraproject.org"]))
     }
+
+    @MainActor
+    func testBackgroundProgressContinuesAdvancingDuringRecheckAfterDownloadCompletes() {
+        let start = Date(timeIntervalSince1970: 1_000)
+        let task = FakeTask()
+        let download = BackgroundDownload(task: task, at: start)
+
+        let nearlyDone = downloading(1, left: 10)
+        download.update(downloads: [nearlyDone], all: [nearlyDone], speed: 10, at: start)
+        let done = downloading(1, left: 0)
+        download.update(downloads: [done], all: [done], speed: 10, at: start + 1)
+        let afterDownload = task.progress.completedUnitCount
+
+        var checkingHalf = done
+        checkingHalf = TorrentItem(
+            id: 1, hashString: "1", name: "Test", status: .checking, hasMetadata: true,
+            totalSize: 100, sizeWhenDone: 100, leftUntilDone: 0, percentComplete: 1, percentDone: 1,
+            recheckProgress: 0.5
+        )
+        download.update(downloads: [checkingHalf], all: [checkingHalf], speed: 0, at: start + 2)
+        XCTAssertGreaterThan(task.progress.completedUnitCount, afterDownload)
+        XCTAssertFalse(download.isStandingStill(at: start + 26))
+    }
+
+    func testDanglingSymlinkCannotEscapeDownloadsFolder() throws {
+        let root = tempRoot.appending(path: "Downloads", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let outside = tempRoot.appending(path: "NonExistentOutsideDir")
+        let link = root.appending(path: "escape")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: outside)
+        let folders = DownloadFolders(root: root)
+        XCTAssertNil(folders.url(for: "escape"))
+        XCTAssertNil(folders.url(for: "escape/sub"))
+    }
+
+    func testExistingFilesPlaceAbbreviatesPrivateHomePaths() {
+        let privatePath = "/private" + NSHomeDirectory() + "/Documents/Downloads"
+        let place = ExistingFiles.Place(original: privatePath, made: privatePath + "/Sub")
+        let encoded = try? JSONEncoder().encode(place)
+        let json = encoded.map { String(decoding: $0, as: UTF8.self) } ?? ""
+        XCTAssertTrue(json.contains("~/Documents/Downloads"), "Expected tilde-abbreviated path in \(json)")
+    }
+
+    func testLogRedactionPreservesMetadataAndRedactsV2Hashes() {
+        let v2Hash = String(repeating: "ab", count: 32)
+        let entry = LogEntryItem(
+            level: .info,
+            timestamp: Date(timeIntervalSince1970: 1_700_000_000),
+            name: "Info",
+            message: "Info matched hash \(v2Hash) for Transfer 1"
+        )
+        let redacted = LogText.redacted([entry], transferNames: ["Info", "Transfer 1"])
+        XCTAssertTrue(redacted.contains("[Info]"), "Severity label must remain intact: \(redacted)")
+        XCTAssertFalse(redacted.contains(v2Hash), "BitTorrent v2 hash must be redacted")
+        XCTAssertTrue(redacted.contains("[hash]"))
+    }
+
+    func testSharedLinksTrimsMagnetPunctuationAndRejectsHostlessHTTP() {
+        let prose = "Check this out (magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567)."
+        XCTAssertEqual(
+            SharedLinks.link(in: prose)?.absoluteString,
+            "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567"
+        )
+        XCTAssertNil(SharedLinks.link(in: "https://"))
+        XCTAssertNil(SharedLinks.link(in: "http://"))
+    }
+
+    func testFileTreeNodeMixedSubfolderPriorityDoesNotReportUniformParentPriority() {
+        let files = [
+            TorrentFileItem(id: 0, name: "Root/Sub/a.bin", length: 10, have: 0, progress: 0, priority: .low, wanted: true),
+            TorrentFileItem(id: 1, name: "Root/Sub/b.bin", length: 10, have: 0, progress: 0, priority: .high, wanted: true),
+            TorrentFileItem(id: 2, name: "Root/c.bin", length: 10, have: 0, progress: 0, priority: .high, wanted: true)
+        ]
+        let tree = FileTreeNode.buildTree(from: files)
+        let sub = tree.first { $0.name == "Sub" }
+        XCTAssertNil(sub?.priority)
+        let parentFiles = [
+            TorrentFileItem(id: 0, name: "Top/A/Sub/a.bin", length: 10, have: 0, progress: 0, priority: .low, wanted: true),
+            TorrentFileItem(id: 1, name: "Top/A/Sub/b.bin", length: 10, have: 0, progress: 0, priority: .high, wanted: true),
+            TorrentFileItem(id: 2, name: "Top/A/c.bin", length: 10, have: 0, progress: 0, priority: .high, wanted: true)
+        ]
+        let parentTree = FileTreeNode.buildTree(from: parentFiles)
+        XCTAssertNil(parentTree.first { $0.name == "A" }?.priority)
+    }
+
+    @MainActor
+    func testDeleteGroupClearsActiveFilterAndAssignments() throws {
+        let store = TransmissionStore(demoMode: true)
+        let group = TransferGroup(name: "Temp", colorPreset: .blue)
+        store.groups.append(group)
+        let item = try XCTUnwrap(store.torrents.first)
+        store.setGroup(group.id, for: item)
+        store.groupFilter = .group(group.id)
+
+        store.deleteGroup(group.id)
+        XCTAssertEqual(store.groupFilter, .all)
+        XCTAssertNil(store.group(for: item))
+    }
+
+    func testUnrelatedExistingFolderWithSameNameDoesNotMatch100Percent() async throws {
+        let sourceDir = tempRoot.appending(path: "multi-src/Album", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: sourceDir, withIntermediateDirectories: true)
+        try Data(repeating: 0x41, count: 16_384).write(to: sourceDir.appending(path: "track1.bin"))
+        try Data(repeating: 0x42, count: 16_384).write(to: sourceDir.appending(path: "track2.bin"))
+
+        let torrentPath = tempRoot.appending(path: "album.torrent")
+        let created = XCTestExpectation(description: "Created multi-file torrent")
+        _ = TRSessionBridge.createTorrent(
+            fromPath: sourceDir.path,
+            outputPath: torrentPath.path,
+            trackers: [],
+            comment: nil,
+            source: nil,
+            pieceSize: 16_384,
+            isPrivate: false,
+            anonymize: true,
+            progress: { _ in },
+            completion: { ok, _ in
+                XCTAssertTrue(ok)
+                created.fulfill()
+            }
+        )
+        await fulfillment(of: [created], timeout: 10)
+        let torrentData = try Data(contentsOf: torrentPath)
+
+        // Create an unrelated folder in Downloads with the same name "Album" containing a totally different file.
+        let downloads = URL(filePath: bridge.defaultDownloadDir, directoryHint: .isDirectory)
+        let unrelated = downloads.appending(path: "Album", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: unrelated, withIntermediateDirectories: true)
+        try Data("unrelated user photo".utf8).write(to: unrelated.appending(path: "vacation.txt"))
+
+        let id = bridge.addTorrentData(
+            torrentData,
+            downloadDir: downloads.path,
+            paused: true,
+            priority: .normal,
+            unwantedFileIndexes: nil,
+            duplicateName: nil,
+            error: nil
+        )
+        XCTAssertGreaterThan(id, 0)
+        let made = try XCTUnwrap(bridge.torrent(withId: id)?.downloadDir)
+        XCTAssertNotEqual(made, downloads.path, "Transfer should start in a separate folder")
+
+        let checked = XCTestExpectation(description: "Existing files compared")
+        var reportedPercent = -999
+        bridge.onExistingFilesChecked = { torId, percent in
+            if torId == id {
+                reportedPercent = percent
+                checked.fulfill()
+            }
+        }
+        bridge.checkExistingFiles(of: id, inFolder: downloads.path, leaving: made)
+        await fulfillment(of: [checked], timeout: 10)
+        XCTAssertEqual(reportedPercent, 0, "An unrelated folder with none of the torrent's files must report 0%, not 100%")
+        XCTAssertEqual(bridge.torrent(withId: id)?.downloadDir, made, "Transfer must stay in its own folder")
+    }
+
+    func testSessionSettingsOnStoppedBridgeReturnsNonNilDefaultTrackers() {
+        let stopped = TRSessionBridge(
+            configDir: tempRoot.appending(path: "stopped-cfg").path,
+            downloadDir: tempRoot.appending(path: "stopped-dl").path
+        )
+        let snap = stopped.sessionSettings()
+        XCTAssertEqual(snap.defaultTrackers, "")
+    }
 }
 
 /// Serves one file over HTTP, including the partial requests that web seeds make.

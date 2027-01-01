@@ -15,10 +15,13 @@ struct AddTransferIntent: AppIntent {
     @MainActor
     func perform() async throws -> some IntentResult {
         let text = link.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let scheme = URL(string: text)?.scheme?.lowercased(), ["magnet", "http", "https"].contains(scheme) else {
+        let lower = text.lowercased()
+        let isValidMagnet = lower.hasPrefix("magnet:?")
+        let isValidWeb = (lower.hasPrefix("http://") || lower.hasPrefix("https://")) && URL(string: text)?.host()?.isEmpty == false
+        guard isValidMagnet || isValidWeb else {
             throw TransferIntentError.unsupportedLink
         }
-        await Servers.shared.store.fetchAndPrepareTorrentURL(text, asks: false)
+        try await Servers.shared.store.addTorrentFromIntent(text)
         return .result()
     }
 }

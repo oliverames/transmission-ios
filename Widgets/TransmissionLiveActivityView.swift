@@ -40,6 +40,7 @@ struct TransmissionLiveActivityWidget: Widget {
                     VStack(alignment: .leading, spacing: 6) {
                         // On its own row: beside the camera, a long name squeezes both sides into slivers.
                         Text(state.name)
+                            .privacySensitive()
                             .font(.subheadline.weight(.semibold))
                             .lineLimit(1)
                             .truncationMode(.middle)
@@ -88,6 +89,7 @@ private struct SmallLiveActivityView: View {
         VStack(alignment: .leading, spacing: 5) {
             HStack {
                 Text(state.name)
+                    .privacySensitive()
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Spacer(minLength: 6)
@@ -96,6 +98,7 @@ private struct SmallLiveActivityView: View {
             .font(.caption.weight(.semibold))
             LiveActivityProgressBar(state: state)
             Text(state.statusText)
+                .privacySensitive(state.ending == .failed)
                 .font(.caption2)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
@@ -118,10 +121,12 @@ private struct LockScreenLiveActivityView: View {
 
                 VStack(alignment: .leading, spacing: 1) {
                     Text(state.name)
+                        .privacySensitive()
                         .font(.subheadline.weight(.semibold))
                         .lineLimit(1)
                         .truncationMode(.middle)
                     Text(state.statusText)
+                        .privacySensitive(state.ending == .failed)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)

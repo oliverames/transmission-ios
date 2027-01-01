@@ -30,10 +30,13 @@ if (!links) {
         const kind = document.createElement("small");
         kind.textContent = text(isMagnet ? "magnet" : "file");
         link.append(kind);
-        link.addEventListener("click", (event) => {
+        link.addEventListener("click", async (event) => {
             event.preventDefault();
-            browser.tabs.update(tab.id, { url: address });
-            window.close();
+            try {
+                await browser.tabs.update(tab.id, { url: address });
+            } finally {
+                window.close();
+            }
         });
         const item = document.createElement("li");
         item.append(link);

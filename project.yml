@@ -175,9 +175,12 @@ targets:
     sources:
       - path: Widgets
       - path: Shared
+        excludes:
+          - SharedLinks.swift
       - path: App/Theme
     settings:
       base:
+        APPLICATION_EXTENSION_API_ONLY: YES
         PRODUCT_BUNDLE_IDENTIFIER: "$(APP_BUNDLE_IDENTIFIER).widgets"
         PRODUCT_NAME: TransmissionWidgets
         SKIP_INSTALL: YES
@@ -203,6 +206,7 @@ targets:
       - path: App/Theme
     settings:
       base:
+        APPLICATION_EXTENSION_API_ONLY: YES
         PRODUCT_BUNDLE_IDENTIFIER: "$(APP_BUNDLE_IDENTIFIER).share"
         PRODUCT_NAME: TransmissionShare
         SKIP_INSTALL: YES
@@ -247,6 +251,7 @@ targets:
         buildPhase: resources
     settings:
       base:
+        APPLICATION_EXTENSION_API_ONLY: YES
         PRODUCT_BUNDLE_IDENTIFIER: "$(APP_BUNDLE_IDENTIFIER).safari"
         PRODUCT_NAME: TransmissionSafari
         SKIP_INSTALL: YES

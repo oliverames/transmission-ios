@@ -85,7 +85,6 @@
 		A714E8FFB554EBCB32B92152 /* DownloadFolders.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1614D81A4CA7592151FABD2 /* DownloadFolders.swift */; };
 		A7F852EBF44796C26F213CA5 /* images in Resources */ = {isa = PBXBuildFile; fileRef = 2625B62ED3130E245EF104E5 /* images */; };
 		A880A465D8951F349B68ADB9 /* FilesAccess.swift in Sources */ = {isa = PBXBuildFile; fileRef = 08C9EBC15D4EB51091EFE79A /* FilesAccess.swift */; };
-		A9DC567D382E56BF01313495 /* SharedLinks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90973D53D8E3FCF9D401D2A2 /* SharedLinks.swift */; };
 		AA15D01D4FBD1EE206A21CC2 /* TRExistingFiles.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 604C150E209346FF7FF73099 /* TRExistingFiles.cpp */; };
 		AA3554DE1ECF6B6E743233C7 /* content.js in Resources */ = {isa = PBXBuildFile; fileRef = AEC1413FC394C1ADE615798E /* content.js */; };
 		AB2A76DE25172FC68E5B79A1 /* Servers.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B1464D09C31DF6F0C9BEF3B /* Servers.swift */; };
@@ -897,7 +896,6 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				A9DC567D382E56BF01313495 /* SharedLinks.swift in Sources */,
 				C8382755CD97420960EB3DAF /* TransferControlIntents.swift in Sources */,
 				FF1546D5FB962BFF3B2EC097 /* TransfersSnapshot.swift in Sources */,
 				8D089E6251C22576C8499634 /* TransfersWidget.swift in Sources */,
@@ -1053,6 +1051,7 @@
 		0BDFBEB292E92BBD6C07B3B7 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
 				INFOPLIST_FILE = "Generated/TransmissionSafari-Info.plist";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -1141,6 +1140,7 @@
 		16667AB75494B2E8180CC54D /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = Generated/TransmissionWidgets.entitlements;
 				INFOPLIST_FILE = "Generated/TransmissionWidgets-Info.plist";
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -1159,6 +1159,7 @@
 		4CB62D8DFA0F121919A65B4E /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = Generated/TransmissionShare.entitlements;
 				INFOPLIST_FILE = "Generated/TransmissionShare-Info.plist";
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -1280,6 +1281,7 @@
 		78AE4012763146ACA830C083 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
 				INFOPLIST_FILE = "Generated/TransmissionSafari-Info.plist";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -1314,6 +1316,7 @@
 		9B42952941C6A8490BF22E5E /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = Generated/TransmissionWidgets.entitlements;
 				INFOPLIST_FILE = "Generated/TransmissionWidgets-Info.plist";
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -1430,6 +1433,7 @@
 		FEBB0313F07B670C256E38FC /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = Generated/TransmissionShare.entitlements;
 				INFOPLIST_FILE = "Generated/TransmissionShare-Info.plist";
 				LD_RUNPATH_SEARCH_PATHS = (

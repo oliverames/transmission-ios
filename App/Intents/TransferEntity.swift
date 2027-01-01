@@ -58,7 +58,12 @@ struct TransferEntityQuery: EntityStringQuery, IndexedEntityQuery {
     }
 
     func reindexAllEntities(indexDescription: CSSearchableIndexDescription) async throws {
-        try await CSSearchableIndex.default().indexAppEntities(all())
+        let index = CSSearchableIndex.default()
+        try await index.deleteAppEntities(ofType: TransferEntity.self)
+        let entities = await all()
+        if !entities.isEmpty {
+            try await index.indexAppEntities(entities)
+        }
     }
 }
 
@@ -66,6 +71,7 @@ struct TransferEntityQuery: EntityStringQuery, IndexedEntityQuery {
 @MainActor
 final class TransferSpotlightIndex {
     private var indexed: [String: String]?
+    private var latestRequested: [String: String] = [:]
     private var isUpdating = false
     /// Whether the last list it was given isn't in the index yet.
     private(set) var isBehind = false
@@ -74,11 +80,17 @@ final class TransferSpotlightIndex {
     /// Called again while it is behind, so a change that arrives during an update, or a failed update, is picked up later.
     func sync(_ torrents: [TorrentItem]) {
         let current = Dictionary(torrents.map { ($0.hashString, $0.name) }, uniquingKeysWith: { first, _ in first })
+        latestRequested = current
         isBehind = current != indexed
         guard isBehind, !isUpdating, Date() >= nextAttempt else { return }
         isUpdating = true
-        let removed = indexed.map { Set($0.keys).subtracting(current.keys) }
-        let entities = torrents.map(TransferEntity.init)
+        let previous = indexed
+        let removed = previous.map { Set($0.keys).subtracting(current.keys) }
+        let changedEntities: [TransferEntity] = if let previous {
+            torrents.filter { previous[$0.hashString] != $0.name }.map(TransferEntity.init)
+        } else {
+            torrents.map(TransferEntity.init)
+        }
         Task {
             defer { isUpdating = false }
             do {
@@ -91,10 +103,11 @@ final class TransferSpotlightIndex {
                     // Transfers may have been removed since the index was last written.
                     try await index.deleteAppEntities(ofType: TransferEntity.self)
                 }
-                if !entities.isEmpty {
-                    try await index.indexAppEntities(entities)
+                if !changedEntities.isEmpty {
+                    try await index.indexAppEntities(changedEntities)
                 }
                 indexed = current
+                isBehind = latestRequested != indexed
                 TransmissionShortcuts.updateAppShortcutParameters()
             } catch {
                 nextAttempt = Date().addingTimeInterval(60)
