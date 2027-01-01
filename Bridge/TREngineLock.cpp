@@ -1,4 +1,5 @@
 #include "TREngineLock.h"
+#include "TRExistingFiles.h"
 
 #include <sys/socket.h>
 #include <netinet/in.h>
@@ -22,9 +23,27 @@
 #include <libtransmission/crypto-utils.h>
 #include <libtransmission/quark.h>
 #include <libtransmission/session.h>
+#include <libtransmission/string-utils.h>
 #include <libtransmission/torrent.h>
 #include <libtransmission/transmission.h>
 #include <libtransmission/variant.h>
+
+namespace
+{
+template<auto Member, typename Tag>
+struct ReachTorrent
+{
+    friend auto const& reachTorrent(tr_torrent const& tor, Tag /*tag*/)
+    {
+        return tor.*Member;
+    }
+};
+struct IsDeletingTag
+{
+};
+auto const& reachTorrent(tr_torrent const& tor, IsDeletingTag tag);
+template struct ReachTorrent<&tr_torrent::is_deleting_, IsDeletingTag>;
+} // namespace
 
 std::unique_lock<std::recursive_mutex> TRLockEngine(tr_session const* session)
 {
@@ -72,6 +91,17 @@ bool TRIsSequential(tr_torrent const* torrent)
     return torrent->is_sequential_download();
 }
 
+void TRSetSequentialDownload(tr_torrent* torrent, bool enabled)
+{
+    torrent->set_sequential_download_from_piece(0);
+    torrent->set_sequential_download(enabled);
+}
+
+bool TRIsDeleting(tr_torrent const* torrent)
+{
+    return torrent != nullptr && reachTorrent(*torrent, IsDeletingTag{});
+}
+
 std::vector<std::string> TRLabels(tr_torrent const* torrent)
 {
     auto labels = std::vector<std::string>{};
@@ -82,10 +112,43 @@ std::vector<std::string> TRLabels(tr_torrent const* torrent)
     return labels;
 }
 
+void TRSetLabels(tr_torrent* torrent, std::vector<std::string> const& labels)
+{
+    auto parsed = tr_torrent::labels_t{};
+    parsed.reserve(labels.size());
+    for (auto const& raw : labels)
+    {
+        auto const trimmed = tr_strv_strip(raw);
+        if (trimmed.empty() || trimmed.find(',') != std::string_view::npos)
+        {
+            return;
+        }
+        parsed.emplace_back(tr_quark_new(trimmed));
+    }
+    torrent->set_labels(parsed);
+}
+
 bool TRPrefersTCP(tr_session const* session)
 {
     auto const& transports = session->preferred_transports();
     return std::size(transports) > 1U && *std::begin(transports) == tr_preferred_transport::TCP;
+}
+
+void TRSetPrefersTCP(tr_session* session, bool prefers_tcp)
+{
+    auto list = tr_variant::Vector{};
+    list.reserve(2U);
+    if (prefers_tcp)
+    {
+        list.emplace_back("tcp");
+        list.emplace_back("utp");
+    }
+    else
+    {
+        list.emplace_back("utp");
+        list.emplace_back("tcp");
+    }
+    session->load_preferred_transports(tr_variant{ std::move(list) });
 }
 
 void TRSaveTransfersAfterQueuedWork(tr_session* session)
@@ -196,6 +259,12 @@ void TRMoveTransfer(tr_session* session, int torrent_id, std::string folder, std
             if (tor == nullptr)
             {
                 done(false, {});
+                return;
+            }
+            if (tor->has_metainfo() && tor->download_dir().sv() != folder &&
+                TROwnerOfName(session, TRTopName(tor), folder, tor) == TRNameOwner::transfer)
+            {
+                done(false, "Another transfer already uses this name in the destination folder.");
                 return;
             }
             // Already on the session thread, so this returns when the files have moved.

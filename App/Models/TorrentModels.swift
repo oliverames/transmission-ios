@@ -658,6 +658,7 @@ struct TransferCounts: Equatable, Sendable {
     private(set) var matching: [TransferFilter: Int] = [:]
     /// Everything that isn't paused, also what waits or is being checked.
     private(set) var running = 0
+    private(set) var completedRemovable = 0
     private(set) var phases: Set<TransferPhase> = []
     private(set) var hasHeld = false
 
@@ -665,6 +666,7 @@ struct TransferCounts: Equatable, Sendable {
         for item in items {
             for filter in TransferFilter.allCases where filter.includes(item) { matching[filter, default: 0] += 1 }
             if item.status.isActive { running += 1 }
+            if item.isComplete && (item.status == .stopped || item.isFinished) { completedRemovable += 1 }
             if item.heldBy != nil { hasHeld = true }
             phases.insert(item.phase)
         }
@@ -1268,8 +1270,8 @@ struct FileTreeNode: Identifiable, Hashable, Sendable {
                 let total = childNodes.reduce(UInt64(0)) { $0 + $1.totalSize }
                 let have = childNodes.reduce(UInt64(0)) { $0 + $1.haveSize }
                 let wanted = childNodes.reduce(0) { $0 + $1.wantedCount }
-                let priorities = Set(childNodes.compactMap(\.priority))
-                let uniformPriority = priorities.count == 1 ? priorities.first : nil
+                let priorities = Set(childNodes.map(\.priority))
+                let uniformPriority: TorrentPriorityLevel? = priorities.count == 1 ? (priorities.first ?? nil) : nil
 
                 return FileTreeNode(
                     id: "dir-\(fullPath)",

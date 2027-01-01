@@ -14,6 +14,7 @@
 #include <future>
 #include <memory>
 #include <mutex>
+#include <shared_mutex>
 #include <string>
 #include <vector>
 
@@ -93,8 +94,9 @@ bool TRRebaseContainerPaths(tr_variant::Map& map)
 }
 
 /// Fixes each torrent's saved data location before the engine loads it, so that downloads made
-/// before a container move are found instead of being reported as missing.
-void TRRebaseResumeFiles(NSString* configDir)
+/// before a container move are found instead of being reported as missing. Optionally collects
+/// hashes of transfers that were running when last saved in the same pass.
+void TRPrepareResumeFiles(NSString* configDir, NSMutableArray<NSString*>* _Nullable runningHashes)
 {
     // Matches makeResumeDir() in libtransmission's session.cc, which capitalizes the name on Apple platforms.
     NSString* resumeDir = [configDir stringByAppendingPathComponent:@"Resume"];
@@ -108,7 +110,15 @@ void TRRebaseResumeFiles(NSString* configDir)
         auto serde = tr_variant_serde::benc();
         auto resume = serde.parse_file(path);
         auto* const map = resume ? resume->get_if<tr_variant::Map>() : nullptr;
-        if (map != nullptr && TRRebaseContainerPaths(*map))
+        if (map == nullptr)
+        {
+            continue;
+        }
+        if (runningHashes != nil && !map->value_if<bool>(TR_KEY_paused).value_or(false))
+        {
+            [runningHashes addObject:name.stringByDeletingPathExtension];
+        }
+        if (TRRebaseContainerPaths(*map))
         {
             serde.to_file(*resume, path);
         }
@@ -497,28 +507,6 @@ static NSDictionary<NSString*, NSNumber*>* TRPauseInterruptedMagnets(NSString* c
     return interrupted;
 }
 
-/// The transfers that ran when they were last saved.
-static NSArray<NSString*>* TRSavedAsRunning(NSString* configDir)
-{
-    NSString* folder = [configDir stringByAppendingPathComponent:@"Resume"];
-    NSMutableArray<NSString*>* hashes = [NSMutableArray array];
-    for (NSString* name in [NSFileManager.defaultManager contentsOfDirectoryAtPath:folder error:nil])
-    {
-        if (![name.pathExtension isEqualToString:@"resume"])
-        {
-            continue;
-        }
-        auto serde = tr_variant_serde::benc();
-        auto const saved = serde.parse_file(std::string{ [folder stringByAppendingPathComponent:name].UTF8String });
-        auto const* const map = saved ? saved->get_if<tr_variant::Map>() : nullptr;
-        if (map != nullptr && !map->value_if<bool>(TR_KEY_paused).value_or(false))
-        {
-            [hashes addObject:name.stringByDeletingPathExtension];
-        }
-    }
-    return hashes;
-}
-
 static tr_torrent* TRFindTransfer(tr_session* session, NSString* hash)
 {
     auto transfers = std::vector<tr_torrent*>(tr_sessionGetAllTorrents(session, nullptr, 0));
@@ -588,7 +576,7 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
 
 @implementation TRSessionBridge
 {
-    std::mutex _sessionMutex;
+    std::shared_mutex _sessionMutex;
     tr_session* _session;
     NSString* _configDir;
     NSString* _defaultDownloadDir;
@@ -625,7 +613,7 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
 
 - (BOOL)isRunning
 {
-    auto const lock = std::lock_guard{ _sessionMutex };
+    auto const lock = std::shared_lock{ _sessionMutex };
     return _session != nullptr;
 }
 
@@ -642,7 +630,7 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
 
 - (BOOL)startPaused:(BOOL)paused running:(NSMutableArray<NSString*>*)running
 {
-    auto const lock = std::lock_guard{ _sessionMutex };
+    auto const lock = std::unique_lock{ _sessionMutex };
     if (_session != nullptr)
     {
         return YES;
@@ -684,8 +672,6 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
     }
 
     auto settings = tr_sessionLoadSettings(config_dir_std, &app_defaults);
-
-    TRRebaseResumeFiles(_configDir);
 
     // The quick check of added torrents takes files as complete when their names, sizes and first piece fit.
     if (auto* map = settings.get_if<tr_variant::Map>())
@@ -734,126 +720,130 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
 
     _checker = TRMakeFileChecker();
 
+    // Wire session callbacks under the engine lock before loading torrents or handling early RPC/metadata events.
+    __weak TRSessionBridge* weakSelf = self;
+    {
+        auto const engineLock = TRLockEngine(_session);
+
+        tr_sessionSetCompletenessCallback(
+            _session,
+            [weakSelf](tr_torrent_id_t tor_id, tr_completeness completeness, bool was_running)
+            {
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    TRSessionBridge* strongSelf = weakSelf;
+                    if (strongSelf != nil && strongSelf.onTorrentCompleted != nil)
+                    {
+                        strongSelf.onTorrentCompleted(static_cast<NSInteger>(tor_id), static_cast<TRCompleteness>(completeness), was_running ? YES : NO);
+                    }
+                });
+            });
+
+        tr_sessionSetMetadataCallback(
+            _session,
+            [weakSelf, session = _session, configDir = _configDir](tr_torrent_id_t tor_id)
+            {
+                // The engine knows the names now, and looks for the files, checks and opens them only after this.
+                TRKeepApartIfTaken(weakSelf, session, tor_id, false);
+                TRUpdateMagnetMark(configDir, session, tor_id);
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    TRSessionBridge* strongSelf = weakSelf;
+                    if (strongSelf != nil && strongSelf.onMetadataRetrieved != nil)
+                    {
+                        strongSelf.onMetadataRetrieved(static_cast<NSInteger>(tor_id));
+                    }
+                });
+            });
+
+        tr_sessionSetRatioLimitHitCallback(
+            _session,
+            [weakSelf](tr_torrent_id_t tor_id)
+            {
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    TRSessionBridge* strongSelf = weakSelf;
+                    if (strongSelf != nil && strongSelf.onRatioLimitHit != nil)
+                    {
+                        strongSelf.onRatioLimitHit(static_cast<NSInteger>(tor_id));
+                    }
+                });
+            });
+
+        tr_sessionSetIdleLimitHitCallback(
+            _session,
+            [weakSelf](tr_torrent_id_t tor_id)
+            {
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    TRSessionBridge* strongSelf = weakSelf;
+                    if (strongSelf != nil && strongSelf.onIdleLimitHit != nil)
+                    {
+                        strongSelf.onIdleLimitHit(static_cast<NSInteger>(tor_id));
+                    }
+                });
+            });
+
+        tr_sessionSetAltSpeedFunc(
+            _session,
+            [weakSelf](bool active, bool user_driven)
+            {
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    TRSessionBridge* strongSelf = weakSelf;
+                    if (strongSelf != nil && strongSelf.onAltSpeedChanged != nil)
+                    {
+                        strongSelf.onAltSpeedChanged(active ? YES : NO, user_driven ? YES : NO);
+                    }
+                });
+            });
+
+        tr_sessionSetRPCCallback(
+            _session,
+            [weakSelf, session = _session, configDir = _configDir, checker = _checker](tr_rpc_callback_type type, std::optional<tr_torrent_id_t> tor_id) -> tr_rpc_callback_status
+            {
+                // This runs on the session thread, right after the engine added the transfer.
+                if (type == TR_RPC_TORRENT_ADDED && tor_id)
+                {
+                    TRKeepApartIfTaken(weakSelf, session, *tor_id, true);
+                    TRUpdateMagnetMark(configDir, session, *tor_id);
+                    auto const engineLock = TRLockEngine(session);
+                    if (auto* tor = tr_torrentFindFromId(session, *tor_id); tor != nullptr)
+                    {
+                        TRSaveNewTransfer(tor);
+                    }
+                }
+                if ((type == TR_RPC_TORRENT_REMOVING || type == TR_RPC_TORRENT_TRASHING) && tor_id)
+                {
+                    auto const engineLock = TRLockEngine(session);
+                    if (auto const* tor = tr_torrentFindFromId(session, *tor_id); tor != nullptr)
+                    {
+                        TRCancelCheckAsync(checker, tor);
+                        TRForgetMagnetMark(configDir, tor);
+                    }
+                }
+                auto const added = type == TR_RPC_TORRENT_ADDED && tor_id ? static_cast<NSInteger>(*tor_id) : NSInteger{ -1 };
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    TRSessionBridge* strongSelf = weakSelf;
+                    if (strongSelf != nil && strongSelf.onRPCChanged != nil)
+                    {
+                        strongSelf.onRPCChanged();
+                    }
+                    if (strongSelf != nil && added >= 0 && strongSelf.onAddedRemotely != nil)
+                    {
+                        strongSelf.onAddedRemotely(added);
+                    }
+                });
+                return TR_RPC_OK;
+            });
+    }
+
     // Load previously saved torrents
     NSDictionary<NSString*, NSNumber*>* interruptedMagnets = TRPauseInterruptedMagnets(_configDir, TRNSStringFromStd(TRTorrentFolder(_session)));
     TRRepairSavedOrder(_configDir, TRNSStringFromStd(TRTorrentFolder(_session)));
+    TRPrepareResumeFiles(_configDir, paused ? running : nil);
     tr_ctor* ctor = tr_ctorNew(_session);
     if (paused)
     {
-        [running addObjectsFromArray:TRSavedAsRunning(_configDir)];
         tr_ctorSetPaused(ctor, TR_FORCE, true);
     }
     tr_sessionLoadTorrents(_session, ctor);
     tr_ctorFree(ctor);
-
-    // Wire session callbacks to main queue
-    __weak TRSessionBridge* weakSelf = self;
-
-    tr_sessionSetCompletenessCallback(
-        _session,
-        [weakSelf](tr_torrent_id_t tor_id, tr_completeness completeness, bool was_running)
-        {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                TRSessionBridge* strongSelf = weakSelf;
-                if (strongSelf != nil && strongSelf.onTorrentCompleted != nil)
-                {
-                    strongSelf.onTorrentCompleted(static_cast<NSInteger>(tor_id), static_cast<TRCompleteness>(completeness), was_running ? YES : NO);
-                }
-            });
-        });
-
-    tr_sessionSetMetadataCallback(
-        _session,
-        [weakSelf, session = _session, configDir = _configDir](tr_torrent_id_t tor_id)
-        {
-            // The engine knows the names now, and looks for the files, checks and opens them only after this.
-            TRKeepApartIfTaken(weakSelf, session, tor_id, false);
-            TRUpdateMagnetMark(configDir, session, tor_id);
-            dispatch_async(dispatch_get_main_queue(), ^{
-                TRSessionBridge* strongSelf = weakSelf;
-                if (strongSelf != nil && strongSelf.onMetadataRetrieved != nil)
-                {
-                    strongSelf.onMetadataRetrieved(static_cast<NSInteger>(tor_id));
-                }
-            });
-        });
-
-    tr_sessionSetRatioLimitHitCallback(
-        _session,
-        [weakSelf](tr_torrent_id_t tor_id)
-        {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                TRSessionBridge* strongSelf = weakSelf;
-                if (strongSelf != nil && strongSelf.onRatioLimitHit != nil)
-                {
-                    strongSelf.onRatioLimitHit(static_cast<NSInteger>(tor_id));
-                }
-            });
-        });
-
-    tr_sessionSetIdleLimitHitCallback(
-        _session,
-        [weakSelf](tr_torrent_id_t tor_id)
-        {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                TRSessionBridge* strongSelf = weakSelf;
-                if (strongSelf != nil && strongSelf.onIdleLimitHit != nil)
-                {
-                    strongSelf.onIdleLimitHit(static_cast<NSInteger>(tor_id));
-                }
-            });
-        });
-
-    tr_sessionSetAltSpeedFunc(
-        _session,
-        [weakSelf](bool active, bool user_driven)
-        {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                TRSessionBridge* strongSelf = weakSelf;
-                if (strongSelf != nil && strongSelf.onAltSpeedChanged != nil)
-                {
-                    strongSelf.onAltSpeedChanged(active ? YES : NO, user_driven ? YES : NO);
-                }
-            });
-        });
-
-    tr_sessionSetRPCCallback(
-        _session,
-        [weakSelf, session = _session, configDir = _configDir](tr_rpc_callback_type type, std::optional<tr_torrent_id_t> tor_id) -> tr_rpc_callback_status
-        {
-            // This runs on the session thread, right after the engine added the transfer.
-            if (type == TR_RPC_TORRENT_ADDED && tor_id)
-            {
-                TRKeepApartIfTaken(weakSelf, session, *tor_id, true);
-                TRUpdateMagnetMark(configDir, session, *tor_id);
-                auto const engineLock = TRLockEngine(session);
-                if (auto* tor = tr_torrentFindFromId(session, *tor_id); tor != nullptr)
-                {
-                    TRSaveNewTransfer(tor);
-                }
-            }
-            if ((type == TR_RPC_TORRENT_REMOVING || type == TR_RPC_TORRENT_TRASHING) && tor_id)
-            {
-                auto const engineLock = TRLockEngine(session);
-                if (auto const* tor = tr_torrentFindFromId(session, *tor_id); tor != nullptr)
-                {
-                    TRForgetMagnetMark(configDir, tor);
-                }
-            }
-            auto const added = type == TR_RPC_TORRENT_ADDED && tor_id ? static_cast<NSInteger>(*tor_id) : NSInteger{ -1 };
-            dispatch_async(dispatch_get_main_queue(), ^{
-                TRSessionBridge* strongSelf = weakSelf;
-                if (strongSelf != nil && strongSelf.onRPCChanged != nil)
-                {
-                    strongSelf.onRPCChanged();
-                }
-                if (strongSelf != nil && added >= 0 && strongSelf.onAddedRemotely != nil)
-                {
-                    strongSelf.onAddedRemotely(added);
-                }
-            });
-            return TR_RPC_OK;
-        });
 
     for (NSString* hash in interruptedMagnets)
     {
@@ -882,7 +872,7 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
     NSString* configDir = nil;
 
     {
-        auto const lock = std::lock_guard{ _sessionMutex };
+        auto const lock = std::unique_lock{ _sessionMutex };
         sessionToClose = _session;
         _session = nullptr;
         // Ends a check that is running, before the session it reports to is gone.
@@ -892,15 +882,19 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
 
     if (sessionToClose != nullptr)
     {
-        auto settings = tr_sessionGetSettings(sessionToClose);
-        tr_sessionSaveSettings(sessionToClose, configDir.UTF8String, settings);
+        {
+            auto const engineLock = TRLockEngine(sessionToClose);
+            auto settings = tr_sessionGetSettings(sessionToClose);
+            tr_sessionSaveSettings(sessionToClose, configDir.UTF8String, settings);
+        }
         tr_sessionClose(sessionToClose, timeoutSeconds);
     }
 }
 
 - (void)saveSettings
 {
-    auto const lock = std::lock_guard{ _sessionMutex };
+    auto const lock = std::shared_lock{ _sessionMutex };
+    auto const engineLock = TRLockEngine(_session);
     if (_session == nullptr)
     {
         return;
@@ -912,20 +906,20 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
 
 - (void)saveTransfers
 {
-    auto const lock = std::lock_guard{ _sessionMutex };
+    auto const lock = std::shared_lock{ _sessionMutex };
     TRSaveTransfers(_session);
     TRSaveDHTAfterQueuedWork(_session);
 }
 
 - (void)saveTransfersInBackground
 {
-    auto const lock = std::lock_guard{ _sessionMutex };
+    auto const lock = std::shared_lock{ _sessionMutex };
     TRSaveTransfersAfterQueuedWork(_session);
 }
 
 - (void)waitForQueuedWork
 {
-    auto const lock = std::lock_guard{ _sessionMutex };
+    auto const lock = std::shared_lock{ _sessionMutex };
     TRWaitForEngine(_session);
 }
 
@@ -933,21 +927,21 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
 
 - (TRNameUse)useOfName:(NSString*)name inFolder:(NSString*)folder
 {
-    auto const lock = std::lock_guard{ _sessionMutex };
+    auto const lock = std::shared_lock{ _sessionMutex };
     auto const engineLock = TRLockEngine(_session);
     return _session == nullptr ? TRNameUseFree : TRNameUseFrom(TROwnerOfName(_session, name.UTF8String, folder.UTF8String, nullptr));
 }
 
 - (NSString*)newFolderForName:(NSString*)name isFile:(BOOL)isFile inFolder:(NSString*)folder
 {
-    auto const lock = std::lock_guard{ _sessionMutex };
+    auto const lock = std::shared_lock{ _sessionMutex };
     auto const engineLock = TRLockEngine(_session);
     return _session == nullptr ? folder : TRNSStringFromStd(TRNewFolder(_session, name.UTF8String, isFile, folder.UTF8String));
 }
 
 - (void)checkExistingFilesOf:(NSInteger)torrentId inFolder:(NSString*)folder leaving:(NSString*)madeFolder
 {
-    auto const lock = std::lock_guard{ _sessionMutex };
+    auto const lock = std::shared_lock{ _sessionMutex };
     auto const engineLock = TRLockEngine(_session);
     if (auto* tor = _session ? tr_torrentFindFromId(_session, static_cast<tr_torrent_id_t>(torrentId)) : nullptr)
     {
@@ -957,17 +951,22 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
 
 - (double)progressOfExistingFilesCheck:(NSString*)hashString
 {
-    auto const lock = std::lock_guard{ _sessionMutex };
+    auto const lock = std::shared_lock{ _sessionMutex };
     return _checker == nullptr ? -1 : TRCheckProgress(*_checker, hashString.UTF8String);
 }
 
 - (void)overwriteExistingFilesOf:(NSInteger)torrentId inFolder:(NSString*)folder leaving:(NSString*)madeFolder
 {
-    auto const lock = std::lock_guard{ _sessionMutex };
+    [self overwriteExistingFilesOf:torrentId inFolder:folder leaving:madeFolder starts:YES];
+}
+
+- (void)overwriteExistingFilesOf:(NSInteger)torrentId inFolder:(NSString*)folder leaving:(NSString*)madeFolder starts:(BOOL)starts
+{
+    auto const lock = std::shared_lock{ _sessionMutex };
     auto const engineLock = TRLockEngine(_session);
     if (auto* tor = _session ? tr_torrentFindFromId(_session, static_cast<tr_torrent_id_t>(torrentId)) : nullptr)
     {
-        TROverwriteExistingFiles(_checker, tor, folder.UTF8String, madeFolder.UTF8String, TRReportCheck(self));
+        TROverwriteExistingFiles(_checker, tor, folder.UTF8String, madeFolder.UTF8String, starts ? true : false, TRReportCheck(self));
     }
 }
 
@@ -1086,7 +1085,7 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
               duplicateName:(NSString* _Nullable* _Nullable)duplicateName
                       error:(NSError* _Nullable* _Nullable)error
 {
-    auto const lock = std::lock_guard{ _sessionMutex };
+    auto const lock = std::shared_lock{ _sessionMutex };
     auto const engineLock = TRLockEngine(_session);
     if (_session == nullptr)
     {
@@ -1179,7 +1178,7 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
              duplicateName:(NSString* _Nullable* _Nullable)duplicateName
                      error:(NSError* _Nullable* _Nullable)error
 {
-    auto const lock = std::lock_guard{ _sessionMutex };
+    auto const lock = std::shared_lock{ _sessionMutex };
     auto const engineLock = TRLockEngine(_session);
     if (_session == nullptr)
     {
@@ -1452,7 +1451,7 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
 
 - (NSArray<TRTorrentSnapshot*>*)allTorrents
 {
-    auto const lock = std::lock_guard{ _sessionMutex };
+    auto const lock = std::shared_lock{ _sessionMutex };
     auto const engineLock = TRLockEngine(_session);
     if (_session == nullptr)
     {
@@ -1468,6 +1467,7 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
     std::vector<tr_torrent*> torrents(count);
     size_t const actual = tr_sessionGetAllTorrents(_session, torrents.data(), torrents.size());
     torrents.resize(actual);
+    std::erase_if(torrents, [](tr_torrent const* tor) { return TRIsDeleting(tor); });
 
     if (torrents.empty())
     {
@@ -1486,7 +1486,7 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
 
 - (nullable TRTorrentSnapshot*)torrentWithId:(NSInteger)torrentId
 {
-    auto const lock = std::lock_guard{ _sessionMutex };
+    auto const lock = std::shared_lock{ _sessionMutex };
     auto const engineLock = TRLockEngine(_session);
     if (_session == nullptr)
     {
@@ -1494,7 +1494,7 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
     }
 
     tr_torrent* tor = tr_torrentFindFromId(_session, static_cast<tr_torrent_id_t>(torrentId));
-    if (tor == nullptr)
+    if (tor == nullptr || TRIsDeleting(tor))
     {
         return nil;
     }
@@ -1505,7 +1505,7 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
 
 - (NSArray<TRFileSnapshot*>*)filesForTorrentId:(NSInteger)torrentId limit:(NSUInteger)limit
 {
-    auto const lock = std::lock_guard{ _sessionMutex };
+    auto const lock = std::shared_lock{ _sessionMutex };
     auto const engineLock = TRLockEngine(_session);
     if (_session == nullptr)
     {
@@ -1538,7 +1538,7 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
 
 - (NSArray<TRTrackerSnapshot*>*)trackersForTorrentId:(NSInteger)torrentId
 {
-    auto const lock = std::lock_guard{ _sessionMutex };
+    auto const lock = std::shared_lock{ _sessionMutex };
     auto const engineLock = TRLockEngine(_session);
     if (_session == nullptr)
     {
@@ -1587,7 +1587,7 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
 
 - (NSArray<TRPeerSnapshot*>*)peersForTorrentId:(NSInteger)torrentId
 {
-    auto const lock = std::lock_guard{ _sessionMutex };
+    auto const lock = std::shared_lock{ _sessionMutex };
     auto const engineLock = TRLockEngine(_session);
     if (_session == nullptr)
     {
@@ -1625,7 +1625,7 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
 
 - (NSArray<TRWebSeedSnapshot*>*)webSeedsForTorrentId:(NSInteger)torrentId
 {
-    auto const lock = std::lock_guard{ _sessionMutex };
+    auto const lock = std::shared_lock{ _sessionMutex };
     auto const engineLock = TRLockEngine(_session);
     if (_session == nullptr)
     {
@@ -1654,7 +1654,7 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
 
 - (NSArray<NSNumber*>*)pieceCompletenessForTorrentId:(NSInteger)torrentId cellCount:(NSInteger)cellCount
 {
-    auto const lock = std::lock_guard{ _sessionMutex };
+    auto const lock = std::shared_lock{ _sessionMutex };
     auto const engineLock = TRLockEngine(_session);
     if (_session == nullptr || cellCount <= 0)
     {
@@ -1687,7 +1687,7 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
 
 - (NSArray<NSNumber*>*)pieceAvailabilityForTorrentId:(NSInteger)torrentId cellCount:(NSInteger)cellCount
 {
-    auto const lock = std::lock_guard{ _sessionMutex };
+    auto const lock = std::shared_lock{ _sessionMutex };
     auto const engineLock = TRLockEngine(_session);
     if (_session == nullptr || cellCount <= 0)
     {
@@ -1718,9 +1718,63 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
     return out;
 }
 
+- (NSData*)pieceCompletenessDataForTorrentId:(NSInteger)torrentId cellCount:(NSInteger)cellCount
+{
+    auto const lock = std::shared_lock{ _sessionMutex };
+    auto const engineLock = TRLockEngine(_session);
+    if (_session == nullptr || cellCount <= 0)
+    {
+        return [NSData data];
+    }
+
+    tr_torrent* tor = tr_torrentFindFromId(_session, static_cast<tr_torrent_id_t>(torrentId));
+    if (tor == nullptr || TRIsDeleting(tor) || !tr_torrentHasMetadata(tor))
+    {
+        return [NSData data];
+    }
+
+    auto const view = tr_torrentView(tor);
+    int const n = static_cast<int>(std::min<uint64_t>(view.n_pieces, static_cast<uint64_t>(cellCount)));
+    if (n <= 0)
+    {
+        return [NSData data];
+    }
+
+    NSMutableData* out = [NSMutableData dataWithLength:static_cast<NSUInteger>(n) * sizeof(float)];
+    tr_torrentAmountFinished(tor, static_cast<float*>(out.mutableBytes), n);
+    return out;
+}
+
+- (NSData*)pieceAvailabilityDataForTorrentId:(NSInteger)torrentId cellCount:(NSInteger)cellCount
+{
+    auto const lock = std::shared_lock{ _sessionMutex };
+    auto const engineLock = TRLockEngine(_session);
+    if (_session == nullptr || cellCount <= 0)
+    {
+        return [NSData data];
+    }
+
+    tr_torrent* tor = tr_torrentFindFromId(_session, static_cast<tr_torrent_id_t>(torrentId));
+    if (tor == nullptr || TRIsDeleting(tor) || !tr_torrentHasMetadata(tor))
+    {
+        return [NSData data];
+    }
+
+    auto const view = tr_torrentView(tor);
+    int const n = static_cast<int>(std::min<uint64_t>(view.n_pieces, static_cast<uint64_t>(cellCount)));
+    if (n <= 0)
+    {
+        return [NSData data];
+    }
+
+    NSMutableData* out = [NSMutableData dataWithLength:static_cast<NSUInteger>(n) * sizeof(int8_t)];
+    tr_torrentAvailability(tor, static_cast<int8_t*>(out.mutableBytes), n);
+    return out;
+}
+
 - (nullable NSString*)filePathForTorrentId:(NSInteger)torrentId fileIndex:(NSUInteger)fileIndex
 {
-    auto const lock = std::lock_guard{ _sessionMutex };
+    auto const lock = std::shared_lock{ _sessionMutex };
     auto const engineLock = TRLockEngine(_session);
     if (_session == nullptr)
     {
@@ -1744,7 +1798,7 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
                      asksFirst:(BOOL)asksFirst
                     completion:(void (^)(int64_t ready))completion
 {
-    auto const lock = std::lock_guard{ _sessionMutex };
+    auto const lock = std::shared_lock{ _sessionMutex };
     if (_session == nullptr)
     {
         dispatch_async(dispatch_get_main_queue(), ^{
@@ -1769,7 +1823,7 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
 
 - (nullable NSString*)torrentFilePathForTorrentId:(NSInteger)torrentId
 {
-    auto const lock = std::lock_guard{ _sessionMutex };
+    auto const lock = std::shared_lock{ _sessionMutex };
     auto const engineLock = TRLockEngine(_session);
     if (_session == nullptr)
     {
@@ -1788,7 +1842,7 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
 
 - (nullable NSString*)magnetLinkForTorrentId:(NSInteger)torrentId
 {
-    auto const lock = std::lock_guard{ _sessionMutex };
+    auto const lock = std::shared_lock{ _sessionMutex };
     auto const engineLock = TRLockEngine(_session);
     if (_session == nullptr)
     {
@@ -1806,7 +1860,7 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
 
 - (NSString*)trackerListStringForTorrentId:(NSInteger)torrentId
 {
-    auto const lock = std::lock_guard{ _sessionMutex };
+    auto const lock = std::shared_lock{ _sessionMutex };
     auto const engineLock = TRLockEngine(_session);
     if (_session == nullptr)
     {
@@ -1826,7 +1880,7 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
 
 - (void)startTorrent:(NSInteger)torrentId
 {
-    auto const lock = std::lock_guard{ _sessionMutex };
+    auto const lock = std::shared_lock{ _sessionMutex };
     auto const engineLock = TRLockEngine(_session);
     if (auto* tor = _session ? tr_torrentFindFromId(_session, static_cast<tr_torrent_id_t>(torrentId)) : nullptr)
     {
@@ -1838,7 +1892,7 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
 
 - (void)startTorrents:(NSArray<NSNumber*>*)torrentIds
 {
-    auto const lock = std::lock_guard{ _sessionMutex };
+    auto const lock = std::shared_lock{ _sessionMutex };
     auto const engineLock = TRLockEngine(_session);
     if (_session == nullptr || torrentIds.count == 0)
     {
@@ -1856,7 +1910,7 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
 
 - (void)startTorrentNow:(NSInteger)torrentId
 {
-    auto const lock = std::lock_guard{ _sessionMutex };
+    auto const lock = std::shared_lock{ _sessionMutex };
     auto const engineLock = TRLockEngine(_session);
     if (auto* tor = _session ? tr_torrentFindFromId(_session, static_cast<tr_torrent_id_t>(torrentId)) : nullptr)
     {
@@ -1867,7 +1921,7 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
 
 - (void)stopTorrent:(NSInteger)torrentId
 {
-    auto const lock = std::lock_guard{ _sessionMutex };
+    auto const lock = std::shared_lock{ _sessionMutex };
     auto const engineLock = TRLockEngine(_session);
     if (auto* tor = _session ? tr_torrentFindFromId(_session, static_cast<tr_torrent_id_t>(torrentId)) : nullptr)
     {
@@ -1877,7 +1931,7 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
 
 - (void)stopTorrents:(NSArray<NSNumber*>*)torrentIds
 {
-    auto const lock = std::lock_guard{ _sessionMutex };
+    auto const lock = std::shared_lock{ _sessionMutex };
     auto const engineLock = TRLockEngine(_session);
     if (_session == nullptr)
     {
@@ -1894,7 +1948,7 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
 
 - (void)verifyTorrent:(NSInteger)torrentId
 {
-    auto const lock = std::lock_guard{ _sessionMutex };
+    auto const lock = std::shared_lock{ _sessionMutex };
     auto const engineLock = TRLockEngine(_session);
     if (auto* tor = _session ? tr_torrentFindFromId(_session, static_cast<tr_torrent_id_t>(torrentId)) : nullptr)
     {
@@ -1904,7 +1958,7 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
 
 - (void)reannounceTorrent:(NSInteger)torrentId
 {
-    auto const lock = std::lock_guard{ _sessionMutex };
+    auto const lock = std::shared_lock{ _sessionMutex };
     auto const engineLock = TRLockEngine(_session);
     if (auto* tor = _session ? tr_torrentFindFromId(_session, static_cast<tr_torrent_id_t>(torrentId)) : nullptr)
     {
@@ -1914,11 +1968,11 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
 
 - (void)removeTorrent:(NSInteger)torrentId deleteLocalData:(BOOL)deleteLocalData
 {
-    auto const lock = std::lock_guard{ _sessionMutex };
+    auto const lock = std::shared_lock{ _sessionMutex };
     auto const engineLock = TRLockEngine(_session);
     if (auto* tor = _session ? tr_torrentFindFromId(_session, static_cast<tr_torrent_id_t>(torrentId)) : nullptr)
     {
-        TRCancelCheck(*_checker, tor);
+        TRCancelCheckAsync(_checker, tor);
         TRForgetMagnetMark(_configDir, tor);
         tr_torrentRemove(tor, deleteLocalData ? true : false);
     }
@@ -1929,7 +1983,7 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
               newName:(NSString*)newName
            completion:(void (^)(BOOL success, NSString* _Nullable errorMessage))completion
 {
-    auto const lock = std::lock_guard{ _sessionMutex };
+    auto const lock = std::shared_lock{ _sessionMutex };
     auto const engineLock = TRLockEngine(_session);
     auto* tor = _session ? tr_torrentFindFromId(_session, static_cast<tr_torrent_id_t>(torrentId)) : nullptr;
     if (tor == nullptr)
@@ -1960,7 +2014,7 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
         toDirectory:(NSString*)directory
          completion:(void (^)(BOOL success, NSString* _Nullable errorMessage))completion
 {
-    auto const lock = std::lock_guard{ _sessionMutex };
+    auto const lock = std::shared_lock{ _sessionMutex };
     if (_session == nullptr)
     {
         dispatch_async(dispatch_get_main_queue(), ^{
@@ -1983,7 +2037,7 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
 
 - (void)setQueuePosition:(NSUInteger)position forTorrent:(NSInteger)torrentId
 {
-    auto const lock = std::lock_guard{ _sessionMutex };
+    auto const lock = std::shared_lock{ _sessionMutex };
     auto const engineLock = TRLockEngine(_session);
     if (auto* tor = _session ? tr_torrentFindFromId(_session, static_cast<tr_torrent_id_t>(torrentId)) : nullptr)
     {
@@ -1993,7 +2047,7 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
 
 - (void)setPriority:(TRPriority)priority forTorrent:(NSInteger)torrentId
 {
-    auto const lock = std::lock_guard{ _sessionMutex };
+    auto const lock = std::shared_lock{ _sessionMutex };
     auto const engineLock = TRLockEngine(_session);
     if (auto* tor = _session ? tr_torrentFindFromId(_session, static_cast<tr_torrent_id_t>(torrentId)) : nullptr)
     {
@@ -2003,37 +2057,33 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
 
 - (void)setSequentialDownload:(BOOL)enabled forTorrent:(NSInteger)torrentId
 {
-    auto const lock = std::lock_guard{ _sessionMutex };
-    if (_session == nullptr)
+    auto const lock = std::shared_lock{ _sessionMutex };
+    auto const engineLock = TRLockEngine(_session);
+    if (auto* tor = _session ? tr_torrentFindFromId(_session, static_cast<tr_torrent_id_t>(torrentId)) : nullptr)
     {
-        return;
+        TRSetSequentialDownload(tor, enabled ? true : false);
     }
-
-    auto const tid = static_cast<tr_torrent_id_t>(torrentId);
-    std::string const rpc = std::string{ R"({"jsonrpc":"2.0","method":"torrent_set","params":{"ids":[)" } +
-        std::to_string(tid) + R"(],"sequential_download_from_piece":0,"sequential_download":)" + (enabled ? "true" : "false") + "}}";
-    tr_rpc_request_exec(_session, rpc);
 }
 
 - (void)setLabels:(NSArray<NSString*>*)labels forTorrent:(NSInteger)torrentId
 {
-    NSDictionary* request = @{
-        @"jsonrpc" : @"2.0",
-        @"method" : @"torrent_set",
-        @"params" : @{ @"ids" : @[ @(torrentId) ], @"labels" : labels }
-    };
-    NSData* json = [NSJSONSerialization dataWithJSONObject:request options:0 error:nil];
-    auto const lock = std::lock_guard{ _sessionMutex };
-    if (_session == nullptr || json == nil)
+    auto const lock = std::shared_lock{ _sessionMutex };
+    auto const engineLock = TRLockEngine(_session);
+    if (auto* tor = _session ? tr_torrentFindFromId(_session, static_cast<tr_torrent_id_t>(torrentId)) : nullptr)
     {
-        return;
+        std::vector<std::string> vec;
+        vec.reserve(labels.count);
+        for (NSString* label in labels)
+        {
+            vec.emplace_back(label.UTF8String);
+        }
+        TRSetLabels(tor, vec);
     }
-    tr_rpc_request_exec(_session, std::string{ static_cast<char const*>(json.bytes), json.length });
 }
 
 - (void)setFileIndexes:(NSIndexSet*)indexes wanted:(BOOL)wanted forTorrent:(NSInteger)torrentId
 {
-    auto const lock = std::lock_guard{ _sessionMutex };
+    auto const lock = std::shared_lock{ _sessionMutex };
     auto const engineLock = TRLockEngine(_session);
     auto* tor = _session ? tr_torrentFindFromId(_session, static_cast<tr_torrent_id_t>(torrentId)) : nullptr;
     if (tor == nullptr || indexes.count == 0)
@@ -2052,7 +2102,7 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
 
 - (void)setFileIndexes:(NSIndexSet*)indexes priority:(TRPriority)priority forTorrent:(NSInteger)torrentId
 {
-    auto const lock = std::lock_guard{ _sessionMutex };
+    auto const lock = std::shared_lock{ _sessionMutex };
     auto const engineLock = TRLockEngine(_session);
     auto* tor = _session ? tr_torrentFindFromId(_session, static_cast<tr_torrent_id_t>(torrentId)) : nullptr;
     if (tor == nullptr || indexes.count == 0)
@@ -2071,7 +2121,7 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
 
 - (BOOL)setTrackerList:(NSString*)trackerList forTorrent:(NSInteger)torrentId
 {
-    auto const lock = std::lock_guard{ _sessionMutex };
+    auto const lock = std::shared_lock{ _sessionMutex };
     auto const engineLock = TRLockEngine(_session);
     auto* tor = _session ? tr_torrentFindFromId(_session, static_cast<tr_torrent_id_t>(torrentId)) : nullptr;
     if (tor == nullptr)
@@ -2086,7 +2136,7 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
 
 - (void)setDownloadLimitKBps:(NSUInteger)kbps enabled:(BOOL)enabled forTorrent:(NSInteger)torrentId
 {
-    auto const lock = std::lock_guard{ _sessionMutex };
+    auto const lock = std::shared_lock{ _sessionMutex };
     auto const engineLock = TRLockEngine(_session);
     if (auto* tor = _session ? tr_torrentFindFromId(_session, static_cast<tr_torrent_id_t>(torrentId)) : nullptr)
     {
@@ -2097,7 +2147,7 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
 
 - (void)setUploadLimitKBps:(NSUInteger)kbps enabled:(BOOL)enabled forTorrent:(NSInteger)torrentId
 {
-    auto const lock = std::lock_guard{ _sessionMutex };
+    auto const lock = std::shared_lock{ _sessionMutex };
     auto const engineLock = TRLockEngine(_session);
     if (auto* tor = _session ? tr_torrentFindFromId(_session, static_cast<tr_torrent_id_t>(torrentId)) : nullptr)
     {
@@ -2108,7 +2158,7 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
 
 - (void)setUsesSessionLimits:(BOOL)uses forTorrent:(NSInteger)torrentId
 {
-    auto const lock = std::lock_guard{ _sessionMutex };
+    auto const lock = std::shared_lock{ _sessionMutex };
     auto const engineLock = TRLockEngine(_session);
     if (auto* tor = _session ? tr_torrentFindFromId(_session, static_cast<tr_torrent_id_t>(torrentId)) : nullptr)
     {
@@ -2118,7 +2168,7 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
 
 - (void)setRatioMode:(TRRatioMode)mode limit:(double)limit forTorrent:(NSInteger)torrentId
 {
-    auto const lock = std::lock_guard{ _sessionMutex };
+    auto const lock = std::shared_lock{ _sessionMutex };
     auto const engineLock = TRLockEngine(_session);
     if (auto* tor = _session ? tr_torrentFindFromId(_session, static_cast<tr_torrent_id_t>(torrentId)) : nullptr)
     {
@@ -2129,7 +2179,7 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
 
 - (void)setIdleMode:(TRIdleMode)mode minutes:(NSUInteger)minutes forTorrent:(NSInteger)torrentId
 {
-    auto const lock = std::lock_guard{ _sessionMutex };
+    auto const lock = std::shared_lock{ _sessionMutex };
     auto const engineLock = TRLockEngine(_session);
     if (auto* tor = _session ? tr_torrentFindFromId(_session, static_cast<tr_torrent_id_t>(torrentId)) : nullptr)
     {
@@ -2140,7 +2190,7 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
 
 - (void)setPeerLimit:(NSUInteger)limit forTorrent:(NSInteger)torrentId
 {
-    auto const lock = std::lock_guard{ _sessionMutex };
+    auto const lock = std::shared_lock{ _sessionMutex };
     auto const engineLock = TRLockEngine(_session);
     if (auto* tor = _session ? tr_torrentFindFromId(_session, static_cast<tr_torrent_id_t>(torrentId)) : nullptr)
     {
@@ -2152,12 +2202,14 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
 
 - (TRSessionSettingsSnapshot*)sessionSettings
 {
-    auto const lock = std::lock_guard{ _sessionMutex };
+    auto const lock = std::shared_lock{ _sessionMutex };
+    auto const engineLock = TRLockEngine(_session);
     TRSessionSettingsSnapshot* s = [[TRSessionSettingsSnapshot alloc] init];
     if (_session == nullptr)
     {
         s.downloadDir = _defaultDownloadDir;
         s.incompleteDir = [_defaultDownloadDir stringByAppendingPathComponent:@".incomplete"];
+        s.defaultTrackers = @"";
         s.blocklistURL = @"";
         s.rpcUsername = @"";
         s.rpcPassword = @"";
@@ -2241,7 +2293,7 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
 
 - (void)applySessionSettings:(TRSessionSettingsSnapshot*)s
 {
-    auto const lock = std::lock_guard{ _sessionMutex };
+    auto const lock = std::shared_lock{ _sessionMutex };
     if (_session == nullptr)
     {
         return;
@@ -2337,18 +2389,13 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
     TRWaitForEngine(_session);
 
     // Naming a transport also turns it on, so this is only sent while both are.
+    engineLock.lock();
     if (s.utpEnabled)
     {
-        engineLock.lock();
         bool const prefersTCP = TRPrefersTCP(_session);
-        engineLock.unlock();
         if (prefersTCP != static_cast<bool>(s.prefersTCP))
         {
-            tr_rpc_request_exec(
-                _session,
-                std::string{ R"({"jsonrpc":"2.0","method":"session_set","params":{"preferred_transports":)" } +
-                    (s.prefersTCP ? R"(["tcp","utp"]}})" : R"(["utp","tcp"]}})"));
-            TRWaitForEngine(_session);
+            TRSetPrefersTCP(_session, s.prefersTCP ? true : false);
         }
     }
 
@@ -2358,7 +2405,8 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
 
 - (void)setAltSpeedEnabled:(BOOL)enabled
 {
-    auto const lock = std::lock_guard{ _sessionMutex };
+    auto const lock = std::shared_lock{ _sessionMutex };
+    auto const engineLock = TRLockEngine(_session);
     if (_session != nullptr)
     {
         tr_sessionUseAltSpeed(_session, enabled ? true : false);
@@ -2367,13 +2415,17 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
 
 - (uint16_t)randomizePeerPort
 {
-    auto const lock = std::lock_guard{ _sessionMutex };
+    auto const lock = std::shared_lock{ _sessionMutex };
     if (_session == nullptr)
     {
         return 51413;
     }
 
-    auto const port = tr_sessionSetPeerPortRandom(_session);
+    uint16_t port = 51413;
+    {
+        auto const engineLock = TRLockEngine(_session);
+        port = tr_sessionSetPeerPortRandom(_session);
+    }
     // The engine changes ports on its own thread, and saving before then would keep the old one.
     TRWaitForEngine(_session);
     return port;
@@ -2381,13 +2433,14 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
 
 - (TRPortForwardingState)portForwardingState
 {
-    auto const lock = std::lock_guard{ _sessionMutex };
+    auto const lock = std::shared_lock{ _sessionMutex };
+    auto const engineLock = TRLockEngine(_session);
     return _session != nullptr ? static_cast<TRPortForwardingState>(tr_sessionGetPortForwarding(_session)) : TRPortForwardingStateUnmapped;
 }
 
 - (NSInteger)importBlocklistFromFile:(NSString*)filePath
 {
-    auto const lock = std::lock_guard{ _sessionMutex };
+    auto const lock = std::shared_lock{ _sessionMutex };
     if (_session == nullptr)
     {
         return -1;
@@ -2413,7 +2466,8 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
 
 - (TRSessionStatsSnapshot*)sessionStats
 {
-    auto const lock = std::lock_guard{ _sessionMutex };
+    auto const lock = std::shared_lock{ _sessionMutex };
+    auto const engineLock = TRLockEngine(_session);
     if (_session == nullptr)
     {
         return [[TRSessionStatsSnapshot alloc] init];
@@ -2423,7 +2477,8 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
 
 - (TRSessionStatsSnapshot*)cumulativeStats
 {
-    auto const lock = std::lock_guard{ _sessionMutex };
+    auto const lock = std::shared_lock{ _sessionMutex };
+    auto const engineLock = TRLockEngine(_session);
     if (_session == nullptr)
     {
         return [[TRSessionStatsSnapshot alloc] init];
@@ -2433,7 +2488,7 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
 
 - (void)resetStats
 {
-    auto const lock = std::lock_guard{ _sessionMutex };
+    auto const lock = std::shared_lock{ _sessionMutex };
     if (_session != nullptr)
     {
         TRClearStats(_session);
@@ -2442,7 +2497,7 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
 
 - (void)setLogLevel:(TRLogLevel)level
 {
-    auto const lock = std::lock_guard{ _sessionMutex };
+    auto const lock = std::unique_lock{ _sessionMutex };
     _logLevel = level;
     tr_logSetLevel(static_cast<tr_log_level>(level));
 }

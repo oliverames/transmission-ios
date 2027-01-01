@@ -8,7 +8,6 @@ struct TransferDetails: Equatable, Sendable {
         let tab: InspectorTab
         /// What the open pieces map shows, or `nil` while there is only the bar.
         var pieces: PiecesDisplayMode?
-        var fileFilter = ""
         var changeCount = 0
         var isOnScreen = true
 
@@ -17,14 +16,16 @@ struct TransferDetails: Equatable, Sendable {
 
     struct Files: Equatable, Sendable {
         let all: [TorrentFileItem]
-        /// Those that match the filter.
-        let shown: [TorrentFileItem]
-        let tree: [FileTreeNode]
 
-        init(_ all: [TorrentFileItem], filter: String) {
+        init(_ all: [TorrentFileItem]) {
             self.all = all
-            shown = all.filter { $0.name.matchesFilter(filter) }
-            tree = FileTreeNode.buildTree(from: shown)
+        }
+
+        func filtered(_ filter: String) -> (shown: [TorrentFileItem], tree: [FileTreeNode]) {
+            let shown = filter.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                ? all
+                : all.filter { $0.name.matchesFilter(filter) }
+            return (shown, FileTreeNode.buildTree(from: shown))
         }
     }
 
@@ -50,12 +51,12 @@ struct TransferDetails: Equatable, Sendable {
         switch request.tab {
         case .overview:
             details.firstFiles = files(limit: UInt(shownFiles))
-            details.completeness = bridge.pieceCompleteness(forTorrentId: id, cellCount: request.cellCount).map(\.floatValue)
+            details.completeness = bridge.pieceCompletenessValues(forTorrentId: id, cellCount: request.cellCount)
             if request.pieces == .availability {
-                details.availability = bridge.pieceAvailability(forTorrentId: id, cellCount: request.cellCount).map(\.int8Value)
+                details.availability = bridge.pieceAvailabilityValues(forTorrentId: id, cellCount: request.cellCount)
             }
         case .files:
-            details.files = Files(files(limit: .max), filter: request.fileFilter)
+            details.files = Files(files(limit: .max))
         case .peers:
             details.peers = bridge.peers(forTorrentId: id).map { TorrentPeerItem(snapshot: $0) }
             details.webSeeds = bridge.webSeeds(forTorrentId: id).map { TorrentWebSeedItem(snapshot: $0) }
@@ -65,5 +66,25 @@ struct TransferDetails: Equatable, Sendable {
             break
         }
         return details
+    }
+}
+
+extension TRSessionBridge {
+    nonisolated func pieceCompletenessValues(forTorrentId id: Int, cellCount: Int) -> [Float] {
+        let data = pieceCompletenessData(forTorrentId: id, cellCount: cellCount)
+        let count = data.count / MemoryLayout<Float>.stride
+        guard count > 0 else { return [] }
+        return data.withUnsafeBytes { raw in
+            Array(raw.bindMemory(to: Float.self).prefix(count))
+        }
+    }
+
+    nonisolated func pieceAvailabilityValues(forTorrentId id: Int, cellCount: Int) -> [Int8] {
+        let data = pieceAvailabilityData(forTorrentId: id, cellCount: cellCount)
+        let count = data.count / MemoryLayout<Int8>.stride
+        guard count > 0 else { return [] }
+        return data.withUnsafeBytes { raw in
+            Array(raw.bindMemory(to: Int8.self).prefix(count))
+        }
     }
 }

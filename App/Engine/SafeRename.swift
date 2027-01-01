@@ -13,8 +13,11 @@ extension TRSessionBridge {
             return String(localized: "Transmission is checking the files. Rename them when it is done.")
         }
         let isWholeTransfer = !oldPath.contains("/")
+        let itemDirs = Set([item.downloadDir, item.currentDir])
         let isUsed = isWholeTransfer && transfers.contains {
-            $0.torrentId != id && $0.name.lowercased() == newName.lowercased() && [$0.downloadDir, $0.currentDir].contains(item.downloadDir)
+            $0.torrentId != id
+                && $0.name.lowercased() == newName.lowercased()
+                && !itemDirs.isDisjoint(with: [$0.downloadDir, $0.currentDir])
         }
         do {
             if try isUsed || DownloadFolders.isTaken(newName, renaming: oldPath, in: [item.downloadDir, item.currentDir]) {

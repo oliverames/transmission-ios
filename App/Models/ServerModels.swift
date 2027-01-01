@@ -263,8 +263,9 @@ extension ServerConnection {
         let session = try await call("session_get")
         let settings = SessionSettingsModel(server: session)
         let ratio = settings.ratioLimited ? settings.ratioLimit : nil
-        let list = try await call("torrent_get", ["fields": TorrentItem.serverFields])
-        let stats = try await call("session_stats")
+        async let listCall = call("torrent_get", ["fields": TorrentItem.serverFields])
+        async let statsCall = call("session_stats")
+        let (list, stats) = try await (listCall, statsCall)
         return Overview(
             torrents: list[objects: "torrents"].map { TorrentItem(server: $0, id: id(for: $0.text("hash_string")), sessionRatio: ratio) },
             settings: settings,
@@ -336,7 +337,7 @@ extension ServerConnection {
             details.completeness = Self.completeness(answer, cellCount: request.cellCount)
             if showsAvailability { details.availability = Self.availability(answer, cellCount: request.cellCount) }
         case .files:
-            details.files = .init(try await files(of: id), filter: request.fileFilter)
+            details.files = .init(try await files(of: id))
         case .peers:
             let answer = try await transfer(id, ["peers", "webseeds", "webseeds_ex"])
             details.peers = answer[objects: "peers"].map(TorrentPeerItem.init(server:))

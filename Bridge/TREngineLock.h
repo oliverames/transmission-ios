@@ -36,12 +36,18 @@ void TRClearStats(tr_session* session);
 
 /// The public API can set this but not read it. Hold the engine's lock.
 [[nodiscard]] bool TRIsSequential(tr_torrent const* torrent);
+void TRSetSequentialDownload(tr_torrent* torrent, bool enabled);
+
+/// Whether the torrent has been marked for deletion and is waiting for the session thread to remove it. Hold the engine's lock.
+[[nodiscard]] bool TRIsDeleting(tr_torrent const* torrent);
 
 /// Only the remote API can read and set these. Hold the engine's lock.
 [[nodiscard]] std::vector<std::string> TRLabels(tr_torrent const* torrent);
+void TRSetLabels(tr_torrent* torrent, std::vector<std::string> const& labels);
 
 /// Whether TCP is tried before µTP. False when only one of them is on. Hold the engine's lock.
 [[nodiscard]] bool TRPrefersTCP(tr_session const* session);
+void TRSetPrefersTCP(tr_session* session, bool prefers_tcp);
 
 /// Moves a transfer and its files on the session thread, saves the result, and reports it from that thread.
 /// The engine refuses if the folder has files with the same names, so check for them first to offer a choice.

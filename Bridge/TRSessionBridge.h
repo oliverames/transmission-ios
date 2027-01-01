@@ -369,6 +369,7 @@ NS_SWIFT_SENDABLE
 /// Starts a transfer over files that didn't match, and reports it like a check. Files that weren't compared under their
 /// present names are compared first.
 - (void)overwriteExistingFilesOf:(NSInteger)torrentId inFolder:(NSString*)folder leaving:(NSString*)madeFolder;
+- (void)overwriteExistingFilesOf:(NSInteger)torrentId inFolder:(NSString*)folder leaving:(NSString*)madeFolder starts:(BOOL)starts;
 
 // Adding torrents (returns torrentId > 0 on success, -1 on failure; sets duplicateName if duplicate)
 // A download whose name is taken goes to a new folder.
@@ -408,6 +409,9 @@ NS_SWIFT_SENDABLE
 - (NSArray<TRWebSeedSnapshot*>*)webSeedsForTorrentId:(NSInteger)torrentId;
 - (NSArray<NSNumber*>*)pieceCompletenessForTorrentId:(NSInteger)torrentId cellCount:(NSInteger)cellCount;
 - (NSArray<NSNumber*>*)pieceAvailabilityForTorrentId:(NSInteger)torrentId cellCount:(NSInteger)cellCount;
+/// Raw packed float32 / int8_t buffers without NSNumber boxing.
+- (NSData*)pieceCompletenessDataForTorrentId:(NSInteger)torrentId cellCount:(NSInteger)cellCount;
+- (NSData*)pieceAvailabilityDataForTorrentId:(NSInteger)torrentId cellCount:(NSInteger)cellCount;
 - (nullable NSString*)filePathForTorrentId:(NSInteger)torrentId fileIndex:(NSUInteger)fileIndex;
 /// How much of a file has arrived without a gap from `offset` on, or -1 if it is gone. `asksFirst` downloads what is missing there next.
 - (void)readyBytesForTorrentId:(NSInteger)torrentId

@@ -22,8 +22,13 @@ struct TRFileChecker;
 /// From 0 to 1, or -1 when this transfer isn't being compared.
 [[nodiscard]] double TRCheckProgress(TRFileChecker const& checker, std::string const& hash);
 void TRCancelCheck(TRFileChecker& checker, tr_torrent const* tor);
+/// Immediately drops cached comparison state and cancels any active verification on a background thread.
+void TRCancelCheckAsync(std::shared_ptr<TRFileChecker> checker, tr_torrent const* tor);
 
 // Hold the engine's lock while calling these. Only the last one writes to files that were there before.
+
+/// The top-level file or folder name of `tor`.
+[[nodiscard]] std::string_view TRTopName(tr_torrent const* tor);
 
 /// Who has `name` in `folder`, or in the folder for incomplete files. Leaves out `except`.
 [[nodiscard]] TRNameOwner TROwnerOfName(tr_session* session, std::string_view name, std::string_view folder, tr_torrent const* except);
@@ -58,11 +63,12 @@ void TRCheckExistingFiles(
     std::string made,
     std::function<void(int, int)> done);
 
-/// Sends a transfer to files that didn't match, keeps the parts that do, and starts it. The rest is overwritten.
+/// Sends a transfer to files that didn't match, keeps the parts that do, and optionally starts it. The rest is overwritten.
 /// Reports 100 then. Files that weren't compared are never overwritten. They are compared first, as above.
 void TROverwriteExistingFiles(
     std::shared_ptr<TRFileChecker> const& checker,
     tr_torrent* tor,
     std::string folder,
     std::string made,
+    bool start,
     std::function<void(int, int)> done);

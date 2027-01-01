@@ -6,6 +6,7 @@
 #include <map>
 #include <mutex>
 #include <optional>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -255,7 +256,12 @@ private:
 
     [[nodiscard]] int share() const
     {
+        if (pieces_.empty())
+        {
+            return 0;
+        }
         auto matches = true;
+        auto found_any = false;
         auto begin = uint64_t{ 0 };
         auto const piece_size = uint64_t{ metainfo_.piece_size() };
         for (tr_file_index_t file = 0, n = metainfo_.file_count(); file < n && matches; ++file)
@@ -263,6 +269,7 @@ private:
             auto const size = metainfo_.file_size(file);
             if (auto const found = find(file); found)
             {
+                found_any = true;
                 matches = found->size == size;
                 for (auto piece = begin / piece_size; matches && size > 0 && piece <= (begin + size - 1) / piece_size; ++piece)
                 {
@@ -271,7 +278,7 @@ private:
             }
             begin += size;
         }
-        if (matches)
+        if (matches && found_any)
         {
             return 100;
         }
@@ -353,7 +360,29 @@ void TRCancelCheck(TRFileChecker& checker, tr_torrent const* tor)
 {
     checker.worker.remove(tor->info_hash());
     auto const lock = std::lock_guard{ checker.mutex };
+    checker.progress.erase(std::string{ tor->info_hash_string() });
     checker.compared.erase(std::string{ tor->info_hash_string() });
+}
+
+void TRCancelCheckAsync(std::shared_ptr<TRFileChecker> checker, tr_torrent const* tor)
+{
+    if (!checker || tor == nullptr)
+    {
+        return;
+    }
+    auto const hash_string = std::string{ tor->info_hash_string() };
+    auto const info_hash = tor->info_hash();
+    {
+        auto const lock = std::lock_guard{ checker->mutex };
+        checker->progress.erase(hash_string);
+        checker->compared.erase(hash_string);
+    }
+    std::thread([checker = std::move(checker), info_hash]() { checker->worker.remove(info_hash); }).detach();
+}
+
+std::string_view TRTopName(tr_torrent const* tor)
+{
+    return topName(tor);
 }
 
 TRNameOwner TROwnerOfName(tr_session* session, std::string_view name, std::string_view folder, tr_torrent const* except)
@@ -472,11 +501,12 @@ void TROverwriteExistingFiles(
     tr_torrent* tor,
     std::string folder,
     std::string made,
+    bool start,
     std::function<void(int, int)> done)
 {
     tr_torrentStop(tor);
     tor->session->run_in_session_thread(
-        [checker, session = tor->session, id = tor->id(), folder = std::move(folder), made = std::move(made), done = std::move(done)]()
+        [checker, session = tor->session, id = tor->id(), folder = std::move(folder), made = std::move(made), start, done = std::move(done)]()
         {
             auto const lock = session->unique_lock();
             auto* const tor = session->torrents().get(id);
@@ -502,8 +532,11 @@ void TROverwriteExistingFiles(
                 return;
             }
             tr_torrentVerify(tor);
-            // Waits for the check.
-            tr_torrentStart(tor);
+            if (start)
+            {
+                // Waits for the check.
+                tr_torrentStart(tor);
+            }
             TRSaveNewTransfer(tor);
             done(static_cast<int>(id), 100);
         });
