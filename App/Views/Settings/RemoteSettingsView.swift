@@ -6,6 +6,7 @@ struct RemoteSettingsView: View {
     @State private var isAddingIP = false
     @State private var newIPText = ""
     @State private var ipValidationError: String?
+    @State private var lanAddress: String?
 
     private var whitelistEntries: [String] {
         Self.parseWhitelist(store.settings.rpcWhitelist)
@@ -47,7 +48,7 @@ struct RemoteSettingsView: View {
                 }
 
                 Section {
-                    if let ip = store.localLANAddress() {
+                    if let ip = lanAddress {
                         let address = "http://\(ip):\(store.settings.rpcPort)/transmission/web/"
                         HStack {
                             Text(address)
@@ -68,7 +69,7 @@ struct RemoteSettingsView: View {
                         let prefersLoopback = !store.settings.rpcWhitelistEnabled
                             || allowsOnlyThisDevice
                             || whitelistEntries.contains("127.0.0.1")
-                        let host = prefersLoopback ? "127.0.0.1" : (store.localLANAddress() ?? "127.0.0.1")
+                        let host = prefersLoopback ? "127.0.0.1" : (lanAddress ?? store.localLANAddress() ?? "127.0.0.1")
                         if let url = URL(string: "http://\(host):\(store.settings.rpcPort)/transmission/web/") {
                             openURL(url)
                         }
@@ -114,6 +115,9 @@ struct RemoteSettingsView: View {
             }
         }
         .settingsPageTitle(.remote)
+        .task(id: store.settings.rpcEnabled) {
+            lanAddress = store.localLANAddress()
+        }
         .alert("Add IP Address", isPresented: $isAddingIP) {
             TextField("192.168.1.*", text: $newIPText)
                 .keyboardType(.asciiCapable)

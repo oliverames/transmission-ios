@@ -117,9 +117,16 @@ struct MoveToFolderSheet: View {
     @Environment(TransmissionStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
+    private struct MoveResult: Equatable {
+        let path: String
+        let count: Int
+        let singleName: String?
+    }
+
     @State private var selection: String?
     @State private var isMoving = false
-    @State private var movedTo: String?
+    @State private var movedResult: MoveResult?
+    @State private var freeSpace: UInt64?
     @State private var problem: String?
 
     private var items: [TorrentItem] { store.torrents.filter { request.ids.contains($0.id) } }
@@ -133,8 +140,8 @@ struct MoveToFolderSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                if let movedTo {
-                    result(movedTo)
+                if let movedResult {
+                    result(movedResult)
                 } else {
                     Section {
                         VStack(alignment: .leading, spacing: 4) {
@@ -161,11 +168,11 @@ struct MoveToFolderSheet: View {
                     if items.count == 1 { copySection(items[0]) }
                 }
             }
-            .navigationTitle(movedTo == nil ? "Move Data File To" : "Moved")
+            .navigationTitle(movedResult == nil ? "Move Data File To" : "Moved")
             .sheetTitleBar()
             .interactiveDismissDisabled(isMoving)
             .toolbar {
-                if movedTo == nil {
+                if movedResult == nil {
                     ToolbarItem(placement: .cancellationAction) {
                         Button("Cancel", systemImage: "xmark", role: .cancel) { dismiss() }
                             .tint(TransmissionTheme.glassTint)
@@ -191,9 +198,13 @@ struct MoveToFolderSheet: View {
             .alert("There Was an Error Moving the Data File", item: $problem) { _ in
                 Button("OK", role: .cancel) {}
             } message: { Text($0) }
-            .sensoryFeedback(.success, trigger: movedTo) { _, new in new != nil }
+            .sensoryFeedback(.success, trigger: movedResult) { _, new in new != nil }
         }
         .onAppear { selection = current }
+        .task {
+            let folders = store.downloadFolders
+            freeSpace = await Task.detached(priority: .utility) { folders.freeSpace }.value
+        }
     }
 
     private var location: String {
@@ -204,10 +215,14 @@ struct MoveToFolderSheet: View {
     private func described(_ path: String) -> String { DownloadFolders.shown(path) }
 
     @ViewBuilder
-    private func result(_ path: String) -> some View {
+    private func result(_ moved: MoveResult) -> some View {
         Section {
             Label {
-                Text(items.count == 1 ? "\"\(items[0].name)\" is now in \(described(path))." : "\(items.count) transfers are now in \(described(path)).")
+                if let singleName = moved.singleName {
+                    Text("\"\(singleName)\" is now in \(described(moved.path)).")
+                } else {
+                    Text("\(moved.count) transfers are now in \(described(moved.path)).")
+                }
             } icon: {
                 Image(systemName: "checkmark.circle.fill")
                     .foregroundStyle(TransmissionTheme.seedingGreen)
@@ -234,7 +249,7 @@ struct MoveToFolderSheet: View {
             let size = TRFormat.bytes(item.sizeWhenDone)
             if store.finishedCopies.stopsSeeding(item.hashString) {
                 Text(StopAfterCopyToggle.explanation(stops: true))
-            } else if let free = store.downloadFolders.freeSpace {
+            } else if let free = freeSpace {
                 Text("""
                     Use this for iCloud Drive or another app. The original stays where it is, so seeding continues. \
                     A copy on this device needs another \(size); \(TRFormat.bytes(free)) is free.
@@ -264,7 +279,13 @@ struct MoveToFolderSheet: View {
             }
             isMoving = false
             if problems.isEmpty {
-                withAnimation { movedTo = selection }
+                let snapshot = items
+                let result = MoveResult(
+                    path: selection,
+                    count: max(snapshot.count, moving.count),
+                    singleName: snapshot.count == 1 ? snapshot[0].name : (moving.count == 1 ? moving[0].name : nil)
+                )
+                withAnimation { movedResult = result }
             } else {
                 let done = moving.count - problems.count
                 if done > 0 { problems.insert(String(localized: "\(done) of \(moving.count) moved."), at: 0) }

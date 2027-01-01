@@ -10,13 +10,13 @@ struct MessageLogView: View {
     @State private var showsCopied = false
 
     private var visibleEntries: [LogEntryItem] {
-        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         return store.logEntries.reversed().filter { entry in
             if let filterSeverity, entry.level.rawValue > filterSeverity.rawValue {
                 return false
             }
             if !query.isEmpty {
-                return entry.message.lowercased().contains(query) || entry.name.lowercased().contains(query)
+                return entry.message.localizedCaseInsensitiveContains(query) || entry.name.localizedCaseInsensitiveContains(query)
             }
             return true
         }
@@ -24,18 +24,19 @@ struct MessageLogView: View {
 
     var body: some View {
         @Bindable var store = store
+        let entries = visibleEntries
 
         List {
-            if visibleEntries.isEmpty, !searchText.isEmpty {
+            if entries.isEmpty, !searchText.isEmpty {
                 ContentUnavailableView.search(text: searchText)
-            } else if visibleEntries.isEmpty {
+            } else if entries.isEmpty {
                 ContentUnavailableView(
                     "No Log Messages",
                     systemImage: "text.alignleft",
                     description: Text("libtransmission messages at or above \(store.logLevel.label) severity appear here.")
                 )
             } else {
-                ForEach(visibleEntries) { entry in
+                ForEach(entries) { entry in
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(spacing: 6) {
                             Text(entry.level.label.localizedUppercase)
@@ -112,7 +113,12 @@ struct MessageLogView: View {
                             Text("Copy Log")
                         }
                         Button {
-                            copy(LogText.redacted(store.logEntries, transferNames: store.torrents.map(\.name)))
+                            let entries = store.logEntries
+                            let names = store.torrents.map(\.name)
+                            Task.detached(priority: .userInitiated) {
+                                let redacted = LogText.redacted(entries, transferNames: names)
+                                await MainActor.run { copy(redacted) }
+                            }
                         } label: {
                             Text("Copy Without Names and Addresses")
                             Text("Safer to post or send to someone")

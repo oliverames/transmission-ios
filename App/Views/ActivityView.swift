@@ -10,8 +10,8 @@ struct ActivityView: View {
             SpeedChartCard()
         } trailing: {
             StatusCard()
-            StatsCard(title: "Current Session", stats: store.sessionStats)
-            StatsCard(title: "All Sessions", stats: store.cumulativeStats)
+            StatsCard(title: "Current Session", isCumulative: false)
+            StatsCard(title: "All Sessions", isCumulative: true)
         }
         .navigationTitle("Activity")
         .toolbar {
@@ -260,9 +260,11 @@ private struct StatusCard: View {
 
 private struct StatsCard: View {
     let title: LocalizedStringKey
-    let stats: SessionStatsModel
+    let isCumulative: Bool
+    @Environment(TransmissionStore.self) private var store
 
     var body: some View {
+        let stats = isCumulative ? store.cumulativeStats : store.sessionStats
         VStack(alignment: .leading, spacing: 10) {
             Text(title)
                 .font(.subheadline.weight(.semibold))

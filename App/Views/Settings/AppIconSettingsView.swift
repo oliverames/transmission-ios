@@ -30,6 +30,7 @@ enum AppIcon: String, CaseIterable, Identifiable {
 struct AppIconSettingsView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var chosen = AppIcon(alternateName: UIApplication.shared.alternateIconName)
+    @State private var isChanging = false
     @State private var problem: String?
 
     var body: some View {
@@ -77,14 +78,15 @@ struct AppIconSettingsView: View {
     }
 
     private func choose(_ icon: AppIcon) {
-        guard icon != chosen else { return }
-        let earlier = chosen
+        guard !isChanging, icon != chosen else { return }
+        isChanging = true
         chosen = icon
         Task {
+            defer { isChanging = false }
             do {
                 try await UIApplication.shared.setAlternateIconName(icon.alternateName)
             } catch {
-                chosen = earlier
+                chosen = AppIcon(alternateName: UIApplication.shared.alternateIconName)
                 problem = error.localizedDescription
             }
         }

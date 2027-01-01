@@ -56,7 +56,7 @@ struct GroupsSettingsView: View {
         }
         .settingsPageTitle(.groups)
         .alert("Delete This Group?", item: $pendingDeletion) { group in
-            Button("Delete", role: .destructive) { withAnimation { store.groups.removeAll { $0.id == group.id } } }
+            Button("Delete", role: .destructive) { withAnimation { store.deleteGroup(group.id) } }
             Button("Cancel", role: .cancel) {}
         } message: { group in
             Text("“\(group.name)” and its rules are deleted. Its transfers and their files stay.")
@@ -99,6 +99,7 @@ private struct GroupEditorSheet: View {
     @State var group: TransferGroup
     let isNew: Bool
     let onSave: (TransferGroup) -> Void
+    @Environment(TransmissionStore.self) private var store
     @Environment(\.dismiss) private var dismiss
 
     private var folder: Binding<String?> {
@@ -143,19 +144,27 @@ private struct GroupEditorSheet: View {
                 Section {
                     Toggle("Use Its Own Folder", isOn: $group.usesCustomSubfolder)
                     if group.usesCustomSubfolder {
-                        NavigationLink {
-                            Form {
-                                FolderChoices(selection: folder)
+                        if store.isServer {
+                            TextField("Subfolder (e.g. Linux)", text: $group.customSubfolder)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                        } else {
+                            NavigationLink {
+                                Form {
+                                    FolderChoices(selection: folder)
+                                }
+                                .navigationTitle("Folder")
+                            } label: {
+                                LabeledContent("Folder", value: DownloadFolders.Folder(path: folder.wrappedValue ?? "").name)
                             }
-                            .navigationTitle("Folder")
-                        } label: {
-                            LabeledContent("Folder", value: DownloadFolders.Folder(path: folder.wrappedValue ?? "").name)
                         }
                     }
                 } header: {
                     Text("Download Location")
                 } footer: {
-                    Text("New downloads in this group are kept in this folder inside Downloads.")
+                    Text(store.isServer
+                        ? "New downloads in this group go inside this subfolder of the server's download folder."
+                        : "New downloads in this group are kept in this folder inside Downloads.")
                 }
 
                 Section {

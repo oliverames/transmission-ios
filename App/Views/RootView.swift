@@ -159,18 +159,23 @@ struct RootView: View {
         #endif
     }
 
+    private var hasOpenRootSheet: Bool {
+        store.pendingAdd != nil || store.moveRequest != nil || store.shownCode != nil || store.filesToExport != nil
+    }
+
     /// Waits for the add sheet and for the message before it to close.
     private var existingFilesQuestion: Binding<ExistingFilesQuestion?> {
-        let question = store.activeAlertMessage == nil && store.pendingAdd == nil ? store.existingFilesQuestions.first : nil
+        let question = store.activeAlertMessage == nil && !hasOpenRootSheet ? store.existingFilesQuestions.first : nil
         return Binding(
             get: { question },
             set: { if $0 == nil, let question { store.existingFilesQuestions.removeAll { $0 == question } } }
         )
     }
 
-    /// Waits for any other alert to close.
+    /// Waits for any other alert or sheet to close.
     private var unseenCopyFailure: Binding<FinishedCopies.Failure?> {
-        let failure = store.activeAlertMessage == nil && store.existingFilesQuestions.isEmpty ? store.finishedCopies.unseenFailure : nil
+        let failure = store.activeAlertMessage == nil && !hasOpenRootSheet && store.existingFilesQuestions.isEmpty
+            ? store.finishedCopies.unseenFailure : nil
         return Binding(
             get: { failure },
             set: { if $0 == nil, let failure { store.finishedCopies.markSeen(failure) } }
@@ -328,12 +333,11 @@ private struct TransfersContainerView: View {
             TransfersView(highlightsSelection: horizontalSizeClass == .regular)
                 .navigationSplitViewColumnWidth(min: 340, ideal: 410, max: 520)
         } detail: {
-            if let id = store.selectedTorrentID,
-               let item = store.torrents.first(where: { $0.id == id }) {
+            if let id = store.selectedTorrentID {
                 // A new identity per transfer, so the options never show or save another transfer's values,
                 // and per fold: a details column opened beside the list can collapse without Back and Pause.
-                TorrentInspectorView(torrentID: item.id)
-                    .id([item.id, foldCount])
+                TorrentInspectorView(torrentID: id)
+                    .id([id, foldCount])
             } else {
                 AllTransfersView()
             }
@@ -379,12 +383,29 @@ struct GlobalSpeedAccessoryBar: View {
     private enum LimitLabel { case full, short, none }
 
     var body: some View {
+        let downSpeed = store.totalDownloadSpeed
+        let upSpeed = store.totalUploadSpeed
+        let moving = downSpeed > 0 || upSpeed > 0
+        let downText = downSpeed > 0 ? TRFormat.compactSpeed(downSpeed) : nil
+        let upText = upSpeed > 0 ? TRFormat.compactSpeed(upSpeed) : nil
+        let spoken: String = moving
+            ? String(localized: "Download \(downText ?? TRFormat.compactSpeed(0)), upload \(upText ?? TRFormat.compactSpeed(0)), \(store.transferCountSummary)", comment: "Two speeds, then such as 2 active, 1 paused.")
+            : store.activitySummary
+        let metricText = store.statusBarMetricText
+        let activitySummaryText = moving ? "" : store.activitySummary
+        let activityStateText = moving ? "" : store.activityState
+        let limitOn = store.settings.altSpeedEnabled
+
         // Beside a minimized tab bar there is much less room.
         ViewThatFits(in: .horizontal) {
-            content(showsCount: true, limit: .full)
-            content(showsCount: false, limit: .full)
-            content(showsCount: false, limit: .short)
-            content(showsCount: false, limit: .none)
+            content(showsCount: true, limit: .full, moving: moving, downText: downText, upText: upText,
+                    spoken: spoken, metricText: metricText, activitySummary: activitySummaryText, activityState: activityStateText, limitOn: limitOn)
+            content(showsCount: false, limit: .full, moving: moving, downText: downText, upText: upText,
+                    spoken: spoken, metricText: metricText, activitySummary: activitySummaryText, activityState: activityStateText, limitOn: limitOn)
+            content(showsCount: false, limit: .short, moving: moving, downText: downText, upText: upText,
+                    spoken: spoken, metricText: metricText, activitySummary: activitySummaryText, activityState: activityStateText, limitOn: limitOn)
+            content(showsCount: false, limit: .none, moving: moving, downText: downText, upText: upText,
+                    spoken: spoken, metricText: metricText, activitySummary: activitySummaryText, activityState: activityStateText, limitOn: limitOn)
         }
         .buttonStyle(.plain)
         .padding(.leading, 14)
@@ -398,58 +419,76 @@ struct GlobalSpeedAccessoryBar: View {
         }
     }
 
-    private func content(showsCount: Bool, limit: LimitLabel) -> some View {
+    private func content(
+        showsCount: Bool,
+        limit: LimitLabel,
+        moving: Bool,
+        downText: String?,
+        upText: String?,
+        spoken: String,
+        metricText: String,
+        activitySummary: String,
+        activityState: String,
+        limitOn: Bool
+    ) -> some View {
         HStack(spacing: 6) {
             Button {
                 isShowingQuickLimits = true
             } label: {
-                summary(showsCount: showsCount)
+                summary(
+                    showsCount: showsCount,
+                    moving: moving,
+                    downText: downText,
+                    upText: upText,
+                    metricText: metricText,
+                    activitySummary: activitySummary,
+                    activityState: activityState
+                )
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
             }
             .accessibilityLabel("Speed Limits")
-            .accessibilityValue(spokenSummary)
+            .accessibilityValue(spoken)
             .accessibilityShowsLargeContentViewer {
-                Text(spokenSummary)
+                Text(spoken)
             }
 
-            speedLimitButton(limit)
+            speedLimitButton(limit, isOn: limitOn)
         }
     }
 
-    private var isMoving: Bool { store.totalDownloadSpeed > 0 || store.totalUploadSpeed > 0 }
-
-    private var spokenSummary: String {
-        guard isMoving else { return store.activitySummary }
-        let down = TRFormat.compactSpeed(store.totalDownloadSpeed)
-        let up = TRFormat.compactSpeed(store.totalUploadSpeed)
-        return String(localized: "Download \(down), upload \(up), \(store.transferCountSummary)", comment: "Two speeds, then such as 2 active, 1 paused.")
-    }
-
-    private func summary(showsCount: Bool) -> some View {
+    private func summary(
+        showsCount: Bool,
+        moving: Bool,
+        downText: String?,
+        upText: String?,
+        metricText: String,
+        activitySummary: String,
+        activityState: String
+    ) -> some View {
         HStack(spacing: 10) {
-            if isMoving {
-                if store.totalDownloadSpeed > 0 {
-                    speed(store.totalDownloadSpeed, symbol: "arrow.down", color: TransmissionTheme.downloadingBlue)
+            if moving {
+                if let downText {
+                    speed(downText, symbol: "arrow.down", color: TransmissionTheme.downloadingBlue)
                 }
-                if store.totalUploadSpeed > 0 {
-                    speed(store.totalUploadSpeed, symbol: "arrow.up", color: TransmissionTheme.seedingGreen)
+                if let upText {
+                    speed(upText, symbol: "arrow.up", color: TransmissionTheme.seedingGreen)
                 }
                 if showsCount {
                     Spacer(minLength: 4)
-                    Text(store.statusBarMetricText)
+                    Text(metricText)
                         .font(.caption2.monospacedDigit())
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .fixedSize()
                 }
             } else {
-                Text(showsCount ? store.activitySummary : store.activityState)
+                Text(showsCount ? activitySummary : activityState)
                     .font(.caption.weight(.semibold))
                     .lineLimit(1)
                 if showsCount {
                     Spacer(minLength: 4)
-                    Text(store.statusBarMetricText)
+                    Text(metricText)
                         .font(.caption2.monospacedDigit())
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -460,9 +499,8 @@ struct GlobalSpeedAccessoryBar: View {
     }
 
     /// The Mac app's turtle. It says whether the limit is on, so nobody has to know the picture, and red stays for actions.
-    private func speedLimitButton(_ label: LimitLabel) -> some View {
-        let isOn = store.settings.altSpeedEnabled
-        return Button {
+    private func speedLimitButton(_ label: LimitLabel, isOn: Bool) -> some View {
+        Button {
             withAnimation(.snappy) { store.toggleTurtleMode() }
         } label: {
             HStack(spacing: 5) {
@@ -490,12 +528,12 @@ struct GlobalSpeedAccessoryBar: View {
         }
     }
 
-    private func speed(_ value: UInt64, symbol: String, color: Color) -> some View {
+    private func speed(_ text: String, symbol: String, color: Color) -> some View {
         HStack(spacing: 3) {
             Image(systemName: symbol)
                 .font(.caption2.weight(.bold))
                 .foregroundStyle(color)
-            Text(TRFormat.compactSpeed(value))
+            Text(text)
                 .font(.caption.monospacedDigit().weight(.semibold))
                 .lineLimit(1)
         }
@@ -557,8 +595,7 @@ private struct GlobalQuickOptionsSheet: View {
                             Text(metric.title).tag(metric)
                         }
                     }
-                    LabeledContent(store.statusBarMetric.title, value: store.statusBarMetricText)
-                        .monospacedDigit()
+                    StatusBarMetricPreview()
                 }
             }
             .navigationTitle("Speed Limits")
@@ -570,5 +607,14 @@ private struct GlobalQuickOptionsSheet: View {
                 }
             }
         }
+    }
+}
+
+private struct StatusBarMetricPreview: View {
+    @Environment(TransmissionStore.self) private var store
+
+    var body: some View {
+        LabeledContent(store.statusBarMetric.title, value: store.statusBarMetricText)
+            .monospacedDigit()
     }
 }

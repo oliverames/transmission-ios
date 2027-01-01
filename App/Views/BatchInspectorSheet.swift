@@ -37,29 +37,10 @@ struct BatchInspectorSheet: View {
         return store.torrents.filter { idSet.contains($0.id) }
     }
 
-    private var totalSize: UInt64 { items.reduce(0) { $0 + $1.sizeWhenDone } }
-    private var totalDownloaded: UInt64 { items.reduce(0) { $0 + $1.downloadedEver } }
-    private var totalUploaded: UInt64 { items.reduce(0) { $0 + $1.uploadedEver } }
-    private var totalDownSpeed: UInt64 { items.reduce(0) { $0 + $1.downloadSpeed } }
-    private var totalUpSpeed: UInt64 { items.reduce(0) { $0 + $1.uploadSpeed } }
-    private var combinedRatio: Double {
-        guard totalDownloaded > 0 else { return totalUploaded > 0 ? -2 : -1 }
-        return Double(totalUploaded) / Double(totalDownloaded)
-    }
-
     var body: some View {
         NavigationStack {
             Form {
-                Section("Summary") {
-                    LabeledContent("Transfers", value: items.count.formatted())
-                    LabeledContent("Selected Size", value: TRFormat.bytes(totalSize))
-                    LabeledContent("Downloaded", value: TRFormat.bytes(totalDownloaded))
-                    LabeledContent("Uploaded", value: TRFormat.bytes(totalUploaded))
-                    LabeledContent("Combined Ratio", value: TRFormat.ratio(combinedRatio))
-                    if totalDownSpeed > 0 || totalUpSpeed > 0 {
-                        LabeledContent("Current Speed", value: "↓ \(TRFormat.compactSpeed(totalDownSpeed)) · ↑ \(TRFormat.compactSpeed(totalUpSpeed))")
-                    }
-                }
+                BatchSummarySection(ids: ids)
 
                 Section("Group & Priority") {
                     if !store.groups.isEmpty {
@@ -149,7 +130,7 @@ struct BatchInspectorSheet: View {
                     }
                 }
             }
-            .navigationTitle("\(items.count) Transfers")
+            .navigationTitle("\(ids.count) Transfers")
             .sheetTitleBar()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -225,6 +206,54 @@ struct BatchInspectorSheet: View {
                 }
                 if changesPeerLimit { store.setPeerLimit(peerLimit, for: item.id) }
                 if let removeWhenFinishedSeeding { store.setRemoveWhenFinishedSeeding(removeWhenFinishedSeeding, for: item) }
+            }
+        }
+    }
+}
+
+private struct BatchSummarySection: View {
+    let ids: [Int]
+    @Environment(TransmissionStore.self) private var store
+
+    private struct Totals {
+        var count = 0
+        var size: UInt64 = 0
+        var downloaded: UInt64 = 0
+        var uploaded: UInt64 = 0
+        var downSpeed: UInt64 = 0
+        var upSpeed: UInt64 = 0
+
+        var ratio: Double {
+            guard downloaded > 0 else { return uploaded > 0 ? -2 : -1 }
+            return Double(uploaded) / Double(downloaded)
+        }
+    }
+
+    private func computeTotals() -> Totals {
+        let idSet = Set(ids)
+        var t = Totals()
+        for item in store.torrents where idSet.contains(item.id) {
+            t.count += 1
+            t.size &+= item.sizeWhenDone
+            t.downloaded &+= item.downloadedEver
+            t.uploaded &+= item.uploadedEver
+            t.downSpeed &+= item.downloadSpeed
+            t.upSpeed &+= item.uploadSpeed
+        }
+        return t
+    }
+
+    var body: some View {
+        let totals = computeTotals()
+
+        Section("Summary") {
+            LabeledContent("Transfers", value: totals.count.formatted())
+            LabeledContent("Selected Size", value: TRFormat.bytes(totals.size))
+            LabeledContent("Downloaded", value: TRFormat.bytes(totals.downloaded))
+            LabeledContent("Uploaded", value: TRFormat.bytes(totals.uploaded))
+            LabeledContent("Combined Ratio", value: TRFormat.ratio(totals.ratio))
+            if totals.downSpeed > 0 || totals.upSpeed > 0 {
+                LabeledContent("Current Speed", value: "↓ \(TRFormat.compactSpeed(totals.downSpeed)) · ↑ \(TRFormat.compactSpeed(totals.upSpeed))")
             }
         }
     }

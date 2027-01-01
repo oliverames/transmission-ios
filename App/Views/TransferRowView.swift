@@ -1,11 +1,26 @@
 import SwiftUI
 
-struct TransferRowView: View {
+struct TransferRowView: View, Equatable {
     let item: TorrentItem
     let isSelected: Bool
+    let group: TransferGroup?
+    let rowStyle: TransferRowStyle
+    let listBarStyle: ListBarStyle
+    let pieces: [Float]
+    let availability: [Int8]
+    let onTogglePlayPause: () -> Void
 
-    @Environment(TransmissionStore.self) private var store
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.item == rhs.item
+            && lhs.isSelected == rhs.isSelected
+            && lhs.group == rhs.group
+            && lhs.rowStyle == rhs.rowStyle
+            && lhs.listBarStyle == rhs.listBarStyle
+            && lhs.pieces == rhs.pieces
+            && lhs.availability == rhs.availability
+    }
 
     var body: some View {
         // The standard card is unchanged; accessibility text sizes stack each line so nothing is cut off.
@@ -13,8 +28,7 @@ struct TransferRowView: View {
         let detailLayout = stacksDetails
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
             : AnyLayout(HStackLayout(spacing: 6))
-        let group = store.group(for: item)
-        let isCompact = store.rowStyle == .compact
+        let isCompact = rowStyle == .compact
 
         VStack(alignment: .leading, spacing: isCompact ? 6 : 9) {
             if stacksDetails {
@@ -33,17 +47,19 @@ struct TransferRowView: View {
                 }
             }
 
-            if store.listBarStyle == .pieces && item.hasMetadata {
+            if listBarStyle == .pieces && item.hasMetadata {
                 MiniPiecesBarView(
-                    completeness: store.listPieces[item.id]?.cells ?? [],
+                    completeness: pieces,
                     tintColor: item.barColor
                 )
+                .equatable()
                 .frame(height: isCompact ? 6 : 9)
-            } else if store.listBarStyle == .availability && item.hasMetadata {
+            } else if listBarStyle == .availability && item.hasMetadata {
                 MiniAvailabilityBarView(
-                    availability: store.listAvailability[item.id]?.cells ?? [],
+                    availability: availability,
                     tintColor: item.barColor
                 )
+                .equatable()
                 .frame(height: isCompact ? 6 : 9)
             } else {
                 TransmissionProgressBar(
@@ -186,7 +202,7 @@ struct TransferRowView: View {
     private var playPauseButton: some View {
         Button {
             withAnimation(.snappy) {
-                store.togglePlayPause(item)
+                onTogglePlayPause()
             }
         } label: {
             Image(systemName: item.status.isActive ? "pause.fill" : "play.fill")

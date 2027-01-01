@@ -129,6 +129,7 @@ private struct TransferCommands: Commands {
     /// The checked transfers while selecting several, else the open one.
     private var selected: [TorrentItem] {
         let ids = checkedIDs ?? store.selectedTorrentID.map { [$0] } ?? []
+        guard !ids.isEmpty else { return [] }
         return store.torrents.filter { ids.contains($0.id) }
     }
 

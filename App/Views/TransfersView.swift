@@ -12,6 +12,7 @@ struct TransfersView: View {
     @State private var isSelecting = false
     @State private var selectedIDs: Set<Int> = []
     @State private var pendingRemoval: RemovalRequest? = nil
+    @State private var removalTask: Task<Void, Never>? = nil
     @State private var pendingRename: RenameRequest? = nil
     @State private var isConfirmingCleanup = false
     @State private var isShowingBatchInspector = false
@@ -159,7 +160,7 @@ struct TransfersView: View {
                     } label: {
                         Label("Remove All Completed From List…", systemImage: "checkmark.circle.badge.xmark")
                     }
-                    .disabled(store.completedTransfers.isEmpty)
+                    .disabled(store.counts.completedRemovable == 0)
 
                     Divider()
 
@@ -212,7 +213,7 @@ struct TransfersView: View {
                 FilePreview(url: previewedURL).ignoresSafeArea()
             }
         }
-        .alert("Remove \(store.completedTransfers.count) completed transfers from the list?", isPresented: $isConfirmingCleanup) {
+        .alert("Remove \(store.counts.completedRemovable) completed transfers from the list?", isPresented: $isConfirmingCleanup) {
             Button("Remove From List") { removeAllCompleted() }
             Button("Remove and Don't Ask Again") {
                 store.suppressAlert(.removeCompleted)
@@ -221,6 +222,20 @@ struct TransfersView: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("Their files stay where they are. Transfers that are still seeding stay in the list.")
+        }
+        .onChange(of: store.torrents.map(\.id)) { _, liveIDs in
+            guard isSelecting else { return }
+            let liveSet = Set(liveIDs)
+            if liveSet.isEmpty {
+                setSelecting(false)
+            } else {
+                selectedIDs.formIntersection(liveSet)
+            }
+        }
+        .onDisappear {
+            removalTask?.cancel()
+            removalTask = nil
+            pendingRemoval = nil
         }
     }
 
@@ -251,6 +266,9 @@ struct TransfersView: View {
     }
 
     private func setSelecting(_ selecting: Bool) {
+        removalTask?.cancel()
+        removalTask = nil
+        pendingRemoval = nil
         withAnimation(.snappy) {
             isSelecting = selecting
             if !selecting { selectedIDs.removeAll() }
@@ -413,7 +431,7 @@ struct TransfersView: View {
                         .padding(.top, 48)
                     } else if store.useGroupsInList {
                         LazyVStack(spacing: 10) {
-                            ForEach(store.groupedFilteredTorrents) { section in
+                            ForEach(store.grouped(items)) { section in
                                 TransferGroupSectionHeader(
                                     section: section,
                                     isCollapsed: store.collapsedGroupSectionIDs.contains(section.id)
@@ -481,6 +499,20 @@ struct TransfersView: View {
     private func rowContainer(for item: TorrentItem) -> some View {
         let isHighlighted = highlightsSelection && store.selectedTorrentID == item.id
         let isMultiSelected = selectedIDs.contains(item.id)
+        let group = store.group(for: item)
+        let pieces = store.listBarStyle == .pieces ? (store.listPieces[item.id]?.cells ?? []) : []
+        let availability = store.listBarStyle == .availability ? (store.listAvailability[item.id]?.cells ?? []) : []
+        let row = TransferRowView(
+            item: item,
+            isSelected: isSelecting ? isMultiSelected : isHighlighted,
+            group: group,
+            rowStyle: store.rowStyle,
+            listBarStyle: store.listBarStyle,
+            pieces: pieces,
+            availability: availability,
+            onTogglePlayPause: { store.togglePlayPause(item) }
+        )
+        .equatable()
 
         if isSelecting {
             Button {
@@ -494,21 +526,21 @@ struct TransfersView: View {
                     Image(systemName: isMultiSelected ? "checkmark.circle.fill" : "circle")
                         .font(.title3)
                         .foregroundStyle(isMultiSelected ? Color.primary : .secondary)
-                    TransferRowView(item: item, isSelected: isMultiSelected)
+                    row
                 }
             }
             .buttonStyle(.plain)
-            .modifier(SpokenTransfer(item: item, group: store.group(for: item)?.name))
+            .modifier(SpokenTransfer(item: item, group: group?.name))
             .accessibilityRemoveTraits(isMultiSelected ? [] : .isSelected)
             .accessibilityAddTraits(isMultiSelected ? .isSelected : [])
         } else {
             Button {
                 store.selectedTorrentID = item.id
             } label: {
-                TransferRowView(item: item, isSelected: isHighlighted)
+                row
             }
             .buttonStyle(.plain)
-            .modifier(SpokenTransfer(item: item, group: store.group(for: item)?.name))
+            .modifier(SpokenTransfer(item: item, group: group?.name))
             .accessibilityAction(named: item.status.isActive ? "Pause" : "Resume") { store.togglePlayPause(item) }
             .accessibilityRemoveTraits(isHighlighted ? [] : .isSelected)
             .accessibilityAddTraits(isHighlighted ? .isSelected : [])
@@ -588,6 +620,7 @@ struct TransfersView: View {
     }
 
     private func askAboutRemoving(_ items: [TorrentItem], forcePrompt: Bool = false) {
+        guard !items.isEmpty else { return }
         guard forcePrompt || store.shouldPromptBeforeRemoving(items) else {
             withAnimation(.snappy) {
                 store.together {
@@ -597,7 +630,17 @@ struct TransfersView: View {
             }
             return
         }
-        Task { pendingRemoval = await store.removalRequest(for: items) }
+        let wasSelecting = isSelecting
+        removalTask?.cancel()
+        removalTask = Task {
+            let request = await store.removalRequest(for: items)
+            guard !Task.isCancelled, isSelecting == wasSelecting else { return }
+            if let request {
+                let liveIDs = Set(store.torrents.map(\.id))
+                guard request.ids.contains(where: { liveIDs.contains($0) }) else { return }
+                pendingRemoval = request
+            }
+        }
     }
 
     /// Only the row it is about shows the question.
@@ -793,16 +836,18 @@ struct TransfersView: View {
 private struct SpokenTransfer: ViewModifier {
     let item: TorrentItem
     let group: String?
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
 
     func body(content: Content) -> some View {
         content
             .accessibilityLabel(item.name)
-            .accessibilityValue(details.formatted(.list(type: .and, width: .narrow)))
+            .accessibilityValue(voiceOverEnabled ? details.formatted(.list(type: .and, width: .narrow)) : "")
     }
 
     private var details: [String] {
+        let status = item.statusLine
         let progress = TRFormat.percent(item.displayProgress)
-        var parts = item.statusLine.contains(progress) ? [item.statusLine] : [item.statusLine, progress]
+        var parts = status.contains(progress) ? [status] : [status, progress]
         if item.downloadSpeed > 0 { parts.append(String(localized: "Download speed \(TRFormat.compactSpeed(item.downloadSpeed))")) }
         if item.uploadSpeed > 0 { parts.append(String(localized: "Upload speed \(TRFormat.compactSpeed(item.uploadSpeed))")) }
         if let group { parts.append(String(localized: "Group: \(group)")) }

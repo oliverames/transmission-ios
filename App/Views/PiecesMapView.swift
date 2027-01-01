@@ -1,21 +1,22 @@
 import SwiftUI
 
 /// Horizontal Transmission Pieces Bar for the transfer list row.
-struct MiniPiecesBarView: View {
+struct MiniPiecesBarView: View, Equatable {
     let completeness: [Float]
     let tintColor: Color
 
     var body: some View {
         Canvas { context, size in
             let rect = CGRect(origin: .zero, size: size)
-            context.fill(Path(roundedRect: rect, cornerRadius: size.height / 2), with: .color(Color.primary.opacity(0.09)))
+            let capsule = Path(roundedRect: rect, cornerRadius: size.height / 2)
+            context.fill(capsule, with: .color(Color.primary.opacity(0.09)))
 
             guard !completeness.isEmpty else { return }
             let count = completeness.count
             let cellWidth = size.width / CGFloat(count)
-            let clipPath = Path(roundedRect: rect, cornerRadius: size.height / 2)
 
-            context.clip(to: clipPath)
+            context.clip(to: capsule)
+            var fullPath = Path()
             for idx in 0..<count {
                 let val = CGFloat(max(0, min(1, completeness[idx])))
                 guard val > 0.01 else { continue }
@@ -25,28 +26,37 @@ struct MiniPiecesBarView: View {
                     width: ceil(cellWidth),
                     height: size.height
                 )
-                context.fill(Path(cellRect), with: .color(tintColor.opacity(0.25 + 0.75 * val)))
+                if val >= 0.999 {
+                    fullPath.addRect(cellRect)
+                } else {
+                    context.fill(Path(cellRect), with: .color(tintColor.opacity(0.25 + 0.75 * val)))
+                }
+            }
+            if !fullPath.isEmpty {
+                context.fill(fullPath, with: .color(tintColor))
             }
         }
     }
 }
 
 /// Horizontal Transmission Availability Bar for the transfer list row (matching Mac View > Availability).
-struct MiniAvailabilityBarView: View {
+struct MiniAvailabilityBarView: View, Equatable {
     let availability: [Int8]
     let tintColor: Color
 
     var body: some View {
         Canvas { context, size in
             let rect = CGRect(origin: .zero, size: size)
-            context.fill(Path(roundedRect: rect, cornerRadius: size.height / 2), with: .color(Color.primary.opacity(0.09)))
+            let capsule = Path(roundedRect: rect, cornerRadius: size.height / 2)
+            context.fill(capsule, with: .color(Color.primary.opacity(0.09)))
 
             guard !availability.isEmpty else { return }
             let count = availability.count
             let cellWidth = size.width / CGFloat(count)
-            let clipPath = Path(roundedRect: rect, cornerRadius: size.height / 2)
 
-            context.clip(to: clipPath)
+            context.clip(to: capsule)
+            var havePath = Path()
+            var missingPath = Path()
             for idx in 0..<count {
                 let avail = availability[idx]
                 let cellRect = CGRect(
@@ -56,13 +66,19 @@ struct MiniAvailabilityBarView: View {
                     height: size.height
                 )
                 if avail == -1 {
-                    context.fill(Path(cellRect), with: .color(tintColor))
+                    havePath.addRect(cellRect)
                 } else if avail == 0 {
-                    context.fill(Path(cellRect), with: .color(TransmissionTheme.errorRed.opacity(0.65)))
+                    missingPath.addRect(cellRect)
                 } else {
                     let fraction = min(1.0, Double(avail) / 10.0)
                     context.fill(Path(cellRect), with: .color(TransmissionTheme.seedingGreen.opacity(0.25 + 0.65 * fraction)))
                 }
+            }
+            if !havePath.isEmpty {
+                context.fill(havePath, with: .color(tintColor))
+            }
+            if !missingPath.isEmpty {
+                context.fill(missingPath, with: .color(TransmissionTheme.errorRed.opacity(0.65)))
             }
         }
     }
@@ -93,9 +109,11 @@ struct PiecesMapView: View {
 
     @State private var previousCompleteness: [Float] = []
     @State private var blinkingIndices: Set<Int> = []
+    @State private var blinkTasks: [UUID: Task<Void, Never>] = [:]
 
     private let maxAcross = 18
     @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiatesWithoutColor
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -115,30 +133,75 @@ struct PiecesMapView: View {
                 let cellW = (size.width - gap * CGFloat(across - 1)) / CGFloat(across)
                 let cellH = (size.height - gap * CGFloat(rows - 1)) / CGFloat(rows)
 
-                for i in 0..<cellCount {
-                    let row = i / across
-                    let col = i % across
-                    let rect = CGRect(
-                        x: CGFloat(col) * (cellW + gap),
-                        y: CGFloat(row) * (cellH + gap),
-                        width: max(2, cellW),
-                        height: max(2, cellH)
-                    )
-                    let color = colorForCell(at: i)
-                    if differentiatesWithoutColor {
-                        draw(mark(at: i), in: rect, color: color, context: context)
-                    } else {
-                        context.fill(Path(roundedRect: rect, cornerRadius: 3), with: .color(color))
+                if differentiatesWithoutColor {
+                    for i in 0..<cellCount {
+                        let row = i / across
+                        let col = i % across
+                        let rect = CGRect(
+                            x: CGFloat(col) * (cellW + gap),
+                            y: CGFloat(row) * (cellH + gap),
+                            width: max(2, cellW),
+                            height: max(2, cellH)
+                        )
+                        draw(mark(at: i), in: rect, color: colorForCell(at: i), context: context)
                     }
+                } else {
+                    var havePath = Path()
+                    var missingPath = Path()
+                    var blinkPath = Path()
+                    for i in 0..<cellCount {
+                        let row = i / across
+                        let col = i % across
+                        let rect = CGRect(
+                            x: CGFloat(col) * (cellW + gap),
+                            y: CGFloat(row) * (cellH + gap),
+                            width: max(2, cellW),
+                            height: max(2, cellH)
+                        )
+                        let rounded = Path(roundedRect: rect, cornerRadius: 3)
+                        if blinkingIndices.contains(i) {
+                            blinkPath.addPath(rounded)
+                        } else if mode == .progress {
+                            let val = i < completeness.count ? Double(max(0, min(1, completeness[i]))) : 0
+                            if val >= 0.999 {
+                                havePath.addPath(rounded)
+                            } else if val <= 0.001 {
+                                missingPath.addPath(rounded)
+                            } else {
+                                context.fill(rounded, with: .color(TransmissionTheme.downloadingBlue.opacity(0.2 + 0.7 * val)))
+                            }
+                        } else {
+                            let avail = i < availability.count ? availability[i] : 0
+                            if avail == -1 {
+                                havePath.addPath(rounded)
+                            } else if avail == 0 {
+                                missingPath.addPath(rounded)
+                            } else {
+                                let fraction = min(1.0, Double(avail) / 10.0)
+                                context.fill(rounded, with: .color(TransmissionTheme.seedingGreen.opacity(0.25 + 0.75 * fraction)))
+                            }
+                        }
+                    }
+                    if !missingPath.isEmpty { context.fill(missingPath, with: .color(Color.primary.opacity(0.08))) }
+                    if !havePath.isEmpty { context.fill(havePath, with: .color(TransmissionTheme.downloadingBlue)) }
+                    if !blinkPath.isEmpty { context.fill(blinkPath, with: .color(TransmissionTheme.pieceBlinkOrange)) }
                 }
             }
             .accessibilityElement()
             .accessibilityLabel(mode == .progress ? "Pieces map, progress" : "Pieces map, availability")
-            .accessibilityValue(accessibilitySummary)
+            .accessibilityValue(voiceOverEnabled ? accessibilitySummary : "")
             .aspectRatio(CGFloat(across) / CGFloat(rows), contentMode: .fit)
             .frame(maxWidth: .infinity, maxHeight: 340)
             .padding(10)
             .background(Color(.tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .onAppear {
+                if previousCompleteness.isEmpty { previousCompleteness = completeness }
+            }
+            .onDisappear {
+                blinkTasks.values.forEach { $0.cancel() }
+                blinkTasks.removeAll()
+                blinkingIndices.removeAll()
+            }
             .onChange(of: completeness) { _, newValue in
                 detectBlinks(newValue)
             }
@@ -224,8 +287,11 @@ struct PiecesMapView: View {
         previousCompleteness = newValues
         guard !newlyDone.isEmpty else { return }
         blinkingIndices.formUnion(newlyDone)
-        Task {
+        let id = UUID()
+        blinkTasks[id] = Task {
+            defer { blinkTasks[id] = nil }
             try? await Task.sleep(for: .milliseconds(600))
+            guard !Task.isCancelled else { return }
             blinkingIndices.subtract(newlyDone)
         }
     }

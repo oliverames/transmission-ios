@@ -2,11 +2,27 @@ import Charts
 import SwiftUI
 
 /// Download and upload over the last minutes. The upload line is dashed, so color is not the only difference.
-struct SpeedChart: View {
+struct SpeedChart: View, Equatable {
     let samples: [SpeedSample]
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.samples == rhs.samples
+    }
+
+    private func peaks() -> (down: UInt64, up: UInt64) {
+        var peakDown: UInt64 = 0
+        var peakUp: UInt64 = 0
+        for sample in samples {
+            if sample.downloadBytesPerSec > peakDown { peakDown = sample.downloadBytesPerSec }
+            if sample.uploadBytesPerSec > peakUp { peakUp = sample.uploadBytesPerSec }
+        }
+        return (peakDown, peakUp)
+    }
 
     var body: some View {
-        let peak = samples.map { max($0.downloadBytesPerSec, $0.uploadBytesPerSec) }.max() ?? 0
+        let (peakDown, peakUp) = peaks()
+        let peak = max(peakDown, peakUp)
         // Below a megabyte per second, a scale in MB/s would only show 0.0.
         let (unit, unitName) = peak >= 1_000_000 ? (1_000_000.0, "MB/s") : (1_000.0, "KB/s")
 
@@ -21,19 +37,21 @@ struct SpeedChart: View {
         // Hundreds of points are no use to hear one by one.
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Speed graph")
-        .accessibilityValue(summary)
+        .accessibilityValue(voiceOverEnabled ? summary(peakDown: peakDown, peakUp: peakUp) : "")
     }
 
     @ChartContentBuilder
     private func series(
         _ speed: KeyPath<SpeedSample, UInt64>, name: String, unit: Double, color: Color, dash: [CGFloat]
     ) -> some ChartContent {
+        let fill = LinearGradient(colors: [color.opacity(0.22), color.opacity(0.02)], startPoint: .top, endPoint: .bottom)
+        let stroke = StrokeStyle(lineWidth: 2, lineCap: .round, dash: dash)
         ForEach(samples) { sample in
             AreaMark(
                 x: .value("Time", sample.timestamp), y: .value(name, Double(sample[keyPath: speed]) / unit),
                 series: .value("Series", "\(name) area"), stacking: .unstacked
             )
-            .foregroundStyle(LinearGradient(colors: [color.opacity(0.22), color.opacity(0.02)], startPoint: .top, endPoint: .bottom))
+            .foregroundStyle(fill)
             .interpolationMethod(.monotone)
 
             LineMark(
@@ -41,17 +59,17 @@ struct SpeedChart: View {
                 series: .value("Series", name)
             )
             .foregroundStyle(color)
-            .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, dash: dash))
+            .lineStyle(stroke)
             .interpolationMethod(.monotone)
         }
     }
 
-    private var summary: String {
-        func now(_ speed: KeyPath<SpeedSample, UInt64>) -> String { TRFormat.speed(samples.last?[keyPath: speed] ?? 0) }
-        func peak(_ speed: KeyPath<SpeedSample, UInt64>) -> String { TRFormat.speed(samples.map { $0[keyPath: speed] }.max() ?? 0) }
+    private func summary(peakDown: UInt64, peakUp: UInt64) -> String {
+        let downNow = TRFormat.speed(samples.last?.downloadBytesPerSec ?? 0)
+        let upNow = TRFormat.speed(samples.last?.uploadBytesPerSec ?? 0)
         return String(localized: """
-            Download \(now(\.downloadBytesPerSec)), highest \(peak(\.downloadBytesPerSec)). \
-            Upload \(now(\.uploadBytesPerSec)), highest \(peak(\.uploadBytesPerSec)).
+            Download \(downNow), highest \(TRFormat.speed(peakDown)). \
+            Upload \(upNow), highest \(TRFormat.speed(peakUp)).
             """, comment: "Read aloud for the speed graph: the speed now and the highest one shown.")
     }
 }

@@ -20,10 +20,15 @@ struct SegmentedChoice<Value: Hashable>: UIViewRepresentable {
     }
 
     func updateUIView(_ control: UISegmentedControl, context: Context) {
-        context.coordinator.onChange = { selection = options[$0] }
-        // Reads the text size, so the control updates with it.
-        _ = context.environment.dynamicTypeSize
-        control.setTitleTextAttributes([.font: UIFont.preferredFont(forTextStyle: .footnote)], for: .normal)
+        context.coordinator.onChange = { index in
+            guard options.indices.contains(index) else { return }
+            selection = options[index]
+        }
+        let typeSize = context.environment.dynamicTypeSize
+        if context.coordinator.lastDynamicTypeSize != typeSize {
+            context.coordinator.lastDynamicTypeSize = typeSize
+            control.setTitleTextAttributes([.font: UIFont.preferredFont(forTextStyle: .footnote)], for: .normal)
+        }
         let index = options.firstIndex(of: selection) ?? UISegmentedControl.noSegment
         if control.selectedSegmentIndex != index { control.selectedSegmentIndex = index }
     }
@@ -37,6 +42,7 @@ struct SegmentedChoice<Value: Hashable>: UIViewRepresentable {
     @MainActor
     final class Coordinator: NSObject {
         var onChange: (Int) -> Void = { _ in }
+        var lastDynamicTypeSize: DynamicTypeSize?
 
         @objc func changed(_ control: UISegmentedControl) {
             onChange(control.selectedSegmentIndex)

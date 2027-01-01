@@ -52,12 +52,12 @@ extension View {
 enum TRFormat {
     static func bytes(_ value: UInt64) -> String {
         guard value > 0 else { return String(localized: "0 KB") }
-        return ByteCountFormatter.string(fromByteCount: Int64(min(value, UInt64(Int64.max))), countStyle: .file)
+        return Int64(min(value, UInt64(Int64.max))).formatted(.byteCount(style: .file))
     }
 
     /// Piece sizes are powers of two, so 65,536 bytes reads as 64 KB and not 66 KB.
     static func pieceSize(_ value: UInt32) -> String {
-        ByteCountFormatter.string(fromByteCount: Int64(value), countStyle: .memory)
+        Int64(value).formatted(.byteCount(style: .memory))
     }
 
     static func speed(_ bytesPerSec: UInt64) -> String {

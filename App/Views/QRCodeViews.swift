@@ -7,12 +7,13 @@ struct QRCodeSheet: View {
     let code: QRCode
 
     @Environment(\.dismiss) private var dismiss
+    @State private var renderedImage: UIImage?
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 20) {
-                    if let image = code.image {
+                    if let image = renderedImage {
                         Image(uiImage: image)
                             .interpolation(.none)
                             .resizable()
@@ -52,6 +53,9 @@ struct QRCodeSheet: View {
                         .tint(TransmissionTheme.glassTint)
                 }
             }
+            .onAppear {
+                if renderedImage == nil { renderedImage = code.image }
+            }
         }
     }
 }
@@ -63,17 +67,29 @@ struct ScanCodeButton: View {
     let onRefused: () -> Void
 
     @State private var isScanning = false
+    @State private var scannedAddress: String?
 
     var body: some View {
         // The simulator and Macs have no scanner.
         if DataScannerViewController.isSupported {
             Button("Scan QR Code", systemImage: "qrcode.viewfinder") {
                 Task {
-                    if await AVCaptureDevice.requestAccess(for: .video) { isScanning = true } else { onRefused() }
+                    if await AVCaptureDevice.requestAccess(for: .video), DataScannerViewController.isAvailable {
+                        isScanning = true
+                    } else {
+                        onRefused()
+                    }
                 }
             }
-            .sheet(isPresented: $isScanning) {
-                ScanCodeSheet(onFound: onFound)
+            .sheet(isPresented: $isScanning, onDismiss: {
+                if let address = scannedAddress {
+                    scannedAddress = nil
+                    onFound(address)
+                }
+            }) {
+                ScanCodeSheet { address in
+                    scannedAddress = address
+                }
             }
         }
     }
@@ -91,8 +107,10 @@ private struct ScanCodeSheet: View {
                 if let address = QRCode.address(in: text) {
                     onFound(address)
                     dismiss()
+                    return true
                 } else {
                     isSomethingElse = true
+                    return false
                 }
             }
             .ignoresSafeArea()
@@ -120,7 +138,8 @@ private struct ScanCodeSheet: View {
 }
 
 private struct CodeScanner: UIViewControllerRepresentable {
-    let onCode: (String) -> Void
+    /// Returns `true` when the scanned code was accepted and scanning should stop.
+    let onCode: (String) -> Bool
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -132,7 +151,7 @@ private struct CodeScanner: UIViewControllerRepresentable {
 
     func updateUIViewController(_ scanner: DataScannerViewController, context: Context) {
         context.coordinator.onCode = onCode
-        if !scanner.isScanning { try? scanner.startScanning() }
+        if !context.coordinator.hasFound, !scanner.isScanning { try? scanner.startScanning() }
     }
 
     static func dismantleUIViewController(_ scanner: DataScannerViewController, coordinator: Coordinator) {
@@ -141,11 +160,17 @@ private struct CodeScanner: UIViewControllerRepresentable {
 
     @MainActor
     final class Coordinator: NSObject, DataScannerViewControllerDelegate {
-        var onCode: (String) -> Void = { _ in }
+        var onCode: (String) -> Bool = { _ in false }
+        var hasFound = false
 
         func dataScanner(_ dataScanner: DataScannerViewController, didAdd addedItems: [RecognizedItem], allItems: [RecognizedItem]) {
+            guard !hasFound else { return }
             for case .barcode(let code) in addedItems {
-                if let text = code.payloadStringValue { onCode(text) }
+                if let text = code.payloadStringValue, onCode(text) {
+                    hasFound = true
+                    dataScanner.stopScanning()
+                    return
+                }
             }
         }
     }

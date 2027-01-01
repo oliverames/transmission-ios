@@ -49,6 +49,10 @@ struct TorrentInspectorView: View {
     @State private var pendingRename: RenameRequest? = nil
     @State private var fileFilter = ""
     @State private var collapsedFolders: Set<String> = []
+    @State private var cachedShownFiles: [TorrentFileItem] = []
+    @State private var cachedFileTree: [FileTreeNode] = []
+    @State private var cachedFileRows: [FileTreeRow] = []
+    @State private var removalTask: Task<Void, Never>? = nil
     @State private var previewedFile: PreviewedFile?
     @State private var unshownFile: PreviewedFile?
     @State private var fileForOtherApp: TorrentFileItem?
@@ -59,18 +63,31 @@ struct TorrentInspectorView: View {
     private var request: TransferDetails.Request {
         .init(
             transferID: torrentID, tab: store.inspectorTab, pieces: showsPiecesMap ? piecesMode : nil,
-            fileFilter: fileFilter, changeCount: store.changeCount, isOnScreen: scenePhase != .background
+            changeCount: store.changeCount, isOnScreen: scenePhase != .background
         )
     }
 
     /// Reads the open section now, after every command, and then as often as it can change.
     private func readDetails() async {
+        guard request.isOnScreen, request.tab != .options else { return }
         while request.isOnScreen, !Task.isCancelled {
             let new = await store.details(request)
             guard !Task.isCancelled else { return }
-            if let new, new != details { details = new }
+            if let new, new != details {
+                details = new
+                if let files = new.files {
+                    rebuildFileCache(from: files)
+                }
+            }
             try? await Task.sleep(for: .seconds(item?.status.isActive == true ? (store.isServer ? 2 : 1) : 5))
         }
+    }
+
+    private func rebuildFileCache(from files: TransferDetails.Files) {
+        let result = files.filtered(fileFilter)
+        cachedShownFiles = result.shown
+        cachedFileTree = result.tree
+        cachedFileRows = result.tree.rows(collapsed: collapsedFolders)
     }
 
     private var item: TorrentItem? {
@@ -128,13 +145,23 @@ struct TorrentInspectorView: View {
                             rename: { pendingRename = RenameRequest($0) },
                             remove: { target in
                                 if store.shouldPromptBeforeRemoving([target]) {
-                                    Task { pendingRemoval = await store.removalRequest(for: [target]) }
+                                    removalTask?.cancel()
+                                    removalTask = Task {
+                                        let req = await store.removalRequest(for: [target])
+                                        guard !Task.isCancelled else { return }
+                                        pendingRemoval = req
+                                    }
                                 } else {
                                     withAnimation(.snappy) { store.removeTorrent(target.id, deleteLocalData: false) }
                                 }
                             },
                             removeWithPrompt: { target in
-                                Task { pendingRemoval = await store.removalRequest(for: [target]) }
+                                removalTask?.cancel()
+                                removalTask = Task {
+                                    let req = await store.removalRequest(for: [target])
+                                    guard !Task.isCancelled else { return }
+                                    pendingRemoval = req
+                                }
                             },
                             quickLook: { target in
                                 Task { await previewTransfer(target) }
@@ -211,6 +238,17 @@ struct TorrentInspectorView: View {
                 }
             }
             .task(id: request) { await readDetails() }
+            .onChange(of: fileFilter) {
+                if let files = details.files { rebuildFileCache(from: files) }
+            }
+            .onChange(of: collapsedFolders) {
+                cachedFileRows = cachedFileTree.rows(collapsed: collapsedFolders)
+            }
+            .onDisappear {
+                removalTask?.cancel()
+                removalTask = nil
+                pendingRemoval = nil
+            }
             .modifier(RenameAlert(request: $pendingRename))
             .fullScreenCover(item: $previewedFile, onDismiss: FilePreview.removeTextCopies) { file in
                 FilePreview(url: file.url).ignoresSafeArea()
@@ -571,22 +609,7 @@ struct TorrentInspectorView: View {
                 piecesCard(item)
             }
 
-            let samples = store.torrentSpeedHistory[item.id] ?? []
-            VStack(alignment: .leading, spacing: 10) {
-                SpeedChartHeader(title: "Transfer Speed")
-
-                if samples.count >= 2 {
-                    SpeedChart(samples: samples)
-                        .frame(height: 150)
-                } else {
-                    Text("The graph starts when data moves.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, minHeight: 80)
-                }
-            }
-            .padding(14)
-            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            TransferSpeedChartCard(torrentID: item.id)
 
             infoCard(title: "Progress & Integrity") {
                 InfoRow("State", item.status.label)
@@ -722,8 +745,9 @@ struct TorrentInspectorView: View {
     }
 
     private func filesList(_ item: TorrentItem, _ details: TransferDetails.Files) -> some View {
-        let (files, shown) = (details.all, details.shown)
-        let rows = details.tree.rows(collapsed: collapsedFolders)
+        let files = details.all
+        let shown = cachedShownFiles
+        let rows = cachedFileRows
         let size = shown.count == files.count ? item.totalSize : shown.reduce(0) { $0 + $1.length }
 
         return VStack(spacing: 12) {
@@ -964,60 +988,62 @@ struct TorrentInspectorView: View {
                             .foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     } else {
-                        ForEach(peers) { peer in
-                            VStack(alignment: .leading, spacing: 6) {
-                                HStack(spacing: 6) {
-                                    Text(verbatim: "\(peer.address):\(peer.port)")
-                                        .font(.system(.caption, design: .monospaced).weight(.semibold))
-                                    if peer.isEncrypted {
-                                        Image(systemName: "lock.fill")
+                        LazyVStack(alignment: .leading, spacing: 0) {
+                            ForEach(peers) { peer in
+                                VStack(alignment: .leading, spacing: 6) {
+                                    HStack(spacing: 6) {
+                                        Text(verbatim: "\(peer.address):\(peer.port)")
+                                            .font(.system(.caption, design: .monospaced).weight(.semibold))
+                                        if peer.isEncrypted {
+                                            Image(systemName: "lock.fill")
+                                                .font(.caption2)
+                                                .foregroundStyle(.secondary)
+                                        }
+                                        if peer.isUTP {
+                                            Text("µTP")
+                                                .font(.caption2.weight(.semibold))
+                                                .padding(.horizontal, 5)
+                                                .padding(.vertical, 1)
+                                                .background(Color.primary.opacity(0.08), in: Capsule())
+                                        }
+                                        Spacer()
+                                        Text(TRFormat.percent(peer.progress))
+                                            .font(.caption.monospacedDigit().weight(.semibold))
+                                    }
+
+                                    HStack {
+                                        Text(peer.clientName)
                                             .font(.caption2)
                                             .foregroundStyle(.secondary)
+                                            .lineLimit(1)
+                                        if !peer.flagString.isEmpty {
+                                            Text(peer.flagString)
+                                                .font(.system(.caption2, design: .monospaced))
+                                                .foregroundStyle(.secondary)
+                                        }
+                                        Spacer()
+                                        if peer.rateToClient > 0 {
+                                            Text(verbatim: "↓ \(TRFormat.compactSpeed(peer.rateToClient))")
+                                                .font(.caption2.monospacedDigit().weight(.semibold))
+                                                .foregroundStyle(TransmissionTheme.downloadingText)
+                                        }
+                                        if peer.rateToPeer > 0 {
+                                            Text(verbatim: "↑ \(TRFormat.compactSpeed(peer.rateToPeer))")
+                                                .font(.caption2.monospacedDigit().weight(.semibold))
+                                                .foregroundStyle(TransmissionTheme.seedingText)
+                                        }
                                     }
-                                    if peer.isUTP {
-                                        Text("µTP")
-                                            .font(.caption2.weight(.semibold))
-                                            .padding(.horizontal, 5)
-                                            .padding(.vertical, 1)
-                                            .background(Color.primary.opacity(0.08), in: Capsule())
-                                    }
-                                    Spacer()
-                                    Text(TRFormat.percent(peer.progress))
-                                        .font(.caption.monospacedDigit().weight(.semibold))
-                                }
 
-                                HStack {
-                                    Text(peer.clientName)
-                                        .font(.caption2)
-                                        .foregroundStyle(.secondary)
-                                        .lineLimit(1)
-                                    if !peer.flagString.isEmpty {
-                                        Text(peer.flagString)
-                                            .font(.system(.caption2, design: .monospaced))
-                                            .foregroundStyle(.secondary)
-                                    }
-                                    Spacer()
-                                    if peer.rateToClient > 0 {
-                                        Text(verbatim: "↓ \(TRFormat.compactSpeed(peer.rateToClient))")
-                                            .font(.caption2.monospacedDigit().weight(.semibold))
-                                            .foregroundStyle(TransmissionTheme.downloadingText)
-                                    }
-                                    if peer.rateToPeer > 0 {
-                                        Text(verbatim: "↑ \(TRFormat.compactSpeed(peer.rateToPeer))")
-                                            .font(.caption2.monospacedDigit().weight(.semibold))
-                                            .foregroundStyle(TransmissionTheme.seedingText)
-                                    }
+                                    TransmissionProgressBar(
+                                        progress: peer.progress,
+                                        color: peer.isSeed ? TransmissionTheme.seedingGreen : TransmissionTheme.downloadingBlue,
+                                        isCompact: true
+                                    )
                                 }
-
-                                TransmissionProgressBar(
-                                    progress: peer.progress,
-                                    color: peer.isSeed ? TransmissionTheme.seedingGreen : TransmissionTheme.downloadingBlue,
-                                    isCompact: true
-                                )
-                            }
-                            .padding(.vertical, 4)
-                            if peer.id != peers.last?.id {
-                                Divider()
+                                .padding(.vertical, 6)
+                                if peer.id != peers.last?.id {
+                                    Divider()
+                                }
                             }
                         }
                     }
@@ -1097,51 +1123,55 @@ struct TorrentInspectorView: View {
             if details.trackers?.isEmpty == true {
                 ContentUnavailableView("No Trackers", systemImage: "antenna.radiowaves.left.and.right.slash")
             } else {
-                ForEach(sortedTiers, id: \.self) { tier in
-                    infoCard(title: "Tier \(tier + 1)") {
-                        ForEach(grouped[tier] ?? []) { tracker in
-                            VStack(alignment: .leading, spacing: 5) {
-                                HStack {
-                                    Text(tracker.announceURL)
-                                        .font(.subheadline.weight(.semibold))
-                                        .lineLimit(3)
-                                    Spacer()
-                                    if tracker.isBackup {
-                                        Text("Backup")
-                                            .font(.caption2)
-                                            .padding(.horizontal, 6)
-                                            .padding(.vertical, 2)
-                                            .background(Color.primary.opacity(0.08), in: Capsule())
-                                    }
-                                }
+                LazyVStack(spacing: 12) {
+                    ForEach(sortedTiers, id: \.self) { tier in
+                        infoCard(title: "Tier \(tier + 1)") {
+                            LazyVStack(alignment: .leading, spacing: 0) {
+                                ForEach(grouped[tier] ?? []) { tracker in
+                                    VStack(alignment: .leading, spacing: 5) {
+                                        HStack {
+                                            Text(tracker.announceURL)
+                                                .font(.subheadline.weight(.semibold))
+                                                .lineLimit(3)
+                                            Spacer()
+                                            if tracker.isBackup {
+                                                Text("Backup")
+                                                    .font(.caption2)
+                                                    .padding(.horizontal, 6)
+                                                    .padding(.vertical, 2)
+                                                    .background(Color.primary.opacity(0.08), in: Capsule())
+                                            }
+                                        }
 
-                                Text(tracker.statusText)
-                                    .font(.caption)
-                                    .foregroundStyle(tracker.hasAnnounced && !tracker.lastAnnounceSucceeded ? TransmissionTheme.errorText : .secondary)
+                                        Text(tracker.statusText)
+                                            .font(.caption)
+                                            .foregroundStyle(tracker.hasAnnounced && !tracker.lastAnnounceSucceeded ? TransmissionTheme.errorText : .secondary)
 
-                                HStack(spacing: 14) {
-                                    if tracker.seederCount >= 0 {
-                                        Text("Seeders: \(tracker.seederCount)")
-                                    }
-                                    if tracker.leecherCount >= 0 {
-                                        Text("Leechers: \(tracker.leecherCount)")
-                                    }
-                                    if tracker.downloadCount >= 0 {
-                                        Text("Downloads: \(tracker.downloadCount)")
-                                    }
-                                }
-                                .font(.caption2.monospacedDigit())
-                                .foregroundStyle(.secondary)
-
-                                if let next = tracker.nextAnnounceTime, next > .now {
-                                    Text("Next announce \(next, style: .relative)")
-                                        .font(.caption2)
+                                        HStack(spacing: 14) {
+                                            if tracker.seederCount >= 0 {
+                                                Text("Seeders: \(tracker.seederCount)")
+                                            }
+                                            if tracker.leecherCount >= 0 {
+                                                Text("Leechers: \(tracker.leecherCount)")
+                                            }
+                                            if tracker.downloadCount >= 0 {
+                                                Text("Downloads: \(tracker.downloadCount)")
+                                            }
+                                        }
+                                        .font(.caption2.monospacedDigit())
                                         .foregroundStyle(.secondary)
+
+                                        if let next = tracker.nextAnnounceTime, next > .now {
+                                            Text("Next announce \(next, style: .relative)")
+                                                .font(.caption2)
+                                                .foregroundStyle(.secondary)
+                                        }
+                                    }
+                                    .padding(.vertical, 6)
+                                    if tracker.id != grouped[tier]?.last?.id {
+                                        Divider()
+                                    }
                                 }
-                            }
-                            .padding(.vertical, 4)
-                            if tracker.id != grouped[tier]?.last?.id {
-                                Divider()
                             }
                         }
                     }
@@ -1160,6 +1190,31 @@ struct TorrentInspectorView: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+}
+
+private struct TransferSpeedChartCard: View {
+    let torrentID: Int
+    @Environment(TransmissionStore.self) private var store
+
+    var body: some View {
+        let samples = store.torrentSpeedHistory[torrentID] ?? []
+        VStack(alignment: .leading, spacing: 10) {
+            SpeedChartHeader(title: "Transfer Speed")
+
+            if samples.count >= 2 {
+                SpeedChart(samples: samples)
+                    .equatable()
+                    .frame(height: 150)
+            } else {
+                Text("The graph starts when data moves.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, minHeight: 80)
+            }
+        }
+        .padding(14)
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 }
@@ -1293,6 +1348,8 @@ private struct FileNodeRow: View {
         FileCommands(
             name: node.name,
             path: node.fullPath,
+            fileIndexes: node.fileIndexes,
+            isFolder: node.isFolder,
             canChoose: canChoose,
             priority: node.priority,
             isFinished: node.progress >= 1,
@@ -1350,6 +1407,8 @@ private struct FileCommands: View, Equatable {
     let name: String
     /// Changes when a folder above the file is renamed, and the commands need the new one.
     let path: String
+    let fileIndexes: [Int]
+    let isFolder: Bool
     let canChoose: Bool
     let priority: TorrentPriorityLevel?
     let isFinished: Bool
@@ -1364,7 +1423,13 @@ private struct FileCommands: View, Equatable {
     let setPriority: (TorrentPriorityLevel) -> Void
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.path == rhs.path && lhs.canChoose == rhs.canChoose && lhs.priority == rhs.priority && lhs.isFinished == rhs.isFinished
+        lhs.path == rhs.path
+            && lhs.fileIndexes == rhs.fileIndexes
+            && lhs.isFolder == rhs.isFolder
+            && lhs.canChoose == rhs.canChoose
+            && lhs.priority == rhs.priority
+            && lhs.isFinished == rhs.isFinished
+            && lhs.isOnServer == rhs.isOnServer
     }
 
     var body: some View {

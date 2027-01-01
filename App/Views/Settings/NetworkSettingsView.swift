@@ -16,6 +16,7 @@ struct NetworkSettingsView: View {
                 } label: {
                     LabeledContent("Test Port") { portStatus }
                 }
+                .disabled(store.portCheckStatus == .checking)
                 Button("Randomize Port") { store.randomizePeerPort() }
                 Toggle("Randomize Port on Launch", isOn: $store.editableSettings.peerPortRandomOnStart)
             } header: {

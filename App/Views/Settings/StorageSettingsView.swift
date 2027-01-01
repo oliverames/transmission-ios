@@ -3,6 +3,7 @@ import SwiftUI
 struct StorageSettingsView: View {
     @Environment(TransmissionStore.self) private var store
     @State private var report: StorageReport?
+    @State private var freeSpace: UInt64?
     @State private var asksAbout: [StorageReport.Leftover] = []
     @State private var isDeleting = false
     @State private var failure: String?
@@ -13,7 +14,7 @@ struct StorageSettingsView: View {
                 size("Finished Transfers", report?.finished)
                 size("Unfinished Transfers", report?.unfinished)
                 size("Leftover Files", report?.leftoverSize)
-                LabeledContent("Free Space", value: store.downloadFolders.freeSpace.map(TRFormat.bytes) ?? "–")
+                LabeledContent("Free Space", value: freeSpace.map(TRFormat.bytes) ?? "–")
             } header: {
                 Text("On This Device")
             }
@@ -83,8 +84,14 @@ struct StorageSettingsView: View {
     }
 
     private func read() async {
+        let folders = store.downloadFolders
+        async let space = Task.detached(priority: .utility) { folders.freeSpace }.value
         let new = await store.storageReport()
-        if !Task.isCancelled { report = new }
+        let currentSpace = await space
+        if !Task.isCancelled {
+            report = new
+            freeSpace = currentSpace
+        }
     }
 
     private func delete(_ leftovers: [StorageReport.Leftover]) {

@@ -23,6 +23,7 @@ struct AddTorrentOptionsSheet: View {
     @State private var usesExistingFiles = false
     @State private var nameUse = TRNameUse.free
     @State private var newFolder: String?
+    @State private var hasInitialized = false
 
     /// The folder as the Files app shows it, with the group's own folder if it has one.
     private var keptIn: String {
@@ -33,6 +34,7 @@ struct AddTorrentOptionsSheet: View {
     }
 
     private func checkName() {
+        usesExistingFiles = false
         nameUse = store.useOfName(of: pending, groupID: selectedGroupID)
         newFolder = nameUse == .free ? nil : store.newFolder(for: pending, groupID: selectedGroupID)
     }
@@ -240,6 +242,8 @@ struct AddTorrentOptionsSheet: View {
                 }
             }
             .onAppear {
+                guard !hasInitialized else { return }
+                hasInitialized = true
                 freeSpace = store.isServer ? store.serverFreeSpace : store.downloadFolders.freeSpace
                 startImmediately = store.settings.startAddedTorrents
                 trashSource = store.trashSourceTorrentAfterAdd
@@ -340,7 +344,11 @@ struct AddLinkSheet: View {
             .sheetTitleBar()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel", systemImage: "xmark", role: .cancel) { dismiss() }
+                    Button("Cancel", systemImage: "xmark", role: .cancel) {
+                        found = nil
+                        loading?.cancel()
+                        dismiss()
+                    }
                         .tint(TransmissionTheme.glassTint)
                 }
                 ToolbarItem(placement: .confirmationAction) {
@@ -537,13 +545,19 @@ struct CreateTorrentSheet: View {
                 allowedContentTypes: [.item, .folder],
                 allowsMultipleSelection: false
             ) { result in
-                if case .success(let urls) = result, let picked = urls.first {
-                    sourceURL = picked
-                    createdTorrentURL = nil
-                    errorMessage = nil
+                switch result {
+                case .success(let urls):
+                    if let picked = urls.first {
+                        sourceURL = picked
+                        createdTorrentURL = nil
+                        errorMessage = nil
+                    }
+                case .failure(let error):
+                    errorMessage = error.localizedDescription
                 }
             }
             .fileDialogDefaultDirectory(URL(fileURLWithPath: store.downloadDirectory(forGroupID: nil), isDirectory: true))
+            .onDisappear { cancelCreation() }
         }
     }
 
@@ -582,6 +596,10 @@ struct CreateTorrentSheet: View {
                 }
             }
             let madeCopy = workingURL != sourceURL
+            guard !Task.isCancelled else {
+                if madeCopy { try? FileManager.default.removeItem(at: workingURL) }
+                return
+            }
 
             let outputURL = FileManager.default.temporaryDirectory
                 .appendingPathComponent("\(workingURL.lastPathComponent).torrent")
@@ -604,21 +622,27 @@ struct CreateTorrentSheet: View {
 
     /// Returns an error message, or nil when the .torrent file was written.
     private func createTorrent(from source: URL, to output: URL) async -> String? {
-        await withCheckedContinuation { continuation in
-            creatorHandle = TRSessionBridge.createTorrent(
-                fromPath: source.path,
-                outputPath: output.path,
-                trackers: parseTrackerTiers(trackersText),
-                comment: comment.isEmpty ? nil : comment,
-                source: sourceTag.isEmpty ? nil : sourceTag,
-                pieceSize: pieceSizeBytes,
-                isPrivate: isPrivate,
-                anonymize: anonymize
-            ) { progress in
-                creationProgress = progress
-            } completion: { success, message in
-                continuation.resume(returning: success ? nil : (message ?? String(localized: "Could not create torrent file.")))
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                let handle = TRSessionBridge.createTorrent(
+                    fromPath: source.path,
+                    outputPath: output.path,
+                    trackers: parseTrackerTiers(trackersText),
+                    comment: comment.isEmpty ? nil : comment,
+                    source: sourceTag.isEmpty ? nil : sourceTag,
+                    pieceSize: pieceSizeBytes,
+                    isPrivate: isPrivate,
+                    anonymize: anonymize
+                ) { progress in
+                    creationProgress = progress
+                } completion: { success, message in
+                    continuation.resume(returning: success ? nil : (message ?? String(localized: "Could not create torrent file.")))
+                }
+                creatorHandle = handle
+                if Task.isCancelled { handle.cancel() }
             }
+        } onCancel: {
+            Task { @MainActor in creatorHandle?.cancel() }
         }
     }
 
