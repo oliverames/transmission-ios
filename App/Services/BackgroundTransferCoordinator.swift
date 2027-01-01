@@ -180,11 +180,13 @@ final class BackgroundTransferCoordinator {
 
     func handleSceneDidEnterBackground(enabled: Bool, hasActiveTransfers: Bool, checksFeeds: Bool) {
         pause = nil
-        if checksFeeds { scheduleAppRefresh() }
-        guard enabled, hasActiveTransfers else { return }
+        let runsTransfers = enabled && hasActiveTransfers
+        if checksFeeds || runsTransfers {
+            Task { await scheduleAppRefresh() }
+        }
+        guard runsTransfers else { return }
 
-        scheduleBackgroundProcessing()
-        scheduleAppRefresh()
+        Task { await scheduleBackgroundProcessing() }
 
         if shortTime == nil {
             shortTime = BackgroundTime(name: "TransmissionTransfers") { [weak self] in self?.shortBackgroundTimeEnds() }
@@ -217,15 +219,15 @@ final class BackgroundTransferCoordinator {
         resetRefusals()
         store?.note(String(localized: "iOS gave background time"), about: "Background")
 
-        task.expirationHandler = { @Sendable [weak self] in
+        task.expirationHandler = { @Sendable [weak self, weak download] in
             Task { @MainActor in
-                guard let self, self.download === download else { return }
+                guard let self, let download, self.download === download else { return }
                 self.declinedDownloadIDs.formUnion(self.store?.torrents.map(\.id) ?? [])
                 self.retriesWhenActive = true
                 self.store?.note(String(localized: "iOS ended the background time"), about: "Background")
+                await self.scheduleBackgroundProcessing()
                 self.pauseInBackground(.endedBySystem)
                 self.backgroundStatusSummary = String(localized: "Ready (Standard)")
-                self.scheduleBackgroundProcessing()
             }
         }
 
@@ -242,10 +244,10 @@ final class BackgroundTransferCoordinator {
         store?.saveSessionState()
         let isInBackground = UIApplication.shared.applicationState == .background
         if isInBackground {
-            let backgroundTime = BackgroundTime(name: "ShowPause")
+            let backgroundTime = BackgroundTime(name: "ShowPause", endsEarly: false)
             pause = reason
             store?.syncLiveActivity()
-            store?.publishSnapshot()
+            store?.publishSnapshot(force: true)
             Task {
                 await store?.liveActivity.waitForUpdates()
                 backgroundTime.end()
@@ -287,23 +289,19 @@ final class BackgroundTransferCoordinator {
         BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: Self.processingTaskIdentifier)
     }
 
-    private func scheduleBackgroundProcessing() {
+    private func scheduleBackgroundProcessing() async {
         let request = BGProcessingTaskRequest(identifier: Self.processingTaskIdentifier)
         request.requiresNetworkConnectivity = true
         request.requiresExternalPower = false
         request.earliestBeginDate = Date(timeIntervalSinceNow: 60)
         lastScheduledAt = .now
-        Task {
-            try? await BGTaskScheduler.shared.submitTaskRequest(request)
-        }
+        try? await BGTaskScheduler.shared.submitTaskRequest(request)
     }
 
-    private func scheduleAppRefresh() {
+    private func scheduleAppRefresh() async {
         let request = BGAppRefreshTaskRequest(identifier: Self.refreshTaskIdentifier)
         request.earliestBeginDate = Date(timeIntervalSinceNow: 15 * 60)
-        Task {
-            try? await BGTaskScheduler.shared.submitTaskRequest(request)
-        }
+        try? await BGTaskScheduler.shared.submitTaskRequest(request)
     }
 
     private func handleAppRefresh(_ task: BGAppRefreshTask) async {
@@ -313,7 +311,7 @@ final class BackgroundTransferCoordinator {
         }
         store.refreshSnapshot()
         let runsTransfers = store.backgroundDownloadsEnabled && store.activeTorrentCount > 0
-        if runsTransfers || store.feeds.isInUse { scheduleAppRefresh() }
+        if runsTransfers || store.feeds.isInUse { await scheduleAppRefresh() }
         let work = Task { [weak self] in
             async let feeds: Void = store.checkFeedsIfDue()
             if runsTransfers { try? await Task.sleep(for: .seconds(20)) }
@@ -347,7 +345,7 @@ final class BackgroundTransferCoordinator {
 
         store?.saveSessionState()
         if let store, store.torrents.contains(where: { $0.status == .downloading }) {
-            scheduleBackgroundProcessing()
+            await scheduleBackgroundProcessing()
         }
         task.setTaskCompleted(success: !work.isCancelled)
     }

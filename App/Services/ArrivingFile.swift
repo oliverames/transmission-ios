@@ -17,6 +17,7 @@ final class ArrivingFile {
 
     private var lastRead = 0
     private var waiting: Set<Int> = []
+    private let reader = FileHandleReader()
 
     init(name: String, size: UInt64, url: @escaping () -> URL?, ready: @escaping (UInt64, UInt64, Bool) async -> Int64) {
         self.name = name
@@ -41,8 +42,9 @@ final class ArrivingFile {
             let count = await ready(offset, UInt64(limit), read == waiting.max())
             guard count >= 0 else { throw Gone() }
             if count > 0 {
-                if let url = url(), let data = await Self.bytes(of: url, at: offset, count: Int(count)), !data.isEmpty { return data }
+                if let url = url(), let data = await reader.read(from: url, at: offset, count: Int(count)), !data.isEmpty { return data }
                 // A finished file gets its final name, and can be moved, between the two questions.
+                await reader.close()
                 failures += 1
                 if failures > 10 { throw Gone() }
             }
@@ -50,12 +52,42 @@ final class ArrivingFile {
         }
     }
 
-    @concurrent
-    private static func bytes(of url: URL, at offset: UInt64, count: Int) async -> Data? {
-        guard let file = try? FileHandle(forReadingFrom: url) else { return nil }
-        defer { try? file.close() }
-        try? file.seek(toOffset: offset)
-        return try? file.read(upToCount: count)
+    private actor FileHandleReader {
+        private var currentURL: URL?
+        private var currentInode: Int?
+        private var handle: FileHandle?
+
+        deinit {
+            try? handle?.close()
+        }
+
+        func close() {
+            try? handle?.close()
+            handle = nil
+            currentURL = nil
+            currentInode = nil
+        }
+
+        func read(from url: URL, at offset: UInt64, count: Int) -> Data? {
+            let inode = (try? FileManager.default.attributesOfItem(atPath: url.path)[.systemFileNumber] as? Int)
+            if handle == nil || currentURL != url || currentInode != inode {
+                close()
+                guard let opened = try? FileHandle(forReadingFrom: url) else { return nil }
+                handle = opened
+                currentURL = url
+                currentInode = inode
+            }
+            guard let handle else { return nil }
+            guard (try? handle.seek(toOffset: offset)) != nil else {
+                close()
+                return nil
+            }
+            guard let data = try? handle.read(upToCount: count), !data.isEmpty else {
+                close()
+                return nil
+            }
+            return data
+        }
     }
 
     enum Playback {
@@ -70,8 +102,10 @@ final class ArrivingFile {
         let ending = (name as NSString).pathExtension.lowercased()
         if otherFormats.contains(ending) { return .elsewhere }
         guard let type = UTType(filenameExtension: ending), type.conforms(to: .audiovisualContent) else { return nil }
-        return AVURLAsset.audiovisualTypes().contains { $0.rawValue == type.identifier } ? .here : .elsewhere
+        return playableTypes.contains(type.identifier) ? .here : .elsewhere
     }
+
+    private nonisolated static let playableTypes: Set<String> = Set(AVURLAsset.audiovisualTypes().map(\.rawValue))
 
     /// iOS knows neither these nor, for some, that they are films or songs.
     private nonisolated static let otherFormats: Set<String> = [

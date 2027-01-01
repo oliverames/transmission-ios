@@ -79,9 +79,8 @@ struct StorageScan: Sendable {
     /// Deletes those that still nothing uses, and returns the names of any that are still there.
     @concurrent
     func delete(_ leftovers: [StorageReport.Leftover]) async -> [String] {
-        let current = Set(makeReport().leftovers.map(\.path))
         return leftovers.filter { leftover in
-            guard current.contains(leftover.path) else { return true }
+            guard isUnused(path: leftover.path) else { return true }
             do {
                 try FileManager.default.removeItem(at: root.appending(path: leftover.path))
                 return false
@@ -89,6 +88,37 @@ struct StorageScan: Sendable {
                 return true
             }
         }.map(\.name)
+    }
+
+    /// Checks whether `path` is still an unused leftover without measuring file sizes across Downloads.
+    private func isUnused(path: String) -> Bool {
+        guard !untouched.contains("") else { return false }
+        let parts = path.split(separator: "/").map(String.init)
+        guard !parts.isEmpty else { return false }
+        var running = ""
+        for (index, part) in parts.enumerated() {
+            let isLast = index == parts.count - 1
+            if part.hasPrefix("."), !(running.isEmpty && part == Self.incompleteFolder && !isLast) {
+                return false
+            }
+            running = running.isEmpty ? part : "\(running)/\(part)"
+            let key = Self.key(running)
+            if contents[key] != nil || untouched.contains(key) {
+                return false
+            }
+            if isLast {
+                let item = root.appending(path: path)
+                let isFolder = Self.isFolder(item)
+                if isFolder, part == Self.incompleteFolder || folders.contains(key) {
+                    return false
+                }
+                var st = stat()
+                return lstat(item.path, &st) == 0
+            } else if part != Self.incompleteFolder, !folders.contains(key) {
+                return false
+            }
+        }
+        return false
     }
 
     private func makeReport() -> StorageReport {
@@ -100,9 +130,11 @@ struct StorageScan: Sendable {
 
     /// - Parameter lists: Whether what nothing uses is a leftover here. Transfers count everywhere.
     private func visit(_ folder: String, lists: Bool, into report: inout StorageReport) {
+        guard !Task.isCancelled else { return }
         let url = folder.isEmpty ? root : root.appending(path: folder, directoryHint: .isDirectory)
         let names = (try? FileManager.default.contentsOfDirectory(atPath: url.path)) ?? []
         for name in names where !name.hasPrefix(".") || (folder.isEmpty && name == Self.incompleteFolder) {
+            if Task.isCancelled { return }
             let path = folder.isEmpty ? name : "\(folder)/\(name)"
             let item = root.appending(path: path)
             let isFolder = Self.isFolder(item)
@@ -131,7 +163,10 @@ struct StorageScan: Sendable {
         guard isFolder(url) else { return size(url) }
         guard let files = FileManager.default.enumerator(at: url, includingPropertiesForKeys: Array(keys)) else { return 0 }
         var total: UInt64 = 0
-        for case let file as URL in files { total += size(file) }
+        for case let file as URL in files {
+            if Task.isCancelled { return total }
+            total += size(file)
+        }
         return total
     }
 }

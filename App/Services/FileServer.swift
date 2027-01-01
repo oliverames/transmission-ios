@@ -30,7 +30,10 @@ enum OtherPlayer: String, CaseIterable, Identifiable {
 final class FileServer {
     static let shared = FileServer()
 
+    private nonisolated static let ioQueue = DispatchQueue(label: "org.transmissionbt.transmission.ios.fileserver", qos: .userInitiated)
+
     private var listener: NWListener?
+    private var listenerIsTerminal = false
     private var file: ArrivingFile?
     private var path = ""
     private var lastPort: NWEndpoint.Port?
@@ -94,20 +97,24 @@ final class FileServer {
     /// Opens the same port again. What is being sent goes on.
     func listenAgain() async throws {
         guard let old = listener, let port = old.port ?? lastPort else { return }
-        let ends = AsyncStream<Void> { continuation in
-            old.stateUpdateHandler = { state in
-                if case .cancelled = state { continuation.finish() }
+        if !listenerIsTerminal {
+            let ends = AsyncStream<Void> { continuation in
+                old.stateUpdateHandler = { state in
+                    if case .cancelled = state { continuation.finish() }
+                }
             }
+            old.cancel()
+            // One that failed may not say that it is cancelled.
+            let limit = Task { try? await Task.sleep(for: .seconds(1)) }
+            let end = Task {
+                for await _ in ends {}
+                limit.cancel()
+            }
+            await limit.value
+            end.cancel()
+        } else {
+            old.cancel()
         }
-        old.cancel()
-        // One that failed may not say that it is cancelled.
-        let limit = Task { try? await Task.sleep(for: .seconds(1)) }
-        let end = Task {
-            for await _ in ends {}
-            limit.cancel()
-        }
-        await limit.value
-        end.cancel()
         guard listener === old else { return }
         try await listen(on: port)
     }
@@ -118,18 +125,41 @@ final class FileServer {
         parameters.allowLocalEndpointReuse = true
         let listener = try NWListener(using: parameters)
         self.listener = listener
+        listenerIsTerminal = false
         listener.newConnectionHandler = { connection in
             MainActor.assumeIsolated { Self.shared.accept(connection, on: listener) }
         }
         let states = AsyncStream<NWListener.State> { continuation in
-            listener.stateUpdateHandler = { continuation.yield($0) }
+            listener.stateUpdateHandler = { state in
+                continuation.yield(state)
+            }
         }
         listener.start(queue: .main)
-        for await state in states {
-            if case .ready = state { break }
-            if case .failed(let error) = state { throw error }
-            if case .waiting(let error) = state { throw error }
-            if case .cancelled = state { throw CancellationError() }
+        do {
+            for await state in states {
+                if case .ready = state { break }
+                if case .failed(let error) = state { throw error }
+                if case .waiting(let error) = state { throw error }
+                if case .cancelled = state { throw CancellationError() }
+            }
+        } catch {
+            listener.cancel()
+            if self.listener === listener {
+                self.listener = nil
+                listenerIsTerminal = true
+            }
+            throw error
+        }
+        listener.stateUpdateHandler = { [weak self, weak listener] state in
+            MainActor.assumeIsolated {
+                guard let self, let listener, self.listener === listener else { return }
+                switch state {
+                case .failed, .cancelled:
+                    self.listenerIsTerminal = true
+                default:
+                    break
+                }
+            }
         }
         lastPort = listener.port
     }
@@ -137,6 +167,7 @@ final class FileServer {
     func stop() {
         listener?.cancel()
         listener = nil
+        listenerIsTerminal = true
         lastPort = nil
         file = nil
         player = nil
@@ -153,54 +184,70 @@ final class FileServer {
     private func accept(_ connection: NWConnection, on listener: NWListener) {
         guard listener === self.listener, let file else { return connection.cancel() }
         let key = ObjectIdentifier(connection)
-        connection.start(queue: .main)
-        let work = Task { [path] in
-            await Self.answer(connection, file: file, path: path) { [weak self] in
-                self?.servedAt = .now
-                self?.time?.served($0, of: file.size)
+        connection.start(queue: Self.ioQueue)
+        let work = Task.detached(priority: .userInitiated) { [path] in
+            await Self.answer(connection, file: file, path: path) { bytes in
+                Task { @MainActor in
+                    let server = Self.shared
+                    server.servedAt = .now
+                    server.time?.served(bytes, of: file.size)
+                }
             }
             connection.cancel()
-            connections[key] = nil
+            await MainActor.run {
+                Self.shared.connections[key] = nil
+            }
         }
         connections[key] = (connection, work)
     }
 
-    private static func answer(
-        _ connection: NWConnection, file: ArrivingFile, path: String, served: @escaping (UInt64) -> Void
+    private nonisolated static func answer(
+        _ connection: NWConnection, file: ArrivingFile, path: String, served: @escaping @Sendable (UInt64) -> Void
     ) async {
         guard let text = await head(of: connection), let request = FileRequest(text) else { return }
         guard request.path.hasPrefix(path) else {
             return await send("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", isLast: true, on: connection)
         }
-        guard let range = request.range(ofSize: file.size) else {
+        let fileSize = file.size
+        let fileName = file.name
+        guard let range = request.range(ofSize: fileSize) else {
             return await send(
-                "HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */\(file.size)\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                "HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */\(fileSize)\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
                 isLast: true, on: connection
             )
         }
-        let type = UTType(filenameExtension: (file.name as NSString).pathExtension)?.preferredMIMEType ?? "application/octet-stream"
+        let type = UTType(filenameExtension: (fileName as NSString).pathExtension)?.preferredMIMEType ?? "application/octet-stream"
         var head = "HTTP/1.1 \(request.rangeText == nil ? "200 OK" : "206 Partial Content")\r\nContent-Type: \(type)\r\n"
             + "Accept-Ranges: bytes\r\nContent-Length: \(range.count)\r\nConnection: close\r\n"
-        if request.rangeText != nil { head += "Content-Range: bytes \(range.lowerBound)-\(range.upperBound - 1)/\(file.size)\r\n" }
-        await send(head + "\r\n", isLast: request.isHead, on: connection)
-        guard !request.isHead else { return }
+        if request.rangeText != nil { head += "Content-Range: bytes \(range.lowerBound)-\(range.upperBound - 1)/\(fileSize)\r\n" }
+        await send(head + "\r\n", isLast: request.isHead || range.isEmpty, on: connection)
+        guard !request.isHead, !range.isEmpty else { return }
 
         // A player that goes elsewhere in the film closes the connection, perhaps while this waits for a piece.
-        let body = Task {
+        let body = Task.detached(priority: .userInitiated) {
             var offset = range.lowerBound
+            var unreported: UInt64 = 0
+            var lastReported = ContinuousClock.now
             while offset < range.upperBound {
                 let count = Int(min(512_000, range.upperBound - offset))
-                guard let data = try? await file.read(at: offset, upTo: count) else { return }
+                guard let data = try? await file.read(at: offset, upTo: count) else { break }
                 offset += UInt64(data.count)
-                guard await send(data, isLast: offset == range.upperBound, on: connection) else { return }
-                served(UInt64(data.count))
+                guard await send(data, isLast: offset == range.upperBound, on: connection) else { break }
+                unreported += UInt64(data.count)
+                let now = ContinuousClock.now
+                if now - lastReported >= .milliseconds(500) || offset == range.upperBound {
+                    served(unreported)
+                    unreported = 0
+                    lastReported = now
+                }
             }
+            if unreported > 0 { served(unreported) }
         }
         connection.receive(minimumIncompleteLength: 1, maximumLength: 1) { _, _, _, _ in body.cancel() }
         await withTaskCancellationHandler { await body.value } onCancel: { body.cancel() }
     }
 
-    private static func head(of connection: NWConnection) async -> String? {
+    private nonisolated static func head(of connection: NWConnection) async -> String? {
         var head = Data()
         while head.count < 16_384 {
             let part: Data? = await withCheckedContinuation { continuation in
@@ -213,13 +260,13 @@ final class FileServer {
         return nil
     }
 
-    private static func send(_ text: String, isLast: Bool, on connection: NWConnection) async {
+    private nonisolated static func send(_ text: String, isLast: Bool, on connection: NWConnection) async {
         _ = await send(Data(text.utf8), isLast: isLast, on: connection)
     }
 
     /// Returns once there is room for more, so a slow player doesn't fill the memory.
     /// Everything goes on one stream, because another message would wait for the first to end.
-    private static func send(_ data: Data, isLast: Bool, on connection: NWConnection) async -> Bool {
+    private nonisolated static func send(_ data: Data, isLast: Bool, on connection: NWConnection) async -> Bool {
         await withCheckedContinuation { continuation in
             connection.send(content: data, contentContext: .defaultStream, isComplete: isLast, completion: .contentProcessed { error in
                 continuation.resume(returning: error == nil)
@@ -248,10 +295,24 @@ struct FileRequest {
     /// What to send, or `nil` if the file has nothing of what was asked for.
     func range(ofSize size: UInt64) -> Range<UInt64>? {
         guard let rangeText else { return 0..<size }
-        guard rangeText.hasPrefix("bytes="), !rangeText.contains(",") else { return nil }
-        let ends = rangeText.dropFirst(6).split(separator: "-", omittingEmptySubsequences: false).map { UInt64($0) }
-        guard ends.count == 2 else { return nil }
-        switch (ends[0], ends[1]) {
+        guard rangeText.count >= 6, rangeText.prefix(6).lowercased() == "bytes=", !rangeText.contains(",") else { return nil }
+        let parts = rangeText.dropFirst(6).split(separator: "-", omittingEmptySubsequences: false)
+        guard parts.count == 2 else { return nil }
+        let start: UInt64?
+        if parts[0].isEmpty {
+            start = nil
+        } else {
+            guard let parsed = UInt64(parts[0]) else { return nil }
+            start = parsed
+        }
+        let end: UInt64?
+        if parts[1].isEmpty {
+            end = nil
+        } else {
+            guard let parsed = UInt64(parts[1]) else { return nil }
+            end = parsed
+        }
+        switch (start, end) {
         case let (start?, end?): return start < size && start <= end ? start..<min(end, size - 1) + 1 : nil
         case let (start?, nil): return start < size ? start..<size : nil
         case let (nil, last?): return last > 0 && size > 0 ? size - min(last, size)..<size : nil
@@ -274,6 +335,7 @@ private final class ServingTime {
     private var bytes = 0.0
     private var share = 0.0
     private var movedAt = Date.now
+    private var lastProgressUpdate = Date.distantPast
     private var watch: Task<Void, Never>?
 
     init(fileName: String, player: OtherPlayer, whenOver: @escaping () -> Void) {
@@ -286,10 +348,23 @@ private final class ServingTime {
                 self.begin(task)
             }
         }
-        guard registered else { return }
+        guard registered else {
+            end()
+            return
+        }
         let request = BGContinuedProcessingTaskRequest(identifier: identifier, title: title, subtitle: subtitle)
         request.strategy = .queue
-        Task { try? await BGTaskScheduler.shared.submitTaskRequest(request) }
+        let id = identifier
+        Task { [weak self] in
+            do {
+                try await BGTaskScheduler.shared.submitTaskRequest(request)
+                if self?.isEnded != false {
+                    BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: id)
+                }
+            } catch {
+                self?.end()
+            }
+        }
     }
 
     private func begin(_ task: BGContinuedProcessingTask) {
@@ -315,8 +390,12 @@ private final class ServingTime {
     func served(_ count: UInt64, of size: UInt64) {
         bytes += Double(count)
         share = bytes / (bytes + Double(max(size, 1)))
-        movedAt = .now
-        task?.progress.completedUnitCount = Int64(share * Double(BackgroundDownload.units))
+        let now = Date.now
+        movedAt = now
+        if now.timeIntervalSince(lastProgressUpdate) >= 0.5 {
+            lastProgressUpdate = now
+            task?.progress.completedUnitCount = Int64(share * Double(BackgroundDownload.units))
+        }
     }
 
     func end() {

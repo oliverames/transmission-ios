@@ -15,26 +15,58 @@ enum LogText {
     static func redacted(_ entries: [LogEntryItem], transferNames: [String]) -> String {
         // The engine names its own source files where a message is not about a transfer.
         let logged = entries.map(\.name).filter { !$0.isEmpty && !isOwnSource($0) }
+        var seen: Set<String> = []
         var names: [String] = []
-        for name in transferNames + logged where !name.isEmpty && !names.contains(name) { names.append(name) }
-        let aliases = names.enumerated().map { (name: $1, alias: "Transfer \($0 + 1)") }
-            // A name inside a longer one must not leave the rest of the longer one behind.
-            .sorted { $0.name.count > $1.name.count }
+        for name in transferNames + logged where !name.isEmpty && seen.insert(name).inserted {
+            names.append(name)
+        }
+        var aliasByName: [String: String] = [:]
+        aliasByName.reserveCapacity(names.count)
+        for (index, name) in names.enumerated() {
+            aliasByName[name] = "Transfer \(index + 1)"
+        }
+        // Longer names come first so a shorter name inside a longer one does not leave a tail behind.
+        let aliasPattern: NSRegularExpression? = {
+            guard !names.isEmpty else { return nil }
+            let escaped = names.sorted { $0.count > $1.count }.map(NSRegularExpression.escapedPattern(for:))
+            return try? NSRegularExpression(pattern: escaped.joined(separator: "|"))
+        }()
 
-        return entries.map { entry in
-            let isOwn = isOwnSource(entry.name)
-            var text = isOwn ? entry.message : line(entry)
+        func replaceAliases(in text: String) -> String {
+            guard let aliasPattern else { return text }
+            let ns = text as NSString
+            let matches = aliasPattern.matches(in: text, range: NSRange(location: 0, length: ns.length))
+            guard !matches.isEmpty else { return text }
+            let result = NSMutableString(string: text)
+            for match in matches.reversed() {
+                let matched = ns.substring(with: match.range)
+                if let alias = aliasByName[matched] {
+                    result.replaceCharacters(in: match.range, with: alias)
+                }
+            }
+            return result as String
+        }
+
+        func redactText(_ input: String) -> String {
+            var text = input
             // File paths go first, while the names in them are whole.
             text.replace(/'\/[^']*'/, with: "'[file]'")
-            for (name, alias) in aliases { text = text.replacingOccurrences(of: name, with: alias) }
+            text = replaceAliases(in: text)
             text.replace(/[A-Za-z][A-Za-z0-9+.-]*:\/\/[^\s'")]+/, with: "[address]")
             text.replace(/magnet:\S+/, with: "[magnet link]")
             text.replace(/\/(?:private\/)?var\/\S+/, with: "[file]")
-            text.replace(/\b[0-9A-Fa-f]{40}\b/, with: "[hash]")
+            text.replace(/\b[0-9A-Fa-f]{40}(?:[0-9A-Fa-f]{24})?\b/, with: "[hash]")
             text.replace(/\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?\b/, with: "[address]")
             text = redactingIPv6(in: text)
             text.replace(/\b[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+:\d+\b/, with: "[address]")
-            return isOwn ? line(LogEntryItem(level: entry.level, timestamp: entry.timestamp, name: entry.name, message: text)) : text
+            return text
+        }
+
+        return entries.map { entry in
+            let isOwn = isOwnSource(entry.name)
+            let name = isOwn || entry.name.isEmpty ? entry.name : (aliasByName[entry.name] ?? redactText(entry.name))
+            let message = redactText(entry.message)
+            return line(LogEntryItem(level: entry.level, timestamp: entry.timestamp, name: name, message: message))
         }.joined(separator: "\n")
     }
 
@@ -45,7 +77,7 @@ enum LogText {
 
     /// Times such as 22:15:03 look alike, so each candidate is checked as a real address.
     private static func redactingIPv6(in text: String) -> String {
-        text.replacing(/\[?[0-9A-Fa-f:]*:[0-9A-Fa-f:]*:[0-9A-Fa-f:.]*\]?(?::\d+)?/) { match in
+        text.replacing(/\[?[0-9A-Fa-f]{0,4}(?::[0-9A-Fa-f.]{0,15}){2,7}\]?(?::\d+)?/) { match in
             let candidate = String(match.output)
             let address = if candidate.hasPrefix("["), let end = candidate.firstIndex(of: "]") {
                 String(candidate[candidate.index(after: candidate.startIndex)..<end])

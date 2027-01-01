@@ -193,18 +193,26 @@ final class BackgroundTime {
     /// which happens on a busy device. Giving the time back first leaves the app suspended instead.
     private static let margin = 8.0
 
-    private var id = UIBackgroundTaskIdentifier.invalid
-    private var watch: Task<Void, Never>?
+    private nonisolated(unsafe) var id = UIBackgroundTaskIdentifier.invalid
+    private nonisolated(unsafe) var watch: Task<Void, Never>?
     private let whenOver: () -> Void
+    private var isActive = false
 
-    /// - Parameter whenOver: Called right before unfinished work loses its time.
-    init(name: String, whenOver: @escaping () -> Void = {}) {
+    /// - Parameters:
+    ///   - endsEarly: Whether to end before UIKit's final warning margin. Pass `false` for short finalization
+    ///     assertions started after remaining time is already below the margin.
+    ///   - whenOver: Called right before unfinished work loses its time.
+    init(name: String, endsEarly: Bool = true, whenOver: @escaping () -> Void = {}) {
         self.whenOver = whenOver
         id = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in self?.runOut() }
+        guard id != .invalid else { return }
+        isActive = true
+        guard endsEarly else { return }
         watch = Task { [weak self] in
             while !Task.isCancelled {
+                guard let self else { return }
                 if UIApplication.shared.backgroundTimeRemaining < Self.margin {
-                    self?.runOut()
+                    self.runOut()
                     return
                 }
                 try? await Task.sleep(for: .seconds(1))
@@ -212,14 +220,23 @@ final class BackgroundTime {
         }
     }
 
+    deinit {
+        watch?.cancel()
+        let taskID = id
+        if taskID != .invalid {
+            Task { @MainActor in UIApplication.shared.endBackgroundTask(taskID) }
+        }
+    }
+
     private func runOut() {
-        // Ending it already cancelled the watch.
-        guard watch != nil else { return }
+        guard isActive else { return }
+        isActive = false
         whenOver()
         end()
     }
 
     func end() {
+        isActive = false
         watch?.cancel()
         watch = nil
         guard id != .invalid else { return }

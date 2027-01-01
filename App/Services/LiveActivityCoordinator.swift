@@ -68,6 +68,8 @@ final class LiveActivityCoordinator {
     private static let summaryKey = "summary"
     /// Without news for this long, iOS has suspended the app, and the activity says so.
     private static let staleAfter: TimeInterval = 30
+    /// ActivityKit enforces a 4 KB JSON limit across attributes + content state.
+    private static let maxFieldCharacters = 200
 
     private struct Shown {
         var activityID: String
@@ -90,6 +92,9 @@ final class LiveActivityCoordinator {
     @ObservationIgnored private var limit = LiveActivityLimit()
     @ObservationIgnored private var nextRequest: Date = .distantPast
     @ObservationIgnored private var hasAdopted = false
+    @ObservationIgnored private var lastDismissalCheck = Date.distantPast
+    @ObservationIgnored private var lastAuthCheck = Date.distantPast
+    @ObservationIgnored private var cachedActivitiesEnabled: Bool?
     @ObservationIgnored private var pendingWork: Task<Void, Never>?
 
     /// Returns once iOS has every change made so far. A button's intent waits for this, because iOS can suspend the app
@@ -107,7 +112,14 @@ final class LiveActivityCoordinator {
     }
 
     var isSupportedBySystem: Bool {
-        ActivityAuthorizationInfo().areActivitiesEnabled
+        let now = Date.now
+        if let cached = cachedActivitiesEnabled, now.timeIntervalSince(lastAuthCheck) < 10 {
+            return cached
+        }
+        let enabled = ActivityAuthorizationInfo().areActivitiesEnabled
+        cachedActivitiesEnabled = enabled
+        lastAuthCheck = now
+        return enabled
     }
 
     func userDidStartTransfer(_ hash: String) {
@@ -169,11 +181,15 @@ final class LiveActivityCoordinator {
         }
     }
 
+    private static func capped(_ text: String) -> String {
+        text.count > maxFieldCharacters ? String(text.prefix(maxFieldCharacters - 1)) + "…" : text
+    }
+
     private func state(of item: TorrentItem, speedLimitsEnabled: Bool, isSuspended: Bool) -> State {
         let hasProgress = !item.phase.isSearching || item.displayProgress > 0
         return State(
-            name: item.name,
-            stateText: item.phase.label,
+            name: Self.capped(item.name),
+            stateText: Self.capped(item.phase.label),
             progress: hasProgress ? item.displayProgress : nil,
             isUploading: item.phase == .seeding,
             downloadSpeed: item.downloadSpeed,
@@ -211,7 +227,8 @@ final class LiveActivityCoordinator {
             let isPrompt = current.state.stateText != state.stateText || current.state.name != state.name
                 || current.state.isSuspended != state.isSuspended || current.state.speedLimitsEnabled != state.speedLimitsEnabled
             let age = now.timeIntervalSince(current.updatedAt)
-            guard isPrompt || (age >= 2 && current.state != state) || age >= Self.staleAfter / 2 else { return }
+            let minInterval: TimeInterval = UIApplication.shared.applicationState == .background ? 10 : 5
+            guard isPrompt || (age >= minInterval && current.state != state) || age >= Self.staleAfter / 2 else { return }
             current.state = state
             current.updatedAt = now
             shown[key] = current
@@ -229,7 +246,7 @@ final class LiveActivityCoordinator {
                 content: content(state, for: key, at: now)
             )
             shown[key] = Shown(activityID: activity.id, state: state, updatedAt: now)
-        } catch ActivityAuthorizationError.targetMaximumExceeded where shown.count > 1 {
+        } catch ActivityAuthorizationError.targetMaximumExceeded where shown.count >= 1 {
             // The next pass makes room for the summary.
             limit.lower(to: shown.count, at: now)
         } catch {
@@ -255,7 +272,7 @@ final class LiveActivityCoordinator {
             finished[hash] = FinishedResult(activityID: current.activityID, leavesAt: .now.addingTimeInterval(showsFor))
             finish(current, with: .finished, keepFor: showsFor)
         } else if item.hasFileError {
-            current.state.stateText = item.statusLine
+            current.state.stateText = Self.capped(item.statusLine)
             finish(current, with: .failed, keepFor: 30 * 60)
         } else if item.status == .stopped {
             finish(current, with: .paused, keepFor: 2 * 60)
@@ -299,15 +316,24 @@ final class LiveActivityCoordinator {
         for activity in Activity<TransferActivityAttributes>.activities {
             let key = activity.attributes.transferID ?? Self.summaryKey
             if activity.activityState == .ended, activity.content.state.ending == .finished {
-                finished[key] = FinishedResult(activityID: activity.id, leavesAt: .distantPast)
+                if shown[key] == nil {
+                    finished[key] = FinishedResult(activityID: activity.id, leavesAt: .distantPast)
+                }
+                continue
             }
-            guard activity.activityState == .active || activity.activityState == .stale else { continue }
+            guard activity.activityState == .active || activity.activityState == .stale || activity.activityState == .pending else { continue }
+            if let existing = shown[key] {
+                finish(existing, with: nil, keepFor: 0)
+            }
+            finished[key] = nil
             shown[key] = Shown(activityID: activity.id, state: activity.content.state, updatedAt: .distantPast)
         }
     }
 
     private func noteDismissals(at now: Date) {
         guard !shown.isEmpty || !finished.isEmpty else { return }
+        guard now.timeIntervalSince(lastDismissalCheck) >= 5 else { return }
+        lastDismissalCheck = now
         let states = Dictionary(Activity<TransferActivityAttributes>.activities.map { ($0.id, $0.activityState) }) { first, _ in first }
         // An ending still underway looks active. One that iOS has removed is dismissed or no longer listed.
         for (hash, result) in finished {

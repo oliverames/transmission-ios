@@ -78,13 +78,23 @@ struct DownloadFolders {
         return parts.dropFirst(rootParts.count).joined(separator: "/")
     }
 
-    /// Follows links in the part of the path that exists. `resolvingSymlinksInPath` stops at the first missing folder.
-    private static func realParts(_ url: URL) -> [String] {
+    /// Follows links in the part of the path that exists. `resolvingSymlinksInPath` stops at the first missing folder
+    /// and ignores broken symlinks, so dangling links are expanded manually.
+    private static func realParts(_ url: URL, depth: Int = 0) -> [String] {
         var existing = url.standardizedFileURL
         var missing: [String] = []
-        while existing.path != "/", !FileManager.default.fileExists(atPath: existing.path) {
+        var st = stat()
+        while existing.path != "/", lstat(existing.path, &st) != 0 {
             missing.insert(existing.lastPathComponent, at: 0)
             existing.deleteLastPathComponent()
+        }
+        if depth < 16, existing.path != "/", (st.st_mode & S_IFMT) == S_IFLNK,
+           !FileManager.default.fileExists(atPath: existing.path),
+           let target = try? FileManager.default.destinationOfSymbolicLink(atPath: existing.path) {
+            let resolved: URL = target.hasPrefix("/")
+                ? URL(filePath: target)
+                : existing.deletingLastPathComponent().appending(path: target)
+            return realParts(resolved, depth: depth + 1) + missing
         }
         let parts = existing.resolvingSymlinksInPath().pathComponents.filter { $0 != "/" }
         return (parts.first == "private" ? Array(parts.dropFirst()) : parts) + missing

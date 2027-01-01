@@ -123,6 +123,11 @@ struct FeedList: Codable, Equatable {
         for index in matches.indices where matches[index].isUnseen { matches[index].isUnseen = false }
     }
 
+    mutating func clearGroup(_ groupID: UUID) {
+        for index in rules.indices where rules[index].groupID == groupID { rules[index].groupID = nil }
+        for index in matches.indices where matches[index].groupID == groupID { matches[index].groupID = nil }
+    }
+
     /// Nobody added or dismissed these, so another rule or feed can bring them back.
     private mutating func forget(_ gone: [Match]) {
         let ids = Set(gone.map(\.id))
@@ -183,10 +188,15 @@ final class Feeds {
         }
         let content = try await load(address)
         try Task.checkCancellation()
+        guard !list.feeds.contains(where: { $0.address == address }) else {
+            throw AddProblem(errorDescription: String(localized: "This feed is already in the list."))
+        }
         let feed = FeedList.Feed(address: address, title: content.title.isEmpty ? url.host() ?? "" : content.title)
         contents[feed.id] = content
-        list.add(feed)
-        list.take(content, from: feed.id)
+        var updated = list
+        updated.add(feed)
+        updated.take(content, from: feed.id)
+        list = updated
     }
 
     func remove(feed id: UUID) {
@@ -195,9 +205,15 @@ final class Feeds {
     }
 
     func save(_ rule: FeedList.Rule) {
-        list.save(rule)
+        var updated = list
+        updated.save(rule)
         // What the feeds had a moment ago can match the new rule.
-        for (id, content) in contents { list.match(content, from: id) }
+        for (id, content) in contents { updated.match(content, from: id) }
+        list = updated
+    }
+
+    func clearGroup(_ groupID: UUID) {
+        list.clearGroup(groupID)
     }
 
     func remove(rule id: UUID) { list.remove(rule: id) }
@@ -228,16 +244,21 @@ final class Feeds {
                     do { return (feed.id, .success(try await load(feed.address))) } catch { return (feed.id, .failure(error)) }
                 }
             }
-            for await (id, result) in group {
+            var results: [(UUID, Result<FeedContent, any Error>)] = []
+            for await item in group { results.append(item) }
+            var updated = list
+            for (id, result) in results {
+                guard updated.feeds.contains(where: { $0.id == id }) else { continue }
                 switch result {
                 case .success(let content):
                     contents[id] = content
-                    new += list.take(content, from: id)
+                    new += updated.take(content, from: id)
                 case .failure(let error):
                     // iOS ended the background time, which says nothing about the feed.
-                    if !Task.isCancelled { list.fail(id, error.localizedDescription) }
+                    if !Task.isCancelled { updated.fail(id, error.localizedDescription) }
                 }
             }
+            list = updated
         }
         if !new.isEmpty { notify(about: new) }
     }

@@ -218,7 +218,7 @@ final class FilePlayer: NSObject, @MainActor AVPlayerViewControllerDelegate {
 /// Gives the player the bytes it asks for.
 @MainActor
 final class ArrivingFileLoader: NSObject, @MainActor AVAssetResourceLoaderDelegate {
-    private static let chunk = 1_000_000
+    private static let chunk = 512_000
 
     let asset: AVURLAsset
     /// Where the player asked for something and has not got it, the newest last. A read it gave up stays.
@@ -268,6 +268,9 @@ final class ArrivingFileLoader: NSObject, @MainActor AVAssetResourceLoaderDelega
                     try Task.checkCancellation()
                     wanted.respond(with: data)
                     offset += UInt64(data.count)
+                    if wanted.requestsAllDataToEndOfResource, offset < end {
+                        await Task.yield()
+                    }
                 }
                 places[read] = nil
                 request.finishLoading()

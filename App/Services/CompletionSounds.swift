@@ -45,11 +45,10 @@ enum CompletionSound: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// Plays a short preview when choosing a sound in Settings, without stopping music in another app.
+/// Plays a short preview when choosing a sound in Settings, without interrupting music or PiP playback.
 @MainActor
 final class SoundPreviewPlayer {
     static let shared = SoundPreviewPlayer()
-    private var player: AVAudioPlayer?
 
     func play(_ sound: CompletionSound) {
         guard sound != .none else { return }
@@ -65,9 +64,13 @@ final class SoundPreviewPlayer {
             AudioServicesPlaySystemSound(1007)
             return
         }
-        try? AVAudioSession.sharedInstance().setCategory(.ambient, mode: .default, options: [.mixWithOthers])
-        try? AVAudioSession.sharedInstance().setActive(true)
-        player = try? AVAudioPlayer(contentsOf: url)
-        player?.play()
+        var soundID: SystemSoundID = 0
+        if AudioServicesCreateSystemSoundID(url as CFURL, &soundID) == kAudioServicesNoError {
+            AudioServicesPlaySystemSoundWithCompletion(soundID) {
+                AudioServicesDisposeSystemSoundID(soundID)
+            }
+        } else {
+            AudioServicesPlaySystemSound(1007)
+        }
     }
 }

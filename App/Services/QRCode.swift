@@ -33,12 +33,14 @@ struct QRCode: Identifiable {
         return link
     }
 
+    private static let ciContext = CIContext()
+
     /// One pixel for each square, to be enlarged without smoothing.
     var image: UIImage? {
         let filter = CIFilter.qrCodeGenerator()
         filter.message = Data(link.utf8)
         filter.correctionLevel = "L"
-        guard let code = filter.outputImage, let picture = CIContext().createCGImage(code, from: code.extent) else { return nil }
+        guard let code = filter.outputImage, let picture = Self.ciContext.createCGImage(code, from: code.extent) else { return nil }
         return UIImage(cgImage: picture)
     }
 

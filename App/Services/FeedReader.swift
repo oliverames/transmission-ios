@@ -136,6 +136,17 @@ struct FeedContent: Sendable, Equatable {
             }
         }
 
+        private lazy var dateFormatters: [DateFormatter] = [
+            "EEE, d MMM yyyy HH:mm:ss zzz",
+            "d MMM yyyy HH:mm:ss zzz",
+            "yyyy-MM-dd'T'HH:mm:ss.SSSZZZZZ",
+        ].map { format in
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.dateFormat = format
+            return formatter
+        }
+
         private func finish() {
             defer { draft = nil }
             guard let draft, !draft.title.isEmpty else { return }
@@ -145,19 +156,17 @@ struct FeedContent: Sendable, Equatable {
                 ["magnet:?", "http://", "https://"].contains { address.lowercased().hasPrefix($0) }
             }) else { return }
             items.append(Item(
-                key: draft.id.isEmpty ? address : draft.id, title: draft.title, address: address, date: Self.date(draft.date)))
+                key: draft.id.isEmpty ? address : draft.id, title: draft.title, address: address, date: date(draft.date)))
         }
 
         private static func isTorrent(_ address: String) -> Bool {
             URL(string: address)?.path().lowercased().hasSuffix(".torrent") == true
         }
 
-        private static func date(_ text: String) -> Date? {
+        private func date(_ text: String) -> Date? {
+            guard !text.isEmpty else { return nil }
             if let date = try? Date(text, strategy: .iso8601) { return date }
-            let formatter = DateFormatter()
-            formatter.locale = Locale(identifier: "en_US_POSIX")
-            for format in ["EEE, d MMM yyyy HH:mm:ss zzz", "d MMM yyyy HH:mm:ss zzz", "yyyy-MM-dd'T'HH:mm:ss.SSSZZZZZ"] {
-                formatter.dateFormat = format
+            for formatter in dateFormatters {
                 if let date = formatter.date(from: text) { return date }
             }
             return nil
@@ -174,19 +183,8 @@ extension FeedContent {
         }
         do {
             let request = URLRequest(url: url, cachePolicy: .reloadRevalidatingCacheData, timeoutInterval: 20)
-            let (bytes, response) = try await URLSession.shared.bytes(for: request)
-            defer { bytes.task.cancel() }
-            if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
-                throw AddProblem(errorDescription: String(localized: "Server returned HTTP \(String(http.statusCode))."))
-            }
             let notAFeed = AddProblem(errorDescription: String(localized: "This address has no RSS or Atom feed."))
-            // Someone can paste the address of a whole film.
-            guard response.expectedContentLength <= Int64(largestFeed) else { throw notAFeed }
-            var data = Data()
-            for try await byte in bytes {
-                data.append(byte)
-                if data.count > largestFeed { throw notAFeed }
-            }
+            let data = try await BoundedDownload.fetch(request, limit: largestFeed, oversizeError: notAFeed)
             guard let content = FeedContent(data) else { throw notAFeed }
             return content
         } catch let error as URLError {

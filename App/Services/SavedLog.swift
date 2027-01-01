@@ -21,13 +21,16 @@ actor SavedLog {
     }
 
     func append(_ entries: [LogEntryItem]) {
+        guard !entries.isEmpty else { return }
+        let encoder = JSONEncoder()
         var data = Data()
         for entry in entries {
             let line = Line(time: entry.timestamp, level: entry.level.rawValue, name: entry.name, message: entry.message)
-            guard let encoded = try? JSONEncoder().encode(line) else { continue }
+            guard let encoded = try? encoder.encode(line) else { continue }
             data.append(encoded)
             data.append(UInt8(ascii: "\n"))
         }
+        guard !data.isEmpty else { return }
         let manager = FileManager.default
         let size = (try? manager.attributesOfItem(atPath: current.path)[.size] as? Int) ?? 0
         if size > 0, size + data.count > sizeLimit / 2 {
@@ -49,11 +52,19 @@ actor SavedLog {
     }
 
     func last(_ count: Int) -> [LogEntryItem] {
-        var lines: [Line] = []
-        for url in [previous, current] {
-            guard let data = try? Data(contentsOf: url) else { continue }
+        guard count > 0 else { return [] }
+        let decoder = JSONDecoder()
+        func decodeTail(of url: URL, limit: Int) -> [Line] {
+            guard limit > 0, let data = try? Data(contentsOf: url) else { return [] }
             // iOS can end the app in the middle of a line.
-            lines += data.split(separator: UInt8(ascii: "\n")).suffix(count).compactMap { try? JSONDecoder().decode(Line.self, from: $0) }
+            return data.split(separator: UInt8(ascii: "\n")).suffix(limit).compactMap { try? decoder.decode(Line.self, from: $0) }
+        }
+        let newest = decodeTail(of: current, limit: count)
+        let lines: [Line]
+        if newest.count >= count {
+            lines = newest
+        } else {
+            lines = decodeTail(of: previous, limit: count - newest.count) + newest
         }
         return lines.suffix(count).map {
             LogEntryItem(level: LogSeverity(rawValue: $0.level) ?? .info, timestamp: $0.time, name: $0.name, message: $0.message)

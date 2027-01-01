@@ -82,6 +82,8 @@ struct DownloadPulse {
 final class BackgroundDownload {
     /// Fine enough that even a slow download moves it every second.
     static let units: Int64 = 1_000_000_000_000
+    /// Keeps headroom below 1.0 while work is active so recheck or newly added downloads can still advance progress.
+    private static let maxActiveFraction = 0.9999
     /// Stands in for the size of a magnet link's details, and again for its files until their size is known.
     private static let detailsSize = 1_000_000.0
 
@@ -122,7 +124,7 @@ final class BackgroundDownload {
 
         // A magnet link has no size until its details arrive, and a new transfer adds to the total.
         if base.total == 0, total > 0 {
-            fraction = min(done / total, 1)
+            fraction = min(done / total, Self.maxActiveFraction)
             task.progress.completedUnitCount = Int64(fraction * Double(Self.units))
         }
         if total != base.total || done < base.done {
@@ -130,8 +132,9 @@ final class BackgroundDownload {
         }
         let left = base.total - base.done
         let new = left > 0 ? base.fraction + (1 - base.fraction) * (done - base.done) / left : fraction
-        if new > fraction {
-            fraction = min(new, 1)
+        let capped = min(new, Self.maxActiveFraction)
+        if capped > fraction {
+            fraction = capped
             let count = Int64(fraction * Double(Self.units))
             if count > task.progress.completedUnitCount {
                 task.progress.completedUnitCount = count
@@ -175,6 +178,8 @@ final class BackgroundDownload {
             task.updateTitle(String(localized: "Paused in the background"), subtitle: String(localized: "Open Transmission to continue"))
         } else if failed {
             task.updateTitle(String(localized: "Download Stopped"), subtitle: String(localized: "Open Transmission to see why"))
+        } else {
+            task.progress.completedUnitCount = Self.units
         }
         task.setTaskCompleted(success: !failed)
     }

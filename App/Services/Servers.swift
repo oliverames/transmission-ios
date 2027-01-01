@@ -116,10 +116,21 @@ enum Keychain {
     }
 
     static func set(_ value: String, for account: String) throws {
-        remove(account)
-        guard !value.isEmpty else { return }
+        guard !value.isEmpty else {
+            remove(account)
+            return
+        }
+        let data = Data(value.utf8)
+        let updateStatus = SecItemUpdate(
+            query(account) as CFDictionary,
+            [kSecValueData: data, kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly] as CFDictionary
+        )
+        if updateStatus == errSecSuccess { return }
+        if updateStatus != errSecItemNotFound {
+            throw NSError(domain: NSOSStatusErrorDomain, code: Int(updateStatus))
+        }
         var item = query(account)
-        item[kSecValueData] = Data(value.utf8)
+        item[kSecValueData] = data
         item[kSecAttrAccessible] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         let status = SecItemAdd(item as CFDictionary, nil)
         guard status == errSecSuccess else { throw NSError(domain: NSOSStatusErrorDomain, code: Int(status)) }

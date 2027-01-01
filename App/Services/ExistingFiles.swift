@@ -8,8 +8,16 @@ struct ExistingFiles: Codable, Equatable {
         private let madePath: String
 
         init(original: String, made: String) {
-            originalPath = (original as NSString).abbreviatingWithTildeInPath
-            madePath = (made as NSString).abbreviatingWithTildeInPath
+            originalPath = Self.abbreviate(original)
+            madePath = Self.abbreviate(made)
+        }
+
+        private static func abbreviate(_ path: String) -> String {
+            let privateHome = "/private" + NSHomeDirectory()
+            let normalized = path.hasPrefix(privateHome)
+                ? String(path.dropFirst("/private".count))
+                : path
+            return (normalized as NSString).abbreviatingWithTildeInPath
         }
 
         /// Where the files are that were there before.

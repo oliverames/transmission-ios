@@ -40,12 +40,17 @@ struct WatchedTorrentFile: Sendable {
 final class WatchFolderMonitor {
     private nonisolated(unsafe) var source: DispatchSourceFileSystemObject?
     private var watchedURL: URL?
+    private var debounceTask: Task<Void, Never>?
+
+    var isWatching: Bool { source != nil }
 
     deinit {
         source?.cancel()
     }
 
     func stop() {
+        debounceTask?.cancel()
+        debounceTask = nil
         source?.cancel()
         source = nil
         watchedURL = nil
@@ -66,15 +71,21 @@ final class WatchFolderMonitor {
             queue: .main
         )
         dispatchSource.setEventHandler { [weak self, weak dispatchSource] in
-            let flags = dispatchSource?.data ?? []
-            Task { @MainActor in
-                guard let self else { return }
+            MainActor.assumeIsolated {
+                guard let self, let dispatchSource, self.source === dispatchSource else { return }
+                let flags = dispatchSource.data
                 if flags.contains(.delete) || flags.contains(.rename) {
                     // The user deleted or renamed the watched folder; re-attach on the path.
                     self.stop()
                     self.startWatching(url: url, onChange: onChange)
                 }
-                onChange()
+                // Wait briefly so files being copied into the watched folder finish writing before scanning.
+                self.debounceTask?.cancel()
+                self.debounceTask = Task { @MainActor [weak self] in
+                    try? await Task.sleep(for: .milliseconds(400))
+                    guard let self, !Task.isCancelled, self.source != nil else { return }
+                    onChange()
+                }
             }
         }
         dispatchSource.setCancelHandler {
@@ -122,7 +133,18 @@ final class WatchFolderMonitor {
             let modified = Int(values.contentModificationDate?.timeIntervalSince1970 ?? 0)
             let fingerprint = "\(url.lastPathComponent)|\(size)|\(modified)"
             guard !seen.contains(fingerprint), size > 0, size <= 10_000_000 else { continue }
-            guard let data = try? Data(contentsOf: url) else { continue }
+            let data: Data?
+            if externalFolder != nil {
+                var readData: Data?
+                var coordError: NSError?
+                NSFileCoordinator().coordinate(readingItemAt: url, error: &coordError) { coordinated in
+                    readData = try? Data(contentsOf: coordinated)
+                }
+                data = readData
+            } else {
+                data = try? Data(contentsOf: url)
+            }
+            guard let data else { continue }
             found.append(WatchedTorrentFile(url: url, data: data, fingerprint: fingerprint, externalFolder: externalFolder))
         }
         return found
