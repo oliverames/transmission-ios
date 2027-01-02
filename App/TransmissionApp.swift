@@ -92,6 +92,12 @@ struct TransmissionApp: App {
     private let servers = Servers.shared
     private var store: TransmissionStore { servers.store }
 
+    init() {
+        #if DEBUG
+        if TourSearchTint.variant == "E" { UINavigationBar.appearance().tintColor = UIColor(TransmissionTheme.glassTint) }
+        #endif
+    }
+
     var body: some Scene {
         WindowGroup {
             RootView()

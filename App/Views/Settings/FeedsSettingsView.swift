@@ -208,7 +208,7 @@ struct FeedsSettingsView: View {
     }
 }
 
-private struct AddFeedSheet: View {
+struct AddFeedSheet: View {
     @Environment(TransmissionStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State private var address = ""
@@ -290,7 +290,7 @@ private struct AddFeedSheet: View {
     }
 }
 
-private struct FeedRuleSheet: View {
+struct FeedRuleSheet: View {
     @State var rule: FeedList.Rule
     @Environment(TransmissionStore.self) private var store
     @Environment(\.dismiss) private var dismiss

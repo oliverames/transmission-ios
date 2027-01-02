@@ -1,0 +1,37 @@
+# TEMPORARY: screenshots for issue 59. Removed before merging.
+name: Tour
+on:
+  push:
+    branches: [claude/project-thread-kerlnr]
+permissions:
+  contents: read
+concurrency:
+  group: tour
+  cancel-in-progress: true
+jobs:
+  tour:
+    runs-on: xcode-27
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - run: |
+          xcode="$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
+          echo "DEVELOPER_DIR=$xcode/Contents/Developer" >> "$GITHUB_ENV"
+      - id: engine
+        uses: actions/cache/restore@v6
+        with:
+          path: Vendor/LibTransmission.xcframework
+          key: engine-${{ hashFiles('.git/modules/Vendor/transmission/HEAD', 'scripts/build-libtransmission-ios.sh', 'shims/**') }}
+      - if: steps.engine.outputs.cache-hit != 'true'
+        run: |
+          command -v ninja || brew install ninja
+          ./scripts/build-libtransmission-ios.sh
+      - name: Tour
+        run: bash scripts/tour.sh
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: tour
+          path: ${{ runner.temp }}/shots

@@ -42,6 +42,7 @@ struct TransfersView: View {
         .navigationSubtitle(highlightsSelection ? "" : subtitleText)
         .searchable(text: $store.searchText, prompt: "Search transfers, hashes, trackers")
         .searchToolbarBehavior(.minimize)
+        .modifier(TourSearchTint())
         .toolbar {
             if isSelecting {
                 ToolbarItem(placement: .topBarLeading) {

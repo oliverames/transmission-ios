@@ -35,6 +35,7 @@ struct RootView: View {
     @State private var selectedTab: AppTab = .transfers
     #if DEBUG
     @State private var debugPresentedSheet: DebugReviewSheet? = nil
+    @State private var tourPage: String?
     #endif
 
     var body: some View {
@@ -43,7 +44,7 @@ struct RootView: View {
         TabView(selection: $selectedTab) {
             Tab(AppTab.transfers.title, systemImage: AppTab.transfers.symbolName, value: AppTab.transfers) {
                 TransfersContainerView()
-                    .tint(TransmissionTheme.actionTint)
+                    .tint(TourSearchTint.variant == "D" ? TransmissionTheme.glassTint : TransmissionTheme.actionTint)
                     .modifier(TransferDrop())
             }
             // Only problems ask for attention. Running transfers show in the list and the speed bar.
@@ -92,6 +93,7 @@ struct RootView: View {
                 .ignoresSafeArea()
         }
         #if DEBUG
+        .fullScreenCover(isPresented: Binding(get: { tourPage != nil }, set: { _ in })) { TourPage(name: tourPage ?? "") }
         .sheet(item: $debugPresentedSheet) { screen in
             switch screen {
             case .quickLimits:
@@ -218,6 +220,10 @@ struct RootView: View {
         case "groups":
             selectedTab = .settings
             debugPresentedSheet = .groups
+        case _ where target.hasPrefix("tour-"):
+            TourHook.run(String(target.dropFirst(5)), store: store)
+            if target == "tour-log" { selectedTab = .log }
+            if target.hasPrefix("tour-page") { tourPage = String(target.dropFirst(10)) }
         case "add-options":
             selectedTab = .transfers
             store.pendingAdd = PendingTorrentAdd(
@@ -618,3 +624,116 @@ private struct StatusBarMetricPreview: View {
             .monospacedDigit()
     }
 }
+
+#if DEBUG
+// TEMPORARY: screenshots for issue 59. Removed before merging.
+@MainActor
+enum TourHook {
+    static func run(_ name: String, store: TransmissionStore) {
+        switch name {
+        case "qr":
+            store.shownCode = QRCode(name: store.torrents[0].name, magnet: "magnet:?xt=urn:btih:\(store.torrents[0].hashString)&dn=Ubuntu&tr=https://torrent.ubuntu.com/announce")
+        case "move": store.moveRequest = MoveRequest(ids: [2])
+        case "move-open": store.moveRequest = MoveRequest(ids: [1])
+        case "server", "server-open", "server-move", "servers":
+            Task {
+                if Servers.shared.list.isEmpty {
+                    try? Servers.shared.save(Server(name: "Home NAS", address: Server.address(from: "localhost")!), password: "")
+                    try? Servers.shared.save(Server(name: "Seedbox", address: Server.address(from: "seedbox.example.com")!), password: "")
+                }
+                if name == "servers" { return }
+                Servers.shared.show(Servers.shared.list[0].id)
+                try? await Task.sleep(for: .seconds(6))
+                let shown = Servers.shared.store
+                NSLog("TOUR transfers on server: %d", shown.torrents.count)
+                if name == "server-open" { shown.selectedTorrentID = shown.torrents.first?.id }
+                if name == "server-move" { shown.moveRequest = MoveRequest(ids: shown.torrents.prefix(1).map(\.id)) }
+            }
+        case "open": store.selectedTorrentID = 1
+        case "feeds":
+            Task {
+                do { try await store.feeds.add("http://localhost:8000/feed.xml") } catch { NSLog("TOUR feed: %@", "\(error)") }
+                try? await store.feeds.add("http://localhost:8000/second.xml")
+                store.feeds.save(FeedList.Rule(words: "ubuntu", unwantedWords: "beta server"))
+                store.feeds.save(FeedList.Rule(words: "fedora workstation"))
+                store.requestedSettings = .feeds
+            }
+        case "player-wait", "player-problem":
+            let gone = name == "player-problem"
+            FilePlayer.shared.play(ArrivingFile(name: "film.mp4", size: 1_000_000, url: { nil }, ready: { _, _, _ in gone ? -1 : 0 }))
+        default: break
+        }
+    }
+}
+
+struct TourPage: View {
+    let name: String
+    var body: some View {
+        switch name {
+        case "icon": NavigationStack { AppIconSettingsView() }
+        case "addfeed": AddFeedSheet()
+        case "rule": FeedRuleSheet(rule: FeedList.Rule(words: "ubuntu desktop"))
+        case "serverform": ServerForm(server: Server(name: "", address: Server.address(from: "localhost")!))
+        default: TourSteppers()
+        }
+    }
+}
+
+struct TourSteppers: View {
+    @State private var n = 5
+    @State private var on = false
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Probe") {
+                    Stepper("Plain", value: $n)
+                    HStack { Text("HStack hidden"); Spacer(); Stepper("x", value: $n).labelsHidden() }
+                    LabeledContent("Labeled") { Stepper("x", value: $n).labelsHidden() }
+                    HStack { Text("Tint clear"); Spacer(); Stepper("x", value: $n).labelsHidden().tint(.clear) }
+                    Toggle("Off", isOn: $on)
+                    Picker("Seg", selection: $n) { Text("5").tag(5); Text("6").tag(6) }.pickerStyle(.segmented)
+                    HStack { Text("tertiary"); Spacer(); Color(.tertiarySystemFill).frame(width: 94, height: 32).clipShape(.capsule) }
+                    HStack { Text("secondary"); Spacer(); Color(.secondarySystemFill).frame(width: 94, height: 32).clipShape(.capsule) }
+                    HStack { Text("quaternary"); Spacer(); Color(.quaternarySystemFill).frame(width: 94, height: 32).clipShape(.capsule) }
+                }
+            }.navigationTitle("Steppers")
+        }
+    }
+}
+
+struct TourSearchTint: ViewModifier {
+    static let variant = ProcessInfo.processInfo.arguments.first { $0.hasPrefix("--search-variant=") }.map { String($0.suffix(1)) } ?? ""
+    func body(content: Content) -> some View {
+        switch Self.variant {
+        case "B": content.background(TourSearchProbe())
+        default: content
+        }
+    }
+}
+
+struct TourSearchProbe: UIViewControllerRepresentable {
+    func makeUIViewController(context: Context) -> Probe { Probe() }
+    func updateUIViewController(_ c: Probe, context: Context) { c.apply() }
+    final class Probe: UIViewController {
+        override func didMove(toParent parent: UIViewController?) { super.didMove(toParent: parent); apply() }
+        override func viewDidAppear(_ animated: Bool) { super.viewDidAppear(animated); apply(); dump() }
+        func apply() {
+            var c: UIViewController? = self
+            while let now = c {
+                if now.navigationItem.searchController != nil {
+                    now.navigationItem.searchBarPlacementBarButtonItem.tintColor = UIColor(TransmissionTheme.glassTint)
+                }
+                c = now.parent
+            }
+        }
+        func dump() {
+            var c: UIViewController? = self
+            while let now = c {
+                let i = now.navigationItem
+                NSLog("TOUR %@ search=%@ placement=%ld right=%@ groups=%@ barTint=%@", "\(type(of: now))", "\(String(describing: i.searchController))", i.searchBarPlacement.rawValue, "\(i.rightBarButtonItems ?? [])", "\(i.trailingItemGroups.map { $0.barButtonItems.map { "\($0) \(String(describing: $0.tintColor))" } })", "\(String(describing: now.navigationController?.navigationBar.tintColor))")
+                c = now.parent
+            }
+        }
+    }
+}
+#endif

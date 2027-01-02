@@ -59,7 +59,7 @@ struct ServerChoice: View {
     }
 }
 
-private struct ServerForm: View {
+struct ServerForm: View {
     let server: Server
 
     @Environment(Servers.self) private var servers
