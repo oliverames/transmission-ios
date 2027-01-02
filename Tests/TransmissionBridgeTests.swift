@@ -1860,33 +1860,51 @@ final class TransmissionBridgeTests: XCTestCase {
     /// The engine starts a transfer by itself after its check.
     @MainActor
     func testACheckThatEndsWithoutTheVPNStartsNothing() async throws {
+        try await checkEndsWithoutTheVPN(startedRemotely: false)
+    }
+
+    /// The app never sees this one run before the VPN goes, so only the engine knows that it is about to start.
+    @MainActor
+    func testACheckThatEndsWithoutTheVPNStartsNothingFromRemoteAccess() async throws {
+        try await checkEndsWithoutTheVPN(startedRemotely: true)
+    }
+
+    @MainActor
+    private func checkEndsWithoutTheVPN(startedRemotely: Bool) async throws {
         // The engine pauses a check whenever a new second begins, so one that runs then lasts long enough to be seen.
         let suite = "store-\(UUID().uuidString)"
         let configuration = tempRoot.appending(path: "\(suite)/Transmission", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: configuration, withIntermediateDirectories: true)
         try Data(#"{"sleep_per_seconds_during_verify": 1500}"#.utf8).write(to: configuration.appending(path: "settings.json"))
         let store = try realStore(suite)
+        store.editableSettings.rpcEnabled = startedRemotely
+        store.editableSettings.rpcPort = Int.random(in: 20_000...40_000)
+        await store.waitForSettings()
+        let remote = RemoteAccess(url: try XCTUnwrap(URL(string: "http://127.0.0.1:\(store.settings.rpcPort)/transmission/rpc")))
+        if startedRemotely { try await remote.call("session-get", [:]) }
         store.usageRules.requiresVPN = true
         store.connectionChanged(isOnline: true, conditions: [])
         let contents = Data(repeating: 7, count: 200_000_000)
         try contents.write(to: store.defaultDownloadDirectoryURL.appending(path: "big.bin"))
         let pending = try PendingTorrentAdd(torrent: torrent(name: "big.bin", contents: contents), sourceFileURL: nil)
         XCTAssertTrue(store.confirmAdd(
-            pending, unwantedFileIndexes: [], groupID: nil, priority: .normal, startImmediately: true,
+            pending, unwantedFileIndexes: [], groupID: nil, priority: .normal, startImmediately: !startedRemotely,
             copyFolder: nil, trashSourceFile: false, usesExistingFiles: true
         ))
         func item() -> TorrentItem? {
             store.refreshSnapshot()
             return store.torrents.first { $0.hashString == pending.hashString }
         }
-        try await waitUntil { item()?.status == .seeding }
+        let resting = startedRemotely ? TorrentStatusKind.stopped : .seeding
+        try await waitUntil { item()?.isComplete == true && item()?.status == resting }
         for attempt in 0..<10 where item()?.status != .checking {
-            try await waitUntil { item()?.status == .seeding }
+            try await waitUntil { item()?.status == resting }
             let now = Double(clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW)) / 1_000_000_000
             try await Task.sleep(for: .seconds(now.rounded(.up) - now + 0.98 - 0.03 * Double(attempt)))
             store.verifyTorrent(try XCTUnwrap(item()?.id))
             for _ in 0..<50 where item()?.status != .checking { try await Task.sleep(for: .milliseconds(10)) }
         }
+        if startedRemotely { try await remote.call("torrent-start", ["ids": [try XCTUnwrap(item()?.id)]]) }
         XCTAssertEqual(item()?.status, .checking)
         store.connectionChanged(isOnline: true, conditions: [.noVPN])
         XCTAssertEqual(store.torrents.first?.heldBy, .noVPN, "It is held before the check ends")

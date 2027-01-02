@@ -43,6 +43,11 @@ struct IsDeletingTag
 };
 auto const& reachTorrent(tr_torrent const& tor, IsDeletingTag tag);
 template struct ReachTorrent<&tr_torrent::is_deleting_, IsDeletingTag>;
+struct StartWhenStableTag
+{
+};
+auto const& reachTorrent(tr_torrent const& tor, StartWhenStableTag tag);
+template struct ReachTorrent<&tr_torrent::start_when_stable_, StartWhenStableTag>;
 } // namespace
 
 std::unique_lock<std::recursive_mutex> TRLockEngine(tr_session const* session)
@@ -100,6 +105,11 @@ void TRSetSequentialDownload(tr_torrent* torrent, bool enabled)
 bool TRIsDeleting(tr_torrent const* torrent)
 {
     return torrent != nullptr && reachTorrent(*torrent, IsDeletingTag{});
+}
+
+bool TRStartsWhenChecked(tr_torrent const* torrent)
+{
+    return torrent != nullptr && reachTorrent(*torrent, StartWhenStableTag{});
 }
 
 std::vector<std::string> TRLabels(tr_torrent const* torrent)

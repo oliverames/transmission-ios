@@ -167,6 +167,7 @@ NSError* TRError(NSInteger code, NSString* message)
 @property(nonatomic, readwrite) BOOL isSequentialDownload;
 @property(nonatomic, copy, readwrite) NSArray<NSString*>* labels;
 @property(nonatomic, readwrite) BOOL canManualAnnounce;
+@property(nonatomic, readwrite) BOOL startsWhenChecked;
 
 @property(nonatomic, readwrite) uint64_t totalSize;
 @property(nonatomic, readwrite) uint64_t sizeWhenDone;
@@ -1380,6 +1381,7 @@ static std::function<void(int, int)> TRReportCheck(__weak TRSessionBridge* weakB
     }
     snap.labels = labels;
     snap.canManualAnnounce = tr_torrentCanManualUpdate(tor) ? YES : NO;
+    snap.startsWhenChecked = TRStartsWhenChecked(tor) ? YES : NO;
 
     snap.totalSize = view.total_size;
     snap.sizeWhenDone = st.size_when_done;

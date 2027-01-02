@@ -41,6 +41,9 @@ void TRSetSequentialDownload(tr_torrent* torrent, bool enabled);
 /// Whether the torrent has been marked for deletion and is waiting for the session thread to remove it. Hold the engine's lock.
 [[nodiscard]] bool TRIsDeleting(tr_torrent const* torrent);
 
+/// Whether the engine starts the torrent by itself once its files are checked, whoever asked for that. Hold the engine's lock.
+[[nodiscard]] bool TRStartsWhenChecked(tr_torrent const* torrent);
+
 /// Only the remote API can read and set these. Hold the engine's lock.
 [[nodiscard]] std::vector<std::string> TRLabels(tr_torrent const* torrent);
 void TRSetLabels(tr_torrent* torrent, std::vector<std::string> const& labels);
