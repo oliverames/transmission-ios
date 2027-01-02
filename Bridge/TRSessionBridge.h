@@ -84,6 +84,8 @@ typedef NS_ENUM(NSInteger, TRCompleteness) { TRCompletenessLeech = 0, TRComplete
 @property(nonatomic, readonly) BOOL isSequentialDownload;
 @property(nonatomic, copy, readonly) NSArray<NSString*>* labels;
 @property(nonatomic, readonly) BOOL canManualAnnounce;
+/// The engine starts it by itself once its files are checked.
+@property(nonatomic, readonly) BOOL startsWhenChecked;
 
 @property(nonatomic, readonly) uint64_t totalSize;
 @property(nonatomic, readonly) uint64_t sizeWhenDone;

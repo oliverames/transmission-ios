@@ -416,8 +416,6 @@ final class TransmissionStore {
     /// The rule that pauses transfers now.
     private(set) var pausingCondition: UsageRules.Condition?
     /// The downloads that wait for more free space.
-    /// Transfers that the engine starts by itself once it has checked their files, because they ran or were told to.
-    @ObservationIgnored private var startsWhenChecked: Set<String> = []
     @ObservationIgnored private var spaceHold = UsageHold() {
         didSet {
             guard spaceHold != oldValue else { return }
@@ -1384,7 +1382,6 @@ final class TransmissionStore {
         let now = Date()
         var items = noteSearches(in: answer, at: now)
         for item in Self.failedDownloads(in: items, since: torrents) { postFailureNotification(for: item) }
-        noteWhatStartsWhenChecked(items)
         unfinishedDownloads.formUnion(items.filter { $0.status == .downloading }.map(\.hashString))
         applyUsageRules(to: &items)
         keepSpaceFree(answer.freeSpace, &items)
@@ -1557,21 +1554,10 @@ final class TransmissionStore {
         if !wasLow, !changes.pause.isEmpty { note(UsageRules.Condition.lowSpace.pausedTitle, about: "usage") }
     }
 
-    private func noteWhatStartsWhenChecked(_ items: [TorrentItem]) {
-        let before = Dictionary(torrents.map { ($0.hashString, $0.status) }) { $1 }
-        for item in items {
-            if item.status.isTransferring {
-                startsWhenChecked.insert(item.hashString)
-            } else if item.status == .stopped, before[item.hashString]?.isActive == true {
-                startsWhenChecked.remove(item.hashString)
-            }
-        }
-    }
-
     /// The engine would start these after their check, before the app could stop them. They are checked again and stay paused.
     private func holdForVPNAfterCheck(_ items: [TorrentItem]) {
         let starting = items.filter {
-            [.checking, .checkWait].contains($0.status) && startsWhenChecked.contains($0.hashString)
+            [.checking, .checkWait].contains($0.status) && $0.startsWhenChecked
                 && existingFiles.place(of: $0.hashString) == nil
         }
         guard !starting.isEmpty else { return }
@@ -1589,7 +1575,6 @@ final class TransmissionStore {
             usageHold.hold(items.map(\.hashString))
             return
         }
-        startsWhenChecked.formUnion(items.map(\.hashString))
         items.map(\.id).forEach(backgroundCoordinator.userDidStartTransfer)
         bridge?.startTorrents(items.map(\.id) as [NSNumber])
     }
@@ -1664,7 +1649,6 @@ final class TransmissionStore {
     /// All at once, because the engine can hold its lock for a while each time.
     private func pause(_ items: [TorrentItem]) {
         guard !items.isEmpty else { return }
-        startsWhenChecked.subtract(items.map(\.hashString))
         bridge?.stopTorrents(items.map { NSNumber(value: $0.id) })
     }
 
@@ -2377,7 +2361,6 @@ final class TransmissionStore {
         // One that is compared with existing files first starts afterwards, and waits for the VPN then.
         if startsLater, !checksFiles { usageHold.hold([pending.hashString]) }
         if startImmediately {
-            startsWhenChecked.insert(pending.hashString)
             if byHand { usageHold.resumedOrPausedByHand([pending.hashString]) }
             noteStart(of: addedID)
         }
@@ -2631,7 +2614,6 @@ final class TransmissionStore {
         guard server == nil else { return }
         backgroundCoordinator.userDidStartTransfer(id)
         if let item = torrents.first(where: { $0.id == id }) {
-            startsWhenChecked.insert(item.hashString)
             liveActivity.userDidStartTransfer(item.hashString)
         }
     }
@@ -2679,7 +2661,6 @@ final class TransmissionStore {
         exemptFromUsageRules(id)
         if let hash = torrents.first(where: { $0.id == id })?.hashString {
             unfinishedDownloads.remove(hash)
-            startsWhenChecked.remove(hash)
         }
         engine?.stopTorrent(id)
         refreshSnapshot()
@@ -2729,7 +2710,6 @@ final class TransmissionStore {
         }
         for item in activeItems {
             unfinishedDownloads.remove(item.hashString)
-            startsWhenChecked.remove(item.hashString)
         }
         bridge?.stopTorrents(active as [NSNumber])
         refreshSnapshot()
@@ -2767,7 +2747,6 @@ final class TransmissionStore {
             finishedCopies.forget(item.hashString)
             usageHold.forget(item.hashString)
             spaceHold.forget(item.hashString)
-            startsWhenChecked.remove(item.hashString)
             unfinishedDownloads.remove(item.hashString)
             unmeasuredDownloads.remove(item.hashString)
             ungroupedMagnets.remove(item.hashString)

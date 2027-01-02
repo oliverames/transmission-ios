@@ -710,6 +710,8 @@ struct TorrentItem: Identifiable, Hashable, Sendable {
     let isSequentialDownload: Bool
     let labels: [String]
     let canManualAnnounce: Bool
+    /// The engine starts it by itself once its files are checked, also when Remote Access asked for that.
+    var startsWhenChecked = false
 
     let totalSize: UInt64
     let sizeWhenDone: UInt64
@@ -947,6 +949,7 @@ struct TorrentItem: Identifiable, Hashable, Sendable {
         isSequentialDownload = s.isSequentialDownload
         labels = s.labels
         canManualAnnounce = s.canManualAnnounce
+        startsWhenChecked = s.startsWhenChecked
         totalSize = s.totalSize
         sizeWhenDone = s.sizeWhenDone
         leftUntilDone = s.leftUntilDone

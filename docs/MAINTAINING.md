@@ -55,7 +55,7 @@ What the code and the README do not say. Open work is in the [issues](https://gi
 - Take the bridge's `_sessionMutex` before the engine's lock. Never wait for the engine while holding its lock.
 - Save the engine's state after adding, starting, renaming, moving or removing, or a restart loses it. The engine itself saves every six minutes and at a clean stop, and iOS rarely gives it one. A new transfer without its resume file comes back in the default folder.
 - The engine accepts peers on 127.0.0.1 only when they connect to it, never from a tracker, and turns them away until the transfer has started. `MetadataPeer` in the tests works that way.
-- The rules in `UsageRules.swift` have no gate in the engine. The store stops what runs at its next look, so a transfer started through Remote Access can run for a moment without the VPN. The engine also starts a transfer by itself after checking its files, so `startsWhenChecked` in the store keeps track of those.
+- Only the VPN rule has a gate in the engine, and only for requests through Remote Access (`TRSetBlocksRPCStart`). For the other rules in `UsageRules.swift`, the store stops what runs at its next look. The engine also starts a transfer by itself after checking its files. Ask it which ones (`TRStartsWhenChecked`) instead of keeping track, because Remote Access can ask for that too.
 - The `NSURLSession` backend has to apply speed limits and check for status 206 itself, as `libcurl` did.
 
 **Files**
