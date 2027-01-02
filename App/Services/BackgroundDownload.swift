@@ -83,7 +83,7 @@ final class BackgroundDownload {
     /// Fine enough that even a slow download moves it every second.
     static let units: Int64 = 1_000_000_000_000
     /// Keeps headroom below 1.0 while work is active so recheck or newly added downloads can still advance progress.
-    private static let maxActiveFraction = 0.9999
+    private static let activeCompletionRatio = 0.9995
     /// Stands in for the size of a magnet link's details, and again for its files until their size is known.
     private static let detailsSize = 1_000_000.0
 
@@ -98,6 +98,7 @@ final class BackgroundDownload {
     private var fraction = 0.0
     /// The amounts at which `fraction` was last tied to real sizes. More work continues from there, never backwards.
     private var base = (fraction: 0.0, done: 0.0, total: 0.0)
+    private var lastDone = 0.0
 
     init(task: any ContinuedTask, at now: Date = .now) {
         self.task = task
@@ -124,17 +125,19 @@ final class BackgroundDownload {
 
         // A magnet link has no size until its details arrive, and a new transfer adds to the total.
         if base.total == 0, total > 0 {
-            fraction = min(done / total, Self.maxActiveFraction)
+            fraction = min(1.0, max(0.0, done / total)) * Self.activeCompletionRatio
             task.progress.completedUnitCount = Int64(fraction * Double(Self.units))
-        }
-        if total != base.total || done < base.done {
             base = (fraction, done, total)
+        } else if total != base.total || done < base.done {
+            let anchorDone = total > base.total && done >= lastDone ? lastDone : done
+            base = (fraction, anchorDone, total)
         }
+        lastDone = done
         let left = base.total - base.done
-        let new = left > 0 ? base.fraction + (1 - base.fraction) * (done - base.done) / left : fraction
-        let capped = min(new, Self.maxActiveFraction)
-        if capped > fraction {
-            fraction = capped
+        let progress = left > 0 ? min(1.0, max(0.0, (done - base.done) / left)) : 0.0
+        let new = left > 0 ? base.fraction + (1.0 - base.fraction) * progress * Self.activeCompletionRatio : fraction
+        if new > fraction {
+            fraction = new
             let count = Int64(fraction * Double(Self.units))
             if count > task.progress.completedUnitCount {
                 task.progress.completedUnitCount = count

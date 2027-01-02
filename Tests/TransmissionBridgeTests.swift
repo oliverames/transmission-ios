@@ -2307,7 +2307,7 @@ final class TransmissionBridgeTests: XCTestCase {
     }
 
     func testDanglingSymlinkCannotEscapeDownloadsFolder() throws {
-        let root = tempRoot.appending(path: "Downloads", directoryHint: .isDirectory)
+        let root = tempRoot.appending(path: "symlink-test-root", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let outside = tempRoot.appending(path: "NonExistentOutsideDir")
         let link = root.appending(path: "escape")
@@ -2317,11 +2317,13 @@ final class TransmissionBridgeTests: XCTestCase {
         XCTAssertNil(folders.url(for: "escape/sub"))
     }
 
-    func testExistingFilesPlaceAbbreviatesPrivateHomePaths() {
+    func testExistingFilesPlaceAbbreviatesPrivateHomePaths() throws {
         let privatePath = "/private" + NSHomeDirectory() + "/Documents/Downloads"
         let place = ExistingFiles.Place(original: privatePath, made: privatePath + "/Sub")
-        let encoded = try? JSONEncoder().encode(place)
-        let json = encoded.map { String(decoding: $0, as: UTF8.self) } ?? ""
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.withoutEscapingSlashes]
+        let encoded = try encoder.encode(place)
+        let json = String(decoding: encoded, as: UTF8.self)
         XCTAssertTrue(json.contains("~/Documents/Downloads"), "Expected tilde-abbreviated path in \(json)")
     }
 
