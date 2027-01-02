@@ -513,6 +513,7 @@ final class TransmissionStore {
         static let removedOnceCopied = "tr.ios.removedOnceCopied"
         static let copyFoldersInDownloads = "tr.ios.copyFoldersInDownloads"
         static let copyFolderBookmarks = "tr.ios.copyFolderBookmarks"
+        static let missingCopyFolders = "tr.ios.missingCopyFolders"
         static let updatesTrackersWeekly = "tr.ios.updatesTrackersWeekly"
         static let popularTrackers = "tr.ios.popularTrackers"
         static let trackersUpdatedAt = "tr.ios.trackersUpdatedAt"
@@ -2840,43 +2841,81 @@ final class TransmissionStore {
             }
         }
         let places = existingFiles
-        return await Self.addTransfers(to: scan, from: bridge, places: places)
+        scan = await Self.addTransfers(to: scan, from: bridge, places: places)
+        return await keepingMissingCopyFolders(in: scan)
+    }
+
+    /// Any folder that nothing uses may be a copy folder that was renamed while only its path was known, so all that
+    /// are there now stay. This happens once, and folders that come later are listed as usual.
+    private func keepingMissingCopyFolders(in scan: StorageScan) async -> StorageScan {
+        guard defaults.stringArray(forKey: Keys.missingCopyFolders)?.isEmpty == false else { return scan }
+        let candidates = await scan.report().leftovers
+            .filter { $0.isFolder && !$0.path.hasPrefix("\(StorageScan.incompleteFolder)/") }
+            .map(\.path)
+        // A cancelled report may lack some of them.
+        guard !Task.isCancelled else { return scan }
+        let known = Set(defaults.stringArray(forKey: Keys.copyFoldersInDownloads) ?? [])
+        defaults.set(Array(known.union(candidates)), forKey: Keys.copyFoldersInDownloads)
+        defaults.set([String](), forKey: Keys.missingCopyFolders)
+        var scan = scan
+        for path in await noteCopyFoldersInDownloads() { scan.leaveAlone(path) }
+        return scan
+    }
+
+    private var savedCopyFolders: Set<CopyFolder> {
+        get {
+            let saved = defaults.data(forKey: Keys.copyFolderBookmarks)
+            return saved.flatMap { try? JSONDecoder().decode(Set<CopyFolder>.self, from: $0) } ?? []
+        }
+        set {
+            guard newValue != savedCopyFolders, let encoded = try? JSONEncoder().encode(newValue) else { return }
+            defaults.set(encoded, forKey: Keys.copyFolderBookmarks)
+        }
     }
 
     private func rememberCopyFolder(_ folder: CopyFolder) {
-        let saved = (defaults.data(forKey: Keys.copyFolderBookmarks).flatMap {
-            try? JSONDecoder().decode([CopyFolder].self, from: $0)
-        }) ?? []
-        var updated = Set(saved)
-        if updated.insert(folder).inserted, let encoded = try? JSONEncoder().encode(Array(updated)) {
-            defaults.set(encoded, forKey: Keys.copyFolderBookmarks)
-        }
+        savedCopyFolders.insert(folder)
     }
 
     /// The folders in Downloads that finished files were ever copied to. The copy may be all that is left of a transfer
     /// that was removed. New folders there can't be chosen anymore, but earlier versions allowed it.
     @discardableResult
     private func noteCopyFoldersInDownloads() async -> Set<String> {
-        let savedBookmarks = (defaults.data(forKey: Keys.copyFolderBookmarks).flatMap {
-            try? JSONDecoder().decode([CopyFolder].self, from: $0)
-        }) ?? []
-        let chosen = Set(savedBookmarks + finishedCopies.allFolders + [defaultCopyFolder].compactMap(\.self))
+        let root = defaultDownloadDirectoryURL
+        let chosen = savedCopyFolders.union(finishedCopies.allFolders + [defaultCopyFolder].compactMap(\.self))
         var refreshed = Set<CopyFolder>()
+        var earlierNames = Set<String>()
         for folder in chosen {
-            if let renewed = await folder.renewedIfStale() {
-                refreshed.insert(renewed)
-            } else {
-                refreshed.insert(folder)
-            }
+            let renewed = await folder.renewedIfStale()
+            if let renewed, renewed.name != folder.name { earlierNames.insert(folder.name) }
+            refreshed.insert(renewed ?? folder)
         }
-        if refreshed != Set(savedBookmarks), let encoded = try? JSONEncoder().encode(Array(refreshed)) {
-            defaults.set(encoded, forKey: Keys.copyFolderBookmarks)
+        let found = Set(await Self.paths(of: refreshed, in: root))
+        // Version 4.2.0 (10) and earlier kept only the path, which a rename makes useless.
+        let pathsOnly = Set(defaults.stringArray(forKey: Keys.copyFoldersInDownloads) ?? []).subtracting(found)
+        let atPaths = await Self.copyFolders(at: pathsOnly, in: root)
+        // Read again, because a folder may have been chosen in the meantime.
+        savedCopyFolders = savedCopyFolders.subtracting(chosen).union(refreshed).union(atPaths.values)
+        if defaults.object(forKey: Keys.missingCopyFolders) == nil {
+            let missing = pathsOnly.filter { atPaths[$0] == nil && !earlierNames.contains(($0 as NSString).lastPathComponent) }
+            defaults.set(Array(missing), forKey: Keys.missingCopyFolders)
         }
-        let found = await Self.paths(of: refreshed, in: defaultDownloadDirectoryURL)
         let known = Set(defaults.stringArray(forKey: Keys.copyFoldersInDownloads) ?? [])
         let all = known.union(found)
         if all != known { defaults.set(Array(all), forKey: Keys.copyFoldersInDownloads) }
         return all
+    }
+
+    /// Leaves out the paths where no folder is.
+    @concurrent
+    private static func copyFolders(at paths: Set<String>, in root: URL) async -> [String: CopyFolder] {
+        var folders: [String: CopyFolder] = [:]
+        for path in paths {
+            guard let url = DownloadFolders(root: root).url(for: path),
+                  (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true else { continue }
+            folders[path] = try? CopyFolder(url: url)
+        }
+        return folders
     }
 
     @concurrent
