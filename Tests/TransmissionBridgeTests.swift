@@ -1829,6 +1829,47 @@ final class TransmissionBridgeTests: XCTestCase {
         XCTAssertEqual(report.leftovers.map(\.path), ["a.bin"])
     }
 
+    /// Build 10 saved only the paths of earlier copy folders.
+    @MainActor
+    func testCopyFolderKnownOnlyByPathIsNotLeftoverOnceRenamed() async throws {
+        let suite = "store-\(UUID().uuidString)"
+        try XCTUnwrap(UserDefaults(suiteName: suite)).set(["Done"], forKey: "tr.ios.copyFoldersInDownloads")
+        let downloads = tempRoot.appending(path: "\(suite)/Downloads", directoryHint: .isDirectory)
+        try addFolder("Done", in: downloads)
+        let store = try realStore(suite)
+        var report = await store.storageReport()
+        XCTAssertEqual(report.leftovers, [])
+
+        try FileManager.default.moveItem(at: downloads.appending(path: "Done"), to: downloads.appending(path: "Renamed"))
+        try addFolder("Other", in: downloads)
+        report = await store.storageReport()
+        XCTAssertEqual(report.leftovers.map(\.path), ["Other"])
+    }
+
+    /// Nobody can tell which folder it is now, so none that is there is listed.
+    @MainActor
+    func testCopyFolderRenamedBeforeTheUpdateIsNotLeftover() async throws {
+        let suite = "store-\(UUID().uuidString)"
+        try XCTUnwrap(UserDefaults(suiteName: suite)).set(["Done"], forKey: "tr.ios.copyFoldersInDownloads")
+        let downloads = tempRoot.appending(path: "\(suite)/Downloads", directoryHint: .isDirectory)
+        try addFolder("Renamed", in: downloads)
+        try sample(seed: 1).write(to: downloads.appending(path: "a.bin"))
+        let store = try realStore(suite)
+        var report = await store.storageReport()
+        XCTAssertEqual(report.leftovers.map(\.path), ["a.bin"])
+
+        try FileManager.default.moveItem(at: downloads.appending(path: "Renamed"), to: downloads.appending(path: "Renamed Again"))
+        try addFolder("Later", in: downloads)
+        report = await store.storageReport()
+        XCTAssertEqual(Set(report.leftovers.map(\.path)), ["a.bin", "Later"])
+    }
+
+    private func addFolder(_ name: String, in downloads: URL) throws {
+        let folder = downloads.appending(path: name, directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try sample(seed: 1).write(to: folder.appending(path: "a.bin"))
+    }
+
     @MainActor
     func testExistingFilesAreUsedOnceTheVPNIsBack() async throws {
         let store = try realStore()
